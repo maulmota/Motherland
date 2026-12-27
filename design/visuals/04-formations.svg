@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 834" width="1600" height="834" role="img" aria-labelledby="title desc">
+<title id="title">Seven arrivals, five approaches</title><desc id="desc">A hypothetical ring around a diver, compared to five groups of seven observed at the start of different runs in the Salt Divide. Only reinforcements are shown. Each map covers 29 by 29 metres. The diver stays still in solo play on Standard.</desc>
+<rect x="0" y="0" width="1600" height="834" fill="#0b1118"/>
+<rect x="52" y="36" width="8" height="18" fill="#4eead5"/>
+<rect x="65" y="29" width="8" height="25" fill="#4eead5"/>
+<rect x="78" y="22" width="8" height="32" fill="#4eead5"/>
+<text x="104" y="53" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#c8d5da" text-anchor="start" letter-spacing="1.0">MOTHERLAND   /   OVERRUN  0.4.1</text>
+<text x="1548" y="53" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="end" letter-spacing="1.0">SILT GATE     /     SOLO ON STANDARD</text>
+<text x="50" y="127" font-family="Segoe UI, Arial, sans-serif" font-size="55" font-weight="700" fill="#f4f0df" text-anchor="start">Seven arrivals, five approaches</text>
+<path d="M1095,98 1121.4,107 1108.8,111.8 1104,124.4Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<text x="1130" y="119" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Diver</text>
+<circle cx="1264" cy="110" r="8" fill="#ff6155"/>
+<text x="1286" y="119" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">New enemy</text>
+<text x="52" y="176" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#c8d5da" text-anchor="start">With the diver standing still, these runs all open with ten enemies. The maps show only the next seven.</text>
+<line x1="52" y1="207" x2="1548" y2="207" stroke="#314555" stroke-width="1.6"/>
+<rect x="52" y="234" width="226" height="226" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(52 234) scale(7.793)">
+<path d="M0,9H1V7H2V5H3V7H7V4H4V3H3V1H2V0H12V2H14V0H20V1H19V3H22V8H27V9H28V13H29V21H25V18H23V22H24V24H21V26H24V24H25V29H15V28H9V27H8V26H2V20H1V19H0ZM1,9V12H3V9ZM5,20V23H8V20ZM10,26V27H12V26ZM26,10V12H27V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="52" y1="269.069" x2="278" y2="269.069" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="87.069" y1="234" x2="87.069" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="308.034" x2="278" y2="308.034" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="126.034" y1="234" x2="126.034" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="347" x2="278" y2="347" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="165" y1="234" x2="165" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="385.966" x2="278" y2="385.966" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="203.966" y1="234" x2="203.966" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="424.931" x2="278" y2="424.931" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="242.931" y1="234" x2="242.931" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="160" y1="347" x2="170" y2="347" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="165" y1="342" x2="165" y2="352" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="196.172" cy="378.172" r="28.834" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="196.172" cy="378.172" r="38.966" fill="none" stroke="#ffbb4a" stroke-width="1.8" stroke-dasharray="7 5"/>
+<circle cx="196.172" cy="417.138" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="196.172" cy="417.138" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="165.708" cy="402.467" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="165.708" cy="402.467" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="158.184" cy="369.502" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="158.184" cy="369.502" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="179.266" cy="343.066" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="179.266" cy="343.066" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="213.079" cy="343.066" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="213.079" cy="343.066" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="234.161" cy="369.502" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="234.161" cy="369.502" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="226.637" cy="402.467" r="8.1" fill="#ffbb4a" opacity=".18"/>
+<circle cx="226.637" cy="402.467" r="5.6" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<path d="M187.172,369.172 206.972,375.922 197.522,379.522 193.922,388.972Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M63,234H52V245" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M63,460H52V449" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M267,234H278V245" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M267,460H278V449" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="296" y="262" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#ffbb4a" text-anchor="start" letter-spacing="1.0">STUDY</text>
+<text x="296" y="311" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#ffbb4a" text-anchor="start">Equal ring</text>
+<text x="296" y="354" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">Evenly spaced around</text>
+<text x="296" y="381" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">the diver, each 5 m away.</text>
+<text x="296" y="438" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#ffbb4a" text-anchor="start">Map 24049</text>
+<rect x="558" y="234" width="226" height="226" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(558 234) scale(7.793)">
+<path d="M0,9H1V7H2V5H3V7H7V4H4V3H3V1H2V0H12V2H14V0H20V1H19V3H22V8H27V9H28V13H29V21H25V18H23V22H24V24H21V26H24V24H25V29H15V28H9V27H8V26H2V20H1V19H0ZM1,9V12H3V9ZM5,20V23H8V20ZM10,26V27H12V26ZM26,10V12H27V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="558" y1="269.069" x2="784" y2="269.069" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="593.069" y1="234" x2="593.069" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="308.034" x2="784" y2="308.034" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="632.034" y1="234" x2="632.034" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="347" x2="784" y2="347" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="671" y1="234" x2="671" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="385.966" x2="784" y2="385.966" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="709.966" y1="234" x2="709.966" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="424.931" x2="784" y2="424.931" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="748.931" y1="234" x2="748.931" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="666" y1="347" x2="676" y2="347" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="671" y1="342" x2="671" y2="352" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="702.172" cy="378.172" r="28.834" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="611.292" cy="353.538" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="611.292" cy="353.538" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="611.646" cy="312.537" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="611.646" cy="312.537" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="637.127" cy="310.537" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="637.127" cy="310.537" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="659.014" cy="307.361" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="659.014" cy="307.361" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="674.638" cy="278.181" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="674.638" cy="278.181" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="696.479" cy="315.043" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="696.479" cy="315.043" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="720.575" cy="328.008" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="720.575" cy="328.008" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<path d="M693.172,369.172 712.972,375.922 703.522,379.522 699.922,388.972Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M569,234H558V245" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M569,460H558V449" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M773,234H784V245" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M773,460H784V449" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="802" y="262" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="start" letter-spacing="1.0">SEED 24049</text>
+<text x="802" y="311" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#f4f0df" text-anchor="start">Kennel</text>
+<text x="802" y="354" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">Six hounds and a Hexer</text>
+<text x="802" y="381" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">form a wide arc.</text>
+<text x="802" y="438" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="start">3.47 s</text>
+<rect x="1064" y="234" width="226" height="226" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(1064 234) scale(7.793)">
+<path d="M1,4H3V5H4V8H8V5H7V0H28V1H27V2H26V4H25V5H24V7H25V9H26V12H27V16H28V25H27V26H18V25H17V27H3V17H2V13H1ZM3,9V12H5V9ZM6,21V24H9V21ZM8,2V4H10V2ZM18,1V4H20V1ZM21,20V23H24V20ZM24,10V12H25V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="1064" y1="269.069" x2="1290" y2="269.069" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1099.069" y1="234" x2="1099.069" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="308.034" x2="1290" y2="308.034" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1138.034" y1="234" x2="1138.034" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="347" x2="1290" y2="347" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1177" y1="234" x2="1177" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="385.966" x2="1290" y2="385.966" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1215.966" y1="234" x2="1215.966" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="424.931" x2="1290" y2="424.931" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1254.931" y1="234" x2="1254.931" y2="460" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1172" y1="347" x2="1182" y2="347" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="1177" y1="342" x2="1177" y2="352" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="1208.172" cy="378.172" r="28.834" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="1225.333" cy="339.831" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1225.333" cy="339.831" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1114.196" cy="354.921" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1114.196" cy="354.921" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1236.394" cy="348.692" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1236.394" cy="348.692" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1128.162" cy="338.909" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1128.162" cy="338.909" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1228.263" cy="351.121" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1228.263" cy="351.121" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1106.987" cy="351.081" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1106.987" cy="351.081" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1236.395" cy="337.248" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1236.395" cy="337.248" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<path d="M1199.172,369.172 1218.972,375.922 1209.522,379.522 1205.922,388.972Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M1075,234H1064V245" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M1075,460H1064V449" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M1279,234H1290V245" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M1279,460H1290V449" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="1308" y="262" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="start" letter-spacing="1.0">SEED 24245</text>
+<text x="1308" y="311" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#f4f0df" text-anchor="start">Crossfire</text>
+<text x="1308" y="354" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">Four on the right,</text>
+<text x="1308" y="381" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">three on the left.</text>
+<text x="1308" y="438" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="start">3.28 s</text>
+<rect x="52" y="498" width="226" height="226" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(52 498) scale(7.793)">
+<path d="M0,2H1V3H3V1H2V0H10V2H12V0H18V1H19V2H26V8H27V9H28V17H26V21H28V22H27V24H26V28H27V29H21V27H18V29H9V28H7V27H8V26H7V21H2V20H3V17H1V13H0V12H1V11H0ZM3,3V4H4V3ZM5,2V6H8V2ZM10,26V27H12V26ZM20,5V8H23V5ZM20,21V24H23V21ZM26,10V12H27V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="52" y1="533.069" x2="278" y2="533.069" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="87.069" y1="498" x2="87.069" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="572.034" x2="278" y2="572.034" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="126.034" y1="498" x2="126.034" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="611" x2="278" y2="611" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="165" y1="498" x2="165" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="649.966" x2="278" y2="649.966" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="203.966" y1="498" x2="203.966" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="688.931" x2="278" y2="688.931" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="242.931" y1="498" x2="242.931" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="160" y1="611" x2="170" y2="611" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="165" y1="606" x2="165" y2="616" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="196.172" cy="642.172" r="28.834" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="154.05" cy="625.853" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="154.05" cy="625.853" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="139.426" cy="621.785" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="139.426" cy="621.785" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="125.435" cy="629.202" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="125.435" cy="629.202" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="115.366" cy="615.684" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="115.366" cy="615.684" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="101.031" cy="615.237" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="101.031" cy="615.237" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="95.945" cy="629.139" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="95.945" cy="629.139" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="110.266" cy="645.481" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="110.266" cy="645.481" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<path d="M187.172,633.172 206.972,639.922 197.522,643.522 193.922,652.972Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M63,498H52V509" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M63,724H52V713" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M267,498H278V509" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M267,724H278V713" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="296" y="526" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="start" letter-spacing="1.0">SEED 24177</text>
+<text x="296" y="575" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#f4f0df" text-anchor="start">Convoy</text>
+<text x="296" y="618" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">A Breaker leads a file</text>
+<text x="296" y="645" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">in from the left.</text>
+<text x="296" y="702" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="start">2.73 s</text>
+<rect x="558" y="498" width="226" height="226" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(558 498) scale(7.793)">
+<path d="M2,12H3V10H4V9H9V6H5V5H4V3H3V2H26V11H25V12H27V17H25V20H24V21H23V18H21V22H24V24H25V26H26V27H21V29H10V26H9V25H8V24H7V21H5V20H4V17H2ZM4,10V12H7V10ZM10,3V5H12V3ZM10,23V24H12V23ZM20,5V8H23V5ZM20,23V25H23V23ZM22,11V12H24V11Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="558" y1="533.069" x2="784" y2="533.069" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="593.069" y1="498" x2="593.069" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="572.034" x2="784" y2="572.034" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="632.034" y1="498" x2="632.034" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="611" x2="784" y2="611" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="671" y1="498" x2="671" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="649.966" x2="784" y2="649.966" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="709.966" y1="498" x2="709.966" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="558" y1="688.931" x2="784" y2="688.931" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="748.931" y1="498" x2="748.931" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="666" y1="611" x2="676" y2="611" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="671" y1="606" x2="671" y2="616" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="702.172" cy="642.172" r="28.834" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="640.706" cy="587.714" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="640.706" cy="587.714" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="721.071" cy="569.467" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="721.071" cy="569.467" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="637.113" cy="571.562" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="637.113" cy="571.562" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="716.275" cy="579.008" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="716.275" cy="579.008" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="647.099" cy="564.991" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="647.099" cy="564.991" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="722.314" cy="587.829" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="722.314" cy="587.829" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="636.878" cy="552.768" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="636.878" cy="552.768" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<path d="M693.172,633.172 712.972,639.922 703.522,643.522 699.922,652.972Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M569,498H558V509" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M569,724H558V713" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M773,498H784V509" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M773,724H784V713" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="802" y="526" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="start" letter-spacing="1.0">SEED 24237</text>
+<text x="802" y="575" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#f4f0df" text-anchor="start">Breach</text>
+<text x="802" y="618" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">Two clusters appear</text>
+<text x="802" y="645" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">above the diver.</text>
+<text x="802" y="702" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="start">3.23 s</text>
+<rect x="1064" y="498" width="226" height="226" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(1064 498) scale(7.793)">
+<path d="M2,9H3V8H8V5H7V4H8V1H7V0H13V2H18V4H21V1H22V2H23V1H24V0H29V9H28V10H29V11H27V13H28V16H27V20H26V21H25V22H24V23H23V24H22V25H21V23H18V25H21V26H20V27H12V26H10V27H9V26H2ZM5,20V23H8V20ZM22,17V21H24V17ZM25,10V12H26V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="1064" y1="533.069" x2="1290" y2="533.069" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1099.069" y1="498" x2="1099.069" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="572.034" x2="1290" y2="572.034" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1138.034" y1="498" x2="1138.034" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="611" x2="1290" y2="611" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1177" y1="498" x2="1177" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="649.966" x2="1290" y2="649.966" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1215.966" y1="498" x2="1215.966" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1064" y1="688.931" x2="1290" y2="688.931" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1254.931" y1="498" x2="1254.931" y2="724" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="1172" y1="611" x2="1182" y2="611" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="1177" y1="606" x2="1177" y2="616" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="1208.172" cy="642.172" r="28.834" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="1165.907" cy="671.3" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1165.907" cy="671.3" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1127.015" cy="588.541" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1127.015" cy="588.541" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1232.247" cy="582.83" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1232.247" cy="582.83" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1173.842" cy="672.751" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1173.842" cy="672.751" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1135.915" cy="599.838" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1135.915" cy="599.838" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1226.402" cy="565.61" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1226.402" cy="565.61" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<circle cx="1178.147" cy="661.047" r="8.1" fill="#ff6155" opacity=".18"/>
+<circle cx="1178.147" cy="661.047" r="5.6" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<path d="M1199.172,633.172 1218.972,639.922 1209.522,643.522 1205.922,652.972Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M1075,498H1064V509" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M1075,724H1064V713" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M1279,498H1290V509" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M1279,724H1290V713" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="1308" y="526" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="start" letter-spacing="1.0">SEED 24393</text>
+<text x="1308" y="575" font-family="Segoe UI, Arial, sans-serif" font-size="32" font-weight="700" fill="#f4f0df" text-anchor="start">Salvage</text>
+<text x="1308" y="618" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">Three groups enter</text>
+<text x="1308" y="645" font-family="Segoe UI, Arial, sans-serif" font-size="20.5" font-weight="400" fill="#c8d5da" text-anchor="start">from different sides.</text>
+<text x="1308" y="702" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="start">3.72 s</text>
+<line x1="52" y1="752" x2="1548" y2="752" stroke="#314555" stroke-width="1.6"/>
+<circle cx="67" cy="795" r="13" fill="none" stroke="#4eead5" stroke-width="1.8" stroke-dasharray="3 4"/>
+<text x="97" y="803" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" fill="#c8d5da" text-anchor="start">New enemies leave at least 3.7 m around the diver.</text>
+<text x="1548" y="803" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" fill="#c8d5da" text-anchor="end">Times run from the start of the wave to the first sign of the group.</text>
+</svg>

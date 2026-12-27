@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="842" viewBox="0 0 1600 842" role="img" aria-labelledby="title desc"><title id="title">Who moves first?</title><desc id="desc">The schematic contrasts waiting for a round trip with immediate local pose prediction. The chart shows replay results across the same four links.</desc>
+<rect x="0" y="0" width="1600" height="842" fill="#0b1118" />
+<rect x="52" y="37" width="8" height="17" fill="#46ebda" />
+<rect x="65" y="30" width="8" height="24" fill="#46ebda" />
+<rect x="78" y="23" width="8" height="31" fill="#46ebda" />
+<text x="103" y="54" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#bcccd1" text-anchor="start">MOTHERLAND / OVERRUN 0.4.1</text>
+<text x="1548" y="54" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#46ebda" text-anchor="end">CO-OP   /   GUEST INPUT</text>
+<text x="51" y="128" font-family="Segoe UI, Arial, sans-serif" font-size="54" font-weight="700" fill="#f5efde" text-anchor="start">Who moves first?</text>
+<text x="52" y="177" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">A guest can start the swing while the command travels. The host still decides damage and rewards.</text>
+<path d="M52 209 L1548 209" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="265" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="700" fill="#f5efde" text-anchor="start">A swing on a slow link</text>
+<text x="760" y="263" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="18" font-weight="700" fill="#46ebda" text-anchor="end">ILLUSTRATION</text>
+<text x="52" y="327" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="650" fill="#ffbb46" text-anchor="start">Wait for the host</text>
+<path d="M87 371 L720 371" fill="none" stroke="#233948" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M87 371 L720 371" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 10"/>
+<circle cx="87" cy="371" r="11" fill="#ffbb46" stroke="none" stroke-width="0" />
+<circle cx="720" cy="371" r="11" fill="#f5efde" stroke="none" stroke-width="0" />
+<text x="67" y="416" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#ffbb46" text-anchor="start">INPUT</text>
+<text x="740" y="416" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#f5efde" text-anchor="end">SWING STARTS</text>
+<text x="411" y="350" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="18" font-weight="700" fill="#bcccd1" text-anchor="middle">ROUND TRIP</text>
+<text x="52" y="522" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="650" fill="#46ebda" text-anchor="start">Predict the pose</text>
+<path d="M87 566 L720 566" fill="none" stroke="#233948" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="87" y="561" width="633" height="10" fill="#46ebda" />
+<circle cx="87" cy="566" r="11" fill="#46ebda" stroke="none" stroke-width="0" />
+<circle cx="720" cy="566" r="11" fill="#f5efde" stroke="none" stroke-width="0" />
+<text x="67" y="611" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#46ebda" text-anchor="start">SWING STARTS</text>
+<text x="740" y="611" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#f5efde" text-anchor="end">HOST CONFIRMS</text>
+<text x="411" y="545" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="18" font-weight="700" fill="#bcccd1" text-anchor="middle">LOCAL PREVIEW</text>
+<text x="52" y="689" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">A dodge can arrive up to ten ticks late under the</text>
+<text x="52" y="722" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">latency allowance. The host sets the limit.</text>
+<path d="M801 237 L801 718" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="844" y="265" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="700" fill="#f5efde" text-anchor="start">Missing combat effects</text>
+<text x="1548" y="263" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="18" font-weight="700" fill="#46ebda" text-anchor="end">MEASURED</text>
+<text x="844" y="316" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">300 ms outages every 401 ticks, four guests</text>
+<text x="844" y="394" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#f5efde" text-anchor="start">250 ms   +0</text>
+<rect x="1040" y="375" width="406" height="23" fill="#172b37" />
+<rect x="1040" y="375" width="406" height="23" fill="#ffbb46" />
+<text x="1548" y="395" font-family="Segoe UI, Arial, sans-serif" font-size="27" font-weight="700" fill="#ffbb46" text-anchor="end">415</text>
+<text x="844" y="470" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#f5efde" text-anchor="start">450 ms   +0</text>
+<rect x="1040" y="451" width="406" height="23" fill="#172b37" />
+<rect x="1040" y="451" width="61.63373493975904" height="23" fill="#ffbb46" />
+<text x="1548" y="471" font-family="Segoe UI, Arial, sans-serif" font-size="27" font-weight="700" fill="#ffbb46" text-anchor="end">63</text>
+<text x="844" y="546" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#46ebda" text-anchor="start">450 ms   +1</text>
+<rect x="1040" y="527" width="406" height="23" fill="#172b37" />
+<circle cx="1040" cy="539" r="8" fill="#46ebda" stroke="none" stroke-width="0" />
+<text x="1548" y="547" font-family="Segoe UI, Arial, sans-serif" font-size="27" font-weight="700" fill="#46ebda" text-anchor="end">0</text>
+<text x="844" y="622" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="23" font-weight="700" fill="#f5efde" text-anchor="start">450 ms   +2</text>
+<rect x="1040" y="603" width="406" height="23" fill="#172b37" />
+<circle cx="1040" cy="615" r="8" fill="#46ebda" stroke="none" stroke-width="0" />
+<text x="1548" y="623" font-family="Segoe UI, Arial, sans-serif" font-size="27" font-weight="700" fill="#46ebda" text-anchor="end">0</text>
+<text x="844" y="687" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">The first number limits event age. The second</text>
+<text x="844" y="721" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">counts extra data slices per update.</text>
+<path d="M52 758 L1548 758" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="804" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="500" fill="#bcccd1" text-anchor="start">The extra slice recovered every cue in this replay. Longer outages can still cost effects.</text>
+<text x="1548" y="803" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#ffbb46" text-anchor="end">REPLAY   /   SEED 24022</text>
+</svg>

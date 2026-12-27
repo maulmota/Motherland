@@ -1,0 +1,178 @@
+#pragma once
+#include "map.hpp"
+#include "boons.hpp"
+#include "divers.hpp"
+#include "themes.hpp"
+#include "difficulty.hpp"
+#include <algorithm>
+#include <memory>
+#include <type_traits>
+// Public simulation contract. Metres, radians (+X toward +Z), seconds.
+namespace ml {
+inline constexpr int MaxPlayers=4, MaxEnemies=128, MaxHazards=96, MaxPickups=32, MaxEvents=192;
+inline constexpr float TickDt=1.0f/60.0f;
+using Party = std::array<Diver,MaxPlayers>;
+// Three four-bit planes. The first is the weapon kit, the others swap
+// mobility and ultimate relative to that kit without changing the weapon.
+using PartyKits = std::uint16_t;
+constexpr PartyKits seatKits(int seat,bool alternate,std::uint8_t tune) {
+    return seat>=0 && seat<MaxPlayers ? static_cast<PartyKits>(
+        (unsigned(alternate) | ((tune&1u)<<4u) | ((tune&2u)<<7u)) << seat) : 0;
+}
+inline constexpr const char* RoomNames[RoomCount]={"Silt Gate","The Kilns","Jackal Row","The Cut","Motherwell"};
+enum class Element : uint8_t { Arc, Fire, Corruption };
+enum class Action : uint8_t { Idle, Run, Attack, Dash, Cast, Down };
+enum class EnemyKind : uint8_t { Hound, Spitter, Brute, Elite, Boss, Raider, Gunner, Drone, Breaker, Warden, Hexer };
+enum class Affix : uint8_t { None, Snare, Siphon, Static, Rupture };
+enum class EnemyAction : uint8_t { Idle, Chase, Windup, Strike, Recover, Stagger, Dead };
+enum class HazardKind : uint8_t { Bolt, Slam, Beam, Pool, Fire, Corruption, Shockwave };
+enum class PickupKind : uint8_t { Heal, Energy, Cache };
+enum class EventKind : uint8_t { Swing, Dash, Cast, Hit, Kill, Hurt, Chain, Ignite, Corrupt, Blast,
+    EnemyAttack, Spawn, Pickup, Down, Revive, Clear, Boon, Victory, Defeat, Rail, Quake, Ultimate, Trigger };
+// Trigger events carry the reaction in value. The simulation resolves damage
+// separately, so these presentation cues can be safely dropped or replayed.
+enum class Reaction : uint8_t { Cadence, Bastion, LockOn, Detonator, Slipmine,
+    Lifeline, FluxShield, Feedback, GravityWell, Execute, Purge, Echo,
+    Snare, Siphon, Static, Rupture, Block, Backfire };
+enum class RunPhase : uint8_t { Combat, Choice, Travel, Victory, Defeat };
+struct Input {
+    Vec2 move{}; float aim{}; // yaw
+    bool attack{}, cast{}, dash{}, interact{}, cycle{};
+    int8_t element{-1}, choice{-1}; // choices 3..5 accept the corresponding risk
+    bool ultimate{}, proceed{};
+};
+// Visual source for a short handoff between interrupted poses. Only Impact
+// populates this on a displayed copy. The simulation and network ignore it.
+struct PoseSource {
+    Vec2 vel{};
+    float stride{}, phase{}, chain{}, begin{}, end{};
+    Action action{};
+    Element element{};
+    int combo{};
+};
+struct Player {
+    bool active{};
+    Vec2 pos{}, vel{}; float yaw{}, stride{};
+    float hp{100}, maxHp{100}, energy{100}, maxEnergy{100};
+    Element element{Element::Arc};
+    Action action{Action::Idle}; int combo{};
+    float phase{}, duration{}, chain{}; // phase 0..1, duration seconds, chain grace seconds
+    float dashCd{}, castCd{}, invuln{}, hurt{}, revive{};
+    bool choosing{}; std::array<Boon,3> choices{};
+    int level{1}, kills{}; float reach{3.3f}; uint32_t boons{}; // acquired boon bitmask
+    PoseSource from{};
+    Diver diver{Diver::Vesper};
+    std::uint8_t charge{}; // Pressure or rail capacitor segments, 0..3
+    bool alternate{};
+    std::uint8_t tune{};
+    bool castingUltimate{};
+    [[nodiscard]] constexpr bool altMobility()const{return alternate!=bool(tune&1);}
+    [[nodiscard]] constexpr bool altUltimate()const{return alternate!=bool(tune&2);}
+    int risk{-1};
+    float ultimate{};
+    std::uint32_t renown{};
+    std::array<float,4> afflictions{}; // Affix minus one, seconds of exposure.
+    float trait{}, shield{}, tempo{};    // Mechanic progress, barrier, combo window.
+    std::uint32_t focus{};             // Marked enemy, never an array index.
+    std::uint8_t procMask{};           // Per-district passive state.
+    bool showcase{}; // Local menu pose only. Never enters packets or the simulation.
+};
+struct Enemy {
+    uint32_t id{};
+    EnemyKind kind{}; EnemyAction action{};
+    Vec2 pos{}, vel{}, target{};
+    float yaw{}, hp{}, maxHp{}, radius{}, stride{};
+    float phase{}, duration{}, hurt{}, burning{}, corrupted{};
+    Affix affix{};
+    BossForm bossForm{};
+    int pattern{}, stage{}; // attack variation (-1 for gate idle), boss stage
+};
+struct Hazard {
+    uint32_t id{}; HazardKind kind{}; Element element{};
+    Vec2 pos{}, to{}, vel{};
+    float radius{}, phase{}, duration{};
+    bool hostile{true};
+};
+struct Pickup {
+    uint32_t id{}; PickupKind kind{};
+    Vec2 pos{};
+};
+struct Event {
+    EventKind kind{}; Element element{};
+    Vec2 from{}, to{};
+    float value{}; // damage, intensity or radius
+    int slot{-1}; uint32_t id{}; // player owner / target entity
+};
+enum class CallPhase : std::uint8_t { Quiet, Calling, Jammed, Answered };
+struct BanditCall {
+    static constexpr int duration=330; // ticks from first emergence
+    static constexpr int bonus=12;     // percentage points of ultimate charge
+    CallPhase phase{};
+    std::uint32_t target{};
+    int ticks{}, strength{};
+    constexpr bool marks(std::uint32_t id) const {
+        return phase==CallPhase::Calling && target==id;
+    }
+};
+struct State {
+    uint32_t seed{}, tick{};
+    uint32_t depth{1}, runSeed{};
+    RunPhase phase{RunPhase::Combat};
+    Difficulty difficulty{Difficulty::Standard};
+    BossForm bossForm{};
+    int waveTotal{2}, reinforcements{};
+    BanditCall call{};
+    int room{}, wave{}, remaining{}, kills{};
+    Vec2 objective{}; // next reachable waypoint
+    std::array<Player,MaxPlayers> players{};
+    int enemyCount{}, hazardCount{}, pickupCount{}, eventCount{};
+    std::array<Enemy,MaxEnemies> enemies{};
+    std::array<Hazard,MaxHazards> hazards{};
+    std::array<Pickup,MaxPickups> pickups{};
+    std::array<Event,MaxEvents> events{}; // THIS tick only. Counts indicate active prefix.
+};
+static_assert(std::is_trivially_copyable_v<State>);
+
+// A dash can pass through the Choir. Ordinary footwork slides along its
+// carapace. Limit the correction per step so a dash that finishes inside
+// the boss can recover without a one-frame relocation.
+inline Vec2 separateFromChoir(const Map& map,const State& scene,Vec2 at,float maxPush) {
+    if(scene.room!=RoomCount-1 || maxPush<=0.f)return at;
+    for(int i=0;i<scene.enemyCount;i++){
+        const auto& e=scene.enemies[i];
+        if(e.kind!=EnemyKind::Boss || e.hp<=0.f)continue;
+        const float clearance=e.radius+.52f;
+        Vec2 delta=at-e.pos;
+        const float d=length(delta);
+        if(d<clearance) {
+            const auto axis=d>.001f?delta/d:Vec2{1.f,0.f};
+            at=map.move(at,axis*std::min(maxPush,clearance-d));
+        }
+    }
+    return at;
+}
+class Sim {
+public:
+    State state{};
+    explicit Sim(const Map& map, Diver local=Diver::Vesper, bool alternate=false, std::uint32_t depth=1, std::uint32_t runSeed=0, std::uint8_t tune=0, Difficulty difficulty=Difficulty::Standard); // borrowed for the lifetime of the simulation
+    ~Sim();
+    Sim(const Sim&)=delete; Sim& operator=(const Sim&)=delete;
+    // Host only. Set a resume bit only when transport matches a returning
+    // guest to their vacated seat. Unmarked arrivals always start fresh.
+    void setRoster(uint8_t mask, uint8_t resumeMask=0, Party party={}, PartyKits alternates=0);
+    // A dedicated server has no local diver. Slot zero may leave like any
+    // other, and no simulation ticks elapse while the roster is empty.
+    void setRemoteRoster(uint8_t mask, uint8_t resumeMask=0, Party party={}, PartyKits alternates=0);
+    // Only runs at a victory boundary. Storage is borrowed until the next
+    // crossing or destruction. It can reuse the current map allocation.
+    bool nextDistrict(Map& storage);
+    // Host-observed link measurements only. Never populated from player input.
+    struct DodgeStats { std::uint32_t held{}, saved{}; };
+    void setLinkRtt(int slot,int milliseconds);
+    [[nodiscard]] DodgeStats dodgeStats() const;
+    void step(const std::array<Input,MaxPlayers>& inputs);
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+} // namespace ml

@@ -1,0 +1,2097 @@
+#include "ui.hpp"
+#include "preview.hpp"
+#include "career.hpp"
+#include "expedition.hpp"
+#include "modifiers.hpp"
+#include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <charconv>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <utility>
+
+namespace ml {
+namespace {
+
+constexpr Color ink{5,10,15,255}, ivory{247,243,225,255}, amber{255,188,59,255};
+constexpr Color orange{255,109,47,255}, silver{185,200,204,255}, dim{136,151,157,255};
+constexpr Color life{255,78,68,255}, aqua{87,247,229,255}, violet{218,141,255,255};
+constexpr Color elemColor[]{aqua, orange, violet};
+constexpr const char* elemName[]{"ARC", "FIRE", "CORRUPTION"};
+
+// Match the renderer's three partner coats, skipping only the local slot.
+// Vacant slots keep their place so an existing teammate never changes color.
+constexpr Color diverMark(int local,int slot) {
+    constexpr Color coats[]{{64,194,250,255},{255,103,156,255},{183,237,85,255}};
+    static_assert(std::size(coats)==MaxPlayers-1);
+    if(local==slot || local<0 || local>=MaxPlayers || slot<0 || slot>=MaxPlayers) return ivory;
+    return coats[slot-(slot>local)];
+}
+
+Color tint(Color c, float alpha) {
+    c.a = static_cast<unsigned char>(255.0f*std::clamp(alpha,0.0f,1.0f));
+    return c;
+}
+float fraction(float x, float total) { return total > 0 ? std::clamp(x/total,0.0f,1.0f) : 0; }
+float pulse(float rate = 3) { return .5f + .5f*std::sin(static_cast<float>(GetTime())*rate); }
+template<typename... T>
+std::string format(const char* fmt, T... args) {
+    char text[256]{};
+    std::snprintf(text,sizeof(text),fmt,args...);
+    return text;
+}
+std::string clockTime(uint32_t ticks) {
+    auto t = ticks/60;
+    return format("%02u:%02u",t/60,t%60);
+}
+const Player* player(const UiFrame& f) {
+    return f.localSlot>=0 && f.localSlot<MaxPlayers ? &f.world.players[f.localSlot] : nullptr;
+}
+int roomOf(const State& state) { return std::clamp(state.room,0,RoomCount-1); }
+int roster(const State& state) {
+    return static_cast<int>(std::count_if(state.players.begin(),state.players.end(),[](const Player& p){ return p.active; }));
+}
+bool has(const Player& p, Boon b) { return (p.boons & (1u<<static_cast<int>(b))) != 0; }
+
+// The wordmark, equipment and imprints are drawn once into a supersampled
+// white mask. The scene behind the ink, including the counters, stays live.
+enum class Mark {
+    Seal, Strike, Host, Join, Exit, Seed, Play, Again, Home, Edit, Paste,
+    Arc, Fire, Corrupt, Dash, Power, Heart, Cache, Aim, Check, Cross,
+    Hammer, Carbine, Rupture, Lance,
+    Teeth, Longwave, Aftershock, LightningRod, Brushfire, BloodRoot,
+    Carapace, Slipstream, HeatSink, HighVoltage, GhostBlade, OpenCircuit,
+    Reclaim, Counterpulse, Adrenaline, Count
+};
+static_assert(static_cast<int>(Mark::Count)<=40); // 10 x 4 atlas below the wordmark.
+// The original fallback strip predates the expanded ImprintAtlas.
+Mark sigil(Boon b) {
+    constexpr int count=static_cast<int>(Mark::Count)-static_cast<int>(Mark::Teeth);
+    const int index=static_cast<int>(b);
+    return index>=0 && index<count?static_cast<Mark>(static_cast<int>(Mark::Teeth)+index):Mark::Teeth;
+}
+
+// The menu and every in-run prompt use the same vocabulary. Numbers and
+// weapon names come directly from the simulation's diver definitions.
+struct Kit {
+    Mark weapon,cast;
+    const char *attack,*power,*resource;
+    const char *style,*tactic;
+    Color accent;
+};
+constexpr Kit kit(Diver diver) {
+    switch(diver) {
+        case Diver::Rook:
+            return {Mark::Hammer,Mark::Rupture,"SMASH","RUPTURE","PRESSURE",
+                "Sweep the crowd, then slam the ground.",
+                "Land strikes to build pressure. Spend it to widen the rupture.",orange};
+        case Diver::Sable:
+            return {Mark::Carbine,Mark::Lance,"SHOOT","LANCE","CHARGE",
+                "Strafe while firing. Every third shot pierces.",
+                "Charge the rail with hits, then line up a piercing lance.",violet};
+        default:
+            return {Mark::Strike,Mark::Power,"STRIKE","POWER","",
+                "Cut through a pack with a three-hit combo.",
+                "Hit with all three elements in one combo to trigger a burst.",aqua};
+    }
+}
+std::string capitals(std::string_view text) {
+    std::string out(text);
+    for(auto& c:out) if(c>='a' && c<='z') c-='a'-'A';
+    return out;
+}
+Diver localDiver(const UiFrame& f) {
+    if(auto p=player(f)) return p->diver;
+    return Diver::Vesper;
+}
+
+struct Pen {
+    float x,y,k;
+    float slope{};
+    Vector2 at(float u,float v) const { return {x+k*(u-v*slope),y+k*v}; }
+    void tri(float ax,float ay,float bx,float by,float cx,float cy) const {
+        auto a=at(ax,ay), b=at(bx,by), c=at(cx,cy);
+        if((bx-ax)*(cy-ay)>(by-ay)*(cx-ax)) std::swap(b,c);
+        DrawTriangle(a,b,c,WHITE);
+    }
+    void quad(float ax,float ay,float bx,float by,float cx,float cy,float dx,float dy) const {
+        tri(ax,ay,bx,by,cx,cy);
+        tri(ax,ay,cx,cy,dx,dy);
+    }
+    void rect(float x1,float y1,float x2,float y2) const { quad(x1,y1,x2,y1,x2,y2,x1,y2); }
+    void diamond(float u,float v,float w,float h) const { quad(u-w,v,u,v-h,u+w,v,u,v+h); }
+    void line(float ax,float ay,float bx,float by,float w=7) const {
+        DrawLineEx(at(ax,ay),at(bx,by),w*k,WHITE);
+    }
+    void path(std::initializer_list<Vector2> points,float w=7) const {
+        auto a=points.begin();
+        for(auto b=a+1;b!=points.end();++a,++b) {
+            line(a->x,a->y,b->x,b->y,w);
+            if (a!=points.begin()) DrawCircleV(at(a->x,a->y),k*w*.5f,WHITE);
+        }
+    }
+    void arc(float u,float v,float r,float first=0,float last=360,float w=8) const {
+        DrawRing(at(u,v),(r-w*.5f)*k,(r+w*.5f)*k,first,last,48,WHITE);
+    }
+};
+
+// Custom cut-steel capitals. All contours use a 100 unit cap height.
+void wordmark() {
+    Pen p{26,12,1.96f,.07f};
+    auto next=[&](float w){ p.x+=(w+8)*p.k; };
+    // M
+    p.rect(0,0,24,100); p.rect(86,0,110,100);
+    p.quad(16,0,31,0,60,44,55,73); p.quad(79,0,94,0,55,73,48,49);
+    next(110);
+    // O
+    p.quad(0,17,17,0,29,21,25,25); p.quad(17,0,79,0,67,21,29,21);
+    p.quad(79,0,96,17,71,25,67,21); p.quad(96,17,96,83,71,75,71,25);
+    p.quad(96,83,79,100,67,79,71,75); p.quad(79,100,17,100,29,79,67,79);
+    p.quad(17,100,0,83,25,75,29,79); p.quad(0,83,0,17,25,25,25,75);
+    next(96);
+    // T
+    p.quad(0,0,94,0,94,23,0,23); p.quad(34,18,60,18,60,91,34,100);
+    next(94);
+    // H
+    p.rect(0,0,25,100); p.rect(68,0,93,100); p.rect(23,38,69,60);
+    next(93);
+    // E
+    p.rect(0,0,25,100); p.quad(22,0,87,0,76,21,22,21);
+    p.rect(22,39,72,59); p.quad(22,79,82,79,82,100,22,100);
+    next(82);
+    // R
+    p.rect(0,0,25,100); p.rect(21,0,75,21);
+    p.quad(66,0,75,0,93,18,68,25); p.rect(68,17,93,48);
+    p.quad(93,48,76,65,22,65,22,45); p.quad(45,62,74,60,97,100,67,100);
+    next(96);
+    // L
+    p.rect(0,0,25,100); p.quad(22,78,78,78,70,100,22,100);
+    next(72);
+    // A
+    p.quad(0,100,36,0,60,0,26,100); p.quad(47,0,69,0,105,100,78,100);
+    p.quad(24,64,77,64,82,84,19,84);
+    next(105);
+    // N
+    p.rect(0,0,24,100); p.rect(73,0,97,100);
+    p.quad(16,0,28,0,85,70,82,100); p.tri(16,0,82,100,69,100);
+    next(97);
+    // D
+    p.rect(0,0,25,100); p.rect(20,0,73,21); p.rect(20,79,73,100);
+    p.quad(64,0,73,0,97,24,72,30); p.rect(72,23,97,77);
+    p.quad(72,70,97,76,73,100,64,100);
+}
+
+void mark(Pen p, Mark id) {
+    auto bolt=[&] {
+        p.quad(53,4,82,4,54,41,20,52);
+        p.quad(20,52,53,38,82,38,78,47);
+        p.quad(43,42,78,47,25,97,43,53);
+    };
+    auto blade=[&] {
+        p.quad(30,56,73,13,94,6,45,64);
+        p.tri(94,6,85,31,45,64);
+        p.line(14,46,54,86,9); p.line(36,65,11,90,11);
+    };
+    auto plus=[&] {p.rect(43,25,57,75); p.rect(25,43,75,57);};
+    auto down=[&](float a) {p.path({{14,a},{50,a+21},{86,a}},10);};
+    auto hex=[&](float w) { p.path({{50,6},{88,28},{88,72},{50,94},{12,72},{12,28},{50,6}},w); };
+    switch(id) {
+        case Mark::Seal:
+            p.arc(50,45,38,154,386,8); p.diamond(50,20,5,9);
+            p.quad(3,75,33,28,43,43,21,75); p.quad(97,75,67,28,57,43,79,75);
+            p.tri(29,75,50,41,71,75); p.quad(24,82,76,82,66,91,34,91);
+            break;
+        case Mark::Strike: blade(); break;
+        case Mark::Hammer:
+            p.line(14,86,58,42,12); p.line(8,78,22,92,8);
+            p.quad(32,22,48,6,94,52,78,68); p.line(24,28,72,76,10);
+            p.line(52,4,68,20,7); p.line(27,46,47,66,7); break;
+        case Mark::Carbine:
+            p.quad(5,71,13,63,31,81,23,89); p.line(17,76,35,58,13);
+            p.quad(22,53,61,14,79,32,40,71); p.line(66,29,88,7,8);
+            p.line(78,15,88,25,7); p.line(19,42,44,17,8);
+            p.line(29,65,43,88,10); p.line(54,50,72,66,13); break;
+        case Mark::Rupture:
+            p.quad(36,6,64,6,61,35,50,51); p.tri(36,6,50,51,39,35);
+            p.path({{9,37},{26,59},{7,67},{33,76}},8);
+            p.path({{91,37},{74,59},{93,67},{67,76}},8);
+            p.path({{52,54},{42,71},{57,71},{47,93}},8); break;
+        case Mark::Lance:
+            p.line(10,90,84,16,10); p.tri(56,19,95,5,81,44);
+            p.line(12,68,44,36,6); p.line(32,88,64,56,6);
+            p.arc(46,54,31,0,50,6); p.arc(46,54,31,180,230,6); break;
+        case Mark::Host:
+            p.diamond(50,52,10,11);
+            for(int k=0;k<2;++k) { p.arc(50,52,24.f+18*k,131,229); p.arc(50,52,24.f+18*k,-49,49); }
+            break;
+        case Mark::Join:
+            p.path({{42,13},{77,13},{87,23},{87,87},{42,87}},9);
+            p.line(7,50,63,50,9); p.path({{38,26},{62,50},{38,74}},9);
+            break;
+        case Mark::Exit: p.arc(50,53,38,-59,239,10); p.rect(44,4,56,54); break;
+        case Mark::Seed:
+            hex(8); p.diamond(50,50,12,14); p.diamond(31,32,6,7); p.diamond(69,68,6,7); break;
+        case Mark::Play: p.tri(23,8,89,50,23,92); break;
+        case Mark::Again: p.arc(50,52,37,-134,178,10); p.tri(8,8,8,41,41,41); break;
+        case Mark::Home: p.path({{5,46},{50,10},{95,46}},10); p.path({{19,39},{19,85},{81,85},{81,39}},9); p.rect(42,54,58,85); break;
+        case Mark::Edit: p.quad(14,68,68,14,86,32,32,86); p.tri(7,93,11,73,27,89); p.line(76,7,93,24,9); break;
+        case Mark::Paste:
+            p.path({{27,19},{15,19},{15,91},{85,91},{85,19},{73,19}},8);
+            p.rect(33,7,67,26); p.line(50,36,50,73,8); p.path({{31,55},{50,74},{69,55}},8); break;
+        case Mark::Arc: bolt(); break;
+        case Mark::Fire:
+            p.quad(48,4,72,36,33,83,16,53); p.tri(48,4,16,53,45,41); p.tri(17,54,37,68,43,95);
+            p.quad(59,93,72,36,87,60,81,79); p.tri(42,64,60,48,54,81); break;
+        case Mark::Corrupt:
+            p.diamond(50,43,10,24); p.path({{8,14},{29,30},{29,55},{50,83},{71,55},{71,30},{92,14}},9);
+            p.path({{7,43},{10,65},{33,87}},7); p.path({{93,43},{90,65},{67,87}},7); break;
+        case Mark::Dash:
+            for(float x:{5.f,42.f}) {p.quad(x,15,x+18,15,x+48,50,x+30,50); p.quad(x+30,50,x+48,50,x+18,85,x,85);} break;
+        case Mark::Power:
+            p.diamond(50,50,16,23);
+            for(int i=0;i<4;i++) p.arc(50,50,38,9.f+90*i,81.f+90*i,8); break;
+        case Mark::Heart: p.rect(17,40,83,60); p.rect(40,17,60,83); break;
+        case Mark::Cache: hex(8); p.path({{12,28},{50,51},{88,28}},8); p.line(50,51,50,94,8); break;
+        case Mark::Aim: p.diamond(50,50,12,14); p.arc(50,50,33,0,360,7); p.line(50,3,50,26); p.line(50,74,50,97); break;
+        case Mark::Check: p.path({{6,49},{37,79},{94,19}},13); break;
+        case Mark::Cross: p.line(18,18,82,82,12); p.line(82,18,18,82,12); break;
+        case Mark::Teeth:
+            for(float y:{10.f,35.f,60.f}) p.tri(11,y,86,y+1,60,y+26); break;
+        case Mark::Longwave:
+            blade(); p.line(8,32,32,8); p.line(48,93,92,49); break;
+        case Mark::Aftershock: p.diamond(50,32,12,25); down(47); down(68); break;
+        case Mark::LightningRod:
+            p.path({{50,92},{50,49},{18,31},{18,4}},10);
+            p.path({{50,49},{82,31},{82,4}},10); p.diamond(50,22,8,19); break;
+        case Mark::Brushfire:
+            p.tri(8,80,18,33,37,80); p.tri(28,23,49,4,54,90); p.tri(63,81,71,45,89,22); break;
+        case Mark::BloodRoot:
+            p.diamond(50,30,16,29); down(40); p.line(50,60,50,97,8);
+            p.path({{9,60},{31,73},{31,90}}); p.path({{91,60},{69,73},{69,90}}); break;
+        case Mark::Carapace:
+            p.path({{50,5},{88,22},{77,67},{50,94},{23,67},{12,22},{50,5}},8); p.diamond(50,47,15,28); break;
+        case Mark::Slipstream:
+            for(float x:{4.f,29.f,54.f}) p.quad(x,86,x+29,13,x+42,13,x+12,86); break;
+        case Mark::HeatSink:
+            p.line(50,4,50,90,10); p.line(10,26,90,68,9); p.line(10,68,90,26,9);
+            p.path({{27,6},{50,23},{73,6}}); down(72); break;
+        case Mark::HighVoltage: bolt(); p.line(8,29,22,8); p.line(72,87,92,66); break;
+        case Mark::GhostBlade:
+            blade(); p.line(26,39,54,11,6); p.line(63,72,90,45,6); p.line(61,89,83,67,6); break;
+        case Mark::OpenCircuit:
+            p.arc(50,51,36,-28,215,10); p.diamond(50,52,10,15); p.line(50,2,50,24,10); break;
+        case Mark::Reclaim:
+            plus(); p.arc(50,50,43,10,170,7); p.arc(50,50,43,190,350,7); break;
+        case Mark::Counterpulse:
+            p.path({{4,51},{28,51},{48,8},{56,92},{72,51},{96,51}},9); break;
+        case Mark::Adrenaline: p.path({{9,81},{50,35},{91,81}},10); p.path({{16,46},{50,8},{84,46}},10); break;
+        default: break;
+    }
+}
+
+constexpr int stamp=176;
+Rectangle area(Mark id) {
+    int n=static_cast<int>(id);
+    return {static_cast<float>(n%10*198+20),static_cast<float>(n/10*198+234),stamp,stamp};
+}
+void paintKitMarks();
+RenderTexture2D makeAtlas() {
+    auto a=LoadRenderTexture(2048,1152);
+    BeginTextureMode(a);
+    ClearBackground({255,255,255,0});
+    wordmark();
+    paintKitMarks();
+    for(int i=0;i<static_cast<int>(Mark::Count);++i) {
+        auto id=static_cast<Mark>(i);
+        Rectangle r=area(id);
+        mark({r.x,r.y,r.width/100},id);
+    }
+    EndTextureMode();
+    GenTextureMipmaps(&a.texture);
+    SetTextureFilter(a.texture,TEXTURE_FILTER_TRILINEAR);
+    return a;
+}
+Font loadFace(const std::string& filename,int resolution) {
+    Font f=LoadFontEx(filename.c_str(),resolution,nullptr,0);
+    if(!f.texture.id || f.texture.id==GetFontDefault().texture.id) return GetFontDefault();
+    GenTextureMipmaps(&f.texture);
+    SetTextureFilter(f.texture,TEXTURE_FILTER_TRILINEAR);
+    return f;
+}
+
+struct Art {
+    std::string root;
+    Font face{},mono{};
+    RenderTexture2D atlas{};
+    Shader clarity{};
+    explicit Art(const std::string& path) : root(path) {
+        // Input, menus and validation can also run without a graphics context.
+        if(!IsWindowReady()) return;
+        face=loadFace(path+"/fonts/ChakraPetch-SemiBold.ttf",94);
+        mono=loadFace(path+"/fonts/IBMPlexMono-Medium.ttf",64);
+        atlas=makeAtlas();
+        // Correct the soft alpha of downsampled atlas strokes in one UI pass.
+        // Solid surfaces retain their vertex opacity and the art stays RGB.
+        clarity=LoadShaderFromMemory(nullptr,R"GLSL(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+out vec4 finalColor;
+uniform sampler2D texture0;
+void main() {
+    vec4 c = texture(texture0, fragTexCoord, -0.18);
+    c.a = mix(c.a, smoothstep(0.04, 0.91, c.a), 0.78);
+    finalColor = c * fragColor;
+}
+)GLSL");
+    }
+    ~Art() {
+        if(!IsWindowReady()) return;
+        for(auto f:{face,mono}) if(f.texture.id!=GetFontDefault().texture.id) UnloadFont(f);
+        if(atlas.id) UnloadRenderTexture(atlas);
+        if(clarity.id) UnloadShader(clarity);
+    }
+    Art(const Art&)=delete;
+    Art& operator=(const Art&)=delete;
+};
+
+
+// Logical canvas scales against the shorter axis. Outer HUD pieces stay fixed
+// to the actual display edges on wider monitors.
+struct Canvas {
+    const Art& a;
+    float s,w,h,mid,left;
+    bool shadowText{};
+    explicit Canvas(const Art& art) : a(art) {
+        float width=static_cast<float>(std::max(1,GetScreenWidth()));
+        float height=static_cast<float>(std::max(1,GetScreenHeight()));
+        s=std::min(width/1600,height/900);
+        w=width/s; h=height/s; mid=h*.5f; left=.066f*w;
+    }
+    Vector2 xy(float x,float y) const { return {x*s,y*s}; }
+    Vector2 mouse() const { auto m=GetMousePosition(); return {m.x/s,m.y/s}; }
+    void box(float x,float y,float width,float height,Color color) const {
+        DrawRectangleRec({x*s,y*s,width*s,height*s},color);
+    }
+    void line(float x,float y,float u,float v,float size,Color c) const {
+        DrawLineEx(xy(x,y),xy(u,v),std::max(1.f,size*s),c);
+    }
+    void fadeH(float x,float y,float width,float height,Color from,Color to) const {
+        DrawRectangleGradientEx({x*s,y*s,width*s,height*s},from,from,to,to);
+    }
+    void fadeV(float x,float y,float width,float height,Color from,Color to) const {
+        DrawRectangleGradientEx({x*s,y*s,width*s,height*s},from,to,to,from);
+    }
+    void diamond(float x,float y,float size,Color c) const {
+        DrawRectanglePro({x*s,y*s,size*s,size*s},xy(size/2,size/2),45,c);
+    }
+    void shard(float x,float y,float width,float height,float cut,Color c) const {
+        box(x,y,width-cut,height,c);
+        DrawTriangle(xy(x+width-cut,y),xy(x+width-cut,y+height),xy(x+width,y),c);
+    }
+    float measure(std::string_view t,float size,float spacing=0,bool mono=false) const {
+        return MeasureTextEx(mono?a.mono:a.face,std::string(t).c_str(),size,spacing).x;
+    }
+    // y denotes visual cap center, rather than the font-specific ascender.
+    void text(std::string_view t,float x,float y,float size,Color c,float space=0,
+              float align=0,bool mono=false,float maxWidth=0) const {
+        if(t.empty() || !c.a) return;
+        Font f=mono?a.mono:a.face;
+        std::string copy(t);
+        float width=MeasureTextEx(f,copy.c_str(),size,space).x;
+        if(maxWidth>0 && width>maxWidth) {
+            float fit=maxWidth/width;
+            size*=fit; space*=fit; width=maxWidth;
+        }
+        int glyph=GetGlyphIndex(f,'H');
+        float cap=(f.glyphs[glyph].offsetY+f.recs[glyph].height*.5f)/f.baseSize;
+        Vector2 origin=xy(x-width*align,y-size*cap);
+        Vector2 pos{std::round(origin.x),std::round(origin.y)};
+        if(shadowText)
+            DrawTextEx(f,copy.c_str(),{pos.x,pos.y+std::max(1.f,1.65f*s)},size*s,space*s,tint(ink,.87f));
+        DrawTextEx(f,copy.c_str(),pos,size*s,space*s,c);
+    }
+    void tag(std::string_view t,float x,float y,float size,Color c,float space=1,
+             float align=0,float maxWidth=0) const {
+        text(t,x,y,size,c,space,align,true,maxWidth);
+    }
+    void paragraph(std::string_view t,float x,float y,float width,float size,Color c,float align=0) const {
+        // Word wrap rather than shrinking small body text to one line.
+        while(!t.empty()) {
+            auto end=t.size();
+            while(measure(t.substr(0,end),size)>width) {
+                auto next=t.rfind(' ',end-1);
+                if(next==std::string_view::npos || !next) break;
+                end=next;
+            }
+            text(t.substr(0,end),x,y,size,c,0,align,false,width);
+            t.remove_prefix(std::min(t.size(),end+1));
+            y+=size*1.1f;
+        }
+    }
+    void stampRegion(Rectangle r,float x,float y,float width,float height,Color c) const {
+        r.y=static_cast<float>(a.atlas.texture.height)-r.y-r.height;
+        r.height=-r.height;
+        DrawTexturePro(a.atlas.texture,r,{x*s,y*s,width*s,height*s},{},0,c);
+    }
+    void icon(Mark id,float x,float y,float size,Color c) const {
+        stampRegion(area(id),x-size*.5f,y-size*.5f,size,size,c);
+    }
+    void logo(float x,float y,float width,Color c) const {
+        stampRegion({6,6,2016,208},x,y,width,width*208/2016,c);
+    }
+    void key(std::string_view t,float cx,float y,Color c=ivory) const {
+        float width=std::max(25.f,measure(t,19,.8f,true)+13);
+        float x=cx-width/2;
+        box(x,y-12,width,24,tint(ink,.78f));
+        line(x,y+12,x+width,y+12,2,tint(c,.65f));
+        tag(t,cx,y-1,19,c,.8f,.5f);
+    }
+    void shade(bool both=false) const {
+        box(0,0,w,h,tint(ink,both?.62f:.13f));
+        fadeH(0,0,w*.68f,h,tint(ink,.96f),tint(ink,0));
+        fadeH(0,0,w*.43f,h,tint(ink,.7f),tint(ink,0));
+        fadeV(0,h-147,w,147,tint(ink,0),tint(ink,.9f));
+    }
+};
+
+enum class View { Title, Gallery, Host, Join, Play, Pause, Connecting, Choice, Waiting, Victory, Defeat };
+View viewOf(UiScreen screen,const UiFrame& f) {
+    switch(screen) {
+        case UiScreen::Title: return View::Title;
+        case UiScreen::Gallery: return View::Gallery;
+        case UiScreen::Host: return View::Host;
+        case UiScreen::Join: return View::Join;
+        case UiScreen::Pause: return View::Pause;
+        default: break;
+    }
+    auto p=player(f);
+    if(!p) return View::Connecting;
+    switch(f.world.phase) {
+        case RunPhase::Choice: return p->choosing ? View::Choice : View::Waiting;
+        case RunPhase::Victory: return View::Victory;
+        case RunPhase::Defeat: return View::Defeat;
+        default: return View::Play;
+    }
+}
+
+enum class Item { None, Solo, Host, Join, Quit, Seed, HostPort, HostKey, Address, Port, JoinKey, Create,
+                  Connect, PasteInvite, Back, Resume, Retry, Menu, Copy, Boon0, Boon1, Boon2, Sound, Screen, Proceed, Launch };
+bool field(Item id) { return id>=Item::Seed && id<=Item::JoinKey; }
+bool portField(Item id) { return id==Item::Port || id==Item::HostPort; }
+bool numeric(Item id) { return id==Item::Seed || portField(id); }
+constexpr Item choice(int index) { return static_cast<Item>(static_cast<int>(Item::Boon0)+index); }
+int choiceOf(Item id) { return static_cast<int>(id)-static_cast<int>(Item::Boon0); }
+bool result(View v) { return v==View::Victory || v==View::Defeat; }
+
+struct Row { Item id{}; Rectangle r{}; const char* caption{}; Mark mark{}; };
+struct Rows {
+    std::array<Row,12> list{};
+    int n{},nav{};
+    Row& add(Item id,float x,float y,float width,float height,const char* caption="",Mark markId=Mark::Strike) {
+        return list[n++]={id,{x,y,width,height},caption,markId};
+    }
+    int hit(Vector2 p) const {
+        for(int i=0;i<n;++i) if(CheckCollisionPointRec(p,list[i].r)) return i;
+        return -1;
+    }
+    int find(Item id) const {
+        for(int i=0;i<n;++i) if(list[i].id==id) return i;
+        return -1;
+    }
+};
+// The gallery is a single 16:9 composition, also on ultrawide and 4:3
+// displays. Pointer and pad navigation share all positions with the artwork.
+struct GalleryLayout {
+    float x,y;
+    explicit GalleryLayout(const Canvas& c):x(c.w*.5f-800),y(c.mid-450){}
+    Rectangle diver(int i)const {return {x+74,y+217+126*i,333,114};}
+    Rectangle kit()const {return {x+1042,y+306,484,220};}
+    Rectangle level(int i)const {return {x+1042+122*i,y+587,118,55};}
+    Rectangle district()const {return {x+422,y+767,319,69};}
+    Rectangle seed()const {return {x+750,y+767,278,69};}
+    Rectangle cycle(int side)const {return {x+360+side*24,y+130,45,46};}
+    Rectangle preview(Diver d)const {
+        // Frame the full sweep of the idle motion. The rail points left
+        // while both melee weapons extend to the right of their owners.
+        if(d==Diver::Rook)return {x+343,y+108,756,590};
+        if(d==Diver::Sable)return {x+382,y+108,768,590};
+        return {x+318,y+137,744,541};
+    }
+};
+Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mode=Item::Solo) {
+    Rows rows;
+    float x=c.left,y=c.mid;
+    auto btn=[&](Item id,float dy,const char* label,Mark idMark){
+        rows.add(id,x,y+dy,382,57,label,idMark);
+    };
+    auto setting=[&](Item id,float dy,const char* label){
+        rows.add(id,x,y+dy,541,65,label);
+    };
+    // Dedicated clients have no server controls, including the diver in slot zero.
+    bool hostOrSolo=!f.dedicated && (!f.multiplayer || f.host);
+    switch(v) {
+        case View::Title:
+            btn(Item::Solo,-29,"SOLO RUN",Mark::Strike);
+            btn(Item::Host,36,"HOST CO-OP",Mark::Host);
+            btn(Item::Join,101,"JOIN CO-OP",Mark::Join);
+            btn(Item::Quit,166,"QUIT",Mark::Exit);
+            break;
+        case View::Gallery: {
+            GalleryLayout g(c);
+            rows.add(Item::Launch,g.x+1042,g.y+767,484,69,
+                     mode==Item::Solo?"START RUN":mode==Item::Host?"HOST SETUP":"JOIN SETUP",Mark::Play);
+            if(mode!=Item::Join) {
+                const auto r=g.seed();
+                rows.add(Item::Seed,r.x,r.y,r.width,r.height,"SEED");
+            }
+            rows.add(Item::Back,g.x+74,g.y+767,234,69,"BACK",Mark::Again);
+            break;
+        }
+        case View::Host:
+            setting(Item::HostPort,-79,"UDP PORT");
+            setting(Item::HostKey,0,"INVITE KEY");
+            btn(Item::Create,120,"START HOST",Mark::Host);
+            btn(Item::Back,185,"BACK",Mark::Again);
+            break;
+        case View::Join:
+            setting(Item::Address,-158,"ADDRESS");
+            setting(Item::Port,-79,"UDP PORT");
+            setting(Item::JoinKey,0,"INVITE KEY");
+            rows.add(Item::Connect,x,y+120,293,57,retry?"RETRY":"CONNECT",retry?Mark::Again:Mark::Join);
+            rows.add(Item::PasteInvite,x+311,y+120,230,57,"PASTE INVITE");
+            btn(Item::Back,185,"BACK",Mark::Again);
+            break;
+        case View::Connecting: btn(Item::Menu,53,"CANCEL",Mark::Cross); break;
+        case View::Pause:
+            btn(Item::Resume,-80,"RESUME",Mark::Play);
+            if(hostOrSolo) btn(Item::Retry,-15,"NEW RUN",Mark::Again);
+            btn(Item::Menu,hostOrSolo?50.f:-15.f,"MAIN MENU",Mark::Home);
+            if(hostOrSolo && f.host && !f.invite.empty()) rows.add(Item::Copy,x,y+133,603,94);
+            break;
+        case View::Victory:
+            if(hostOrSolo || (f.dedicated && !f.serverClosed))
+                btn(Item::Proceed,89,"PUSH DEEPER",Mark::Play);
+            if(hostOrSolo)btn(Item::Retry,154,"NEW RUN",Mark::Again);
+            btn(Item::Menu,89+65.f*rows.n,"MAIN MENU",Mark::Home);
+            break;
+        case View::Defeat:
+            if(hostOrSolo) btn(Item::Retry,91,"NEW RUN",Mark::Again);
+            btn(Item::Menu,hostOrSolo?156.f:91.f,"MAIN MENU",Mark::Home);
+            break;
+        case View::Choice:
+            for(int i=0;i<3;++i) rows.add(choice(i),c.w*.5f+(i-1)*438-207,y-250,414,454);
+            break;
+        default: break;
+    }
+    rows.nav=rows.n;
+    if(v==View::Pause || v==View::Title) {
+        float footer=(v==View::Title && c.w>c.h*2.0f)?x:c.w-482;
+        rows.add(Item::Sound,footer,c.h-80,173,55,f.muted?"UNMUTE":"MUTE");
+        rows.add(Item::Screen,footer+188,c.h-80,249,55,f.fullscreen?"WINDOWED":"FULLSCREEN");
+    }
+    return rows;
+}
+
+struct Controls {
+    int dx=0,dy=0;
+    bool ok{},cancel{},pause{},click{},moved{},tab{},gamepad{},x{},y{};
+};
+struct Navigation {
+    bool usePad{};
+    int held{};
+    double repeat{};
+    Controls poll() {
+        Controls k;
+        bool pad=IsGamepadAvailable(0);
+        auto button=[=](int id){ return pad && IsGamepadButtonPressed(0,id); };
+        k.click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        auto delta=GetMouseDelta();
+        k.moved=std::abs(delta.x)+std::abs(delta.y)>.3f;
+        k.tab=IsKeyPressed(KEY_TAB);
+        k.x=button(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        k.y=button(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        bool a=button(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), b=button(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        bool start=button(GAMEPAD_BUTTON_MIDDLE_RIGHT);
+        k.ok=a || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
+        k.cancel=b || IsKeyPressed(KEY_ESCAPE);
+        k.pause=start || IsKeyPressed(KEY_ESCAPE);
+        int d=0;
+        if(pad) {
+            auto down=[](int bId) { return IsGamepadButtonDown(0,bId); };
+            float ax=GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_X);
+            float ay=GetGamepadAxisMovement(0,GAMEPAD_AXIS_LEFT_Y);
+            if(std::abs(ax)>.58f && std::abs(ax)>std::abs(ay)) d=ax<0?-1:1;
+            else if(std::abs(ay)>.58f) d=ay<0?-2:2;
+            if(down(GAMEPAD_BUTTON_LEFT_FACE_LEFT)) d=-1;
+            if(down(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) d=1;
+            if(down(GAMEPAD_BUTTON_LEFT_FACE_UP)) d=-2;
+            if(down(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) d=2;
+            if(a||b||k.x||k.y||start||d||GetGamepadButtonPressed()>0||
+               std::abs(GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_X))>.35f||
+               std::abs(GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_Y))>.35f) usePad=true;
+        } else usePad=false;
+        if(d && (d!=held || GetTime()>=repeat)) {
+            repeat=GetTime()+(d==held?.105:.38);
+            if(std::abs(d)==1) k.dx=d;
+            else k.dy=d/2;
+        }
+        held=d;
+        auto press=[](int key){return IsKeyPressed(key) || IsKeyPressedRepeat(key);};
+        int dx=press(KEY_RIGHT)-press(KEY_LEFT),dy=press(KEY_DOWN)-press(KEY_UP);
+        if(dx) k.dx=dx;
+        if(dy) k.dy=dy;
+        if(k.click || k.moved || dx || dy || k.tab || IsKeyPressed(KEY_ESCAPE) ||
+           IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_A) ||
+           IsKeyPressed(KEY_S) || IsKeyPressed(KEY_D) || IsKeyPressed(KEY_SPACE) ||
+           IsKeyPressed(KEY_T) || IsKeyPressed(KEY_LEFT_BRACKET) || IsKeyPressed(KEY_RIGHT_BRACKET) ||
+           IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_FOUR)) usePad=false;
+        k.gamepad=usePad;
+        return k;
+    }
+};
+
+bool keyHeld(int key) { return IsKeyPressed(key) || IsKeyPressedRepeat(key); }
+bool parseNumber(const std::string& s,uint32_t& value) {
+    if(s.empty()) return false;
+    const char* end=s.data()+s.size();
+    auto result=std::from_chars(s.data(),end,value);
+    return result.ec==std::errc{} && result.ptr==end;
+}
+bool keyCharacter(char c) {
+    return (c>='A' && c<='Z') || (c>='a' && c<='z') || (c>='0' && c<='9') || c=='-';
+}
+bool validAddress(std::string_view s) {
+    if(s.empty() || s.size()>253 || s.front()=='.' || s.back()=='.') return false;
+    // The clipboard may bypass the per-keystroke editor. Check the whole value
+    // locally and leave address resolution and connectivity to Net.
+    for(char c:s) if(!(keyCharacter(c) || c=='.')) return false;
+    for(;;) {
+        auto dot=s.find('.');
+        auto label=s.substr(0,dot);
+        if(label.empty() || label.size()>63 || label.front()=='-' || label.back()=='-') return false;
+        if(dot==std::string_view::npos) return true;
+        s.remove_prefix(dot+1);
+    }
+}
+std::string_view trim(std::string_view text) {
+    constexpr std::string_view spaces=" \r\n\t";
+    auto start=text.find_first_not_of(spaces);
+    if(start==std::string_view::npos) return {};
+    return text.substr(start,text.find_last_not_of(spaces)-start+1);
+}
+std::string_view readClipboard() {
+    const char* raw=GetClipboardText();
+    if(!raw) return {};
+    size_t n=0;
+    while(n<=512 && raw[n]) ++n;
+    return n>512?std::string_view{}:trim({raw,n});
+}
+bool hasAddress(const UiFrame& f) {
+    return f.port && validAddress(f.localAddress) && f.localAddress!="0.0.0.0" &&
+           !f.localAddress.starts_with("127.");
+}
+std::string invitation(const UiFrame& f) {
+    if(!hasAddress(f)) return std::string(f.invite);
+    return "Motherland "+std::string(f.localAddress)+":"+std::to_string(f.port)+" "+std::string(f.invite);
+}
+bool waitingForHost(const UiFrame& f) {
+    return f.multiplayer && !f.host && f.localSlot>=0 && f.snapshotAge>.55f;
+}
+bool inLobby(const UiFrame& f) {
+    // Only a fresh, occupied slot in the initial snapshot can offer a start.
+    auto p=player(f);
+    return f.multiplayer && !f.world.tick && f.world.phase==RunPhase::Combat &&
+           p && p->active && !waitingForHost(f);
+}
+bool pausedAlone(const UiFrame& f) {
+    return !f.multiplayer || (f.host && roster(f.world)<=1);
+}
+std::string_view pauseHint(const UiFrame& f) {
+    if(inLobby(f)) {
+        if(f.dedicated) {
+            if(roster(f.world)<f.startParty) return "Waiting for the rest of the party.";
+            return localDiver(f)==Diver::Sable?"Any player can move or shoot to begin.":"Any player can move or strike to begin.";
+        }
+        return f.host?"Resume and move to begin.":"Waiting for the host to move.";
+    }
+    if(!f.multiplayer || !f.world.tick || waitingForHost(f)) return {};
+    return pausedAlone(f)?"Paused until you resume or a guest joins.":"Online play continues while this menu is open.";
+}
+std::string partyHint(const UiFrame& f) {
+    const int here=roster(f.world);
+    const int wanted=std::clamp(f.startParty,1,MaxPlayers);
+    if(here<wanted) return format("%d of %d required players connected",here,wanted);
+    return here==1?"Ready for your first move.":"Any player can start.";
+}
+constexpr std::string_view joinHint(std::string_view error) {
+    if(error.starts_with("No reply") || error.starts_with("Timed out") || error.starts_with("Could not resolve"))
+        return "A copied invite may use a local address. Join the same LAN or VPN, or replace Address with a reachable public IPv4 address or DNS name.";
+    if(error.starts_with("Invite key")) return "Check the key or paste the latest invite.";
+    if(error.starts_with("The host closed")) return "Check that the session is still open. Dedicated servers close after one run.";
+    return "Check the server address, UDP port and key. You can edit them or paste another invite.";
+}
+struct SessionForm {
+    // Keep a guest's last invitation intact even if they also try hosting.
+    std::string seed,port{"42963"},hostPort{"42963"},hostKey,joinKey,address;
+    std::string& value(Item id) {
+        switch(id) {
+            case Item::Address:return address;
+            case Item::HostKey:return hostKey;
+            case Item::JoinKey:return joinKey;
+            case Item::HostPort:return hostPort;
+            case Item::Port:return port;
+            default:return seed;
+        }
+    }
+    static const char* empty(Item id) {
+        switch(id) {
+            case Item::Address:return "IP or hostname";
+            case Item::HostKey:return "Auto-generate";
+            case Item::JoinKey:return "Enter key";
+            case Item::HostPort:case Item::Port:return "42963";
+            default:return "Random";
+        }
+    }
+    // A pasted invitation is data, never a command. Accept exactly one complete
+    // plain-text invitation and leave the previous form intact on every failure.
+    bool fillInvite(std::string_view source) {
+        auto text=trim(source);
+        constexpr std::string_view prefix="Motherland ";
+        if(!text.starts_with(prefix)) return false;
+        text.remove_prefix(prefix.size());
+        const auto colon=text.find(':');
+        if(colon==std::string_view::npos || !validAddress(text.substr(0,colon))) return false;
+        const auto space=text.find(' ',colon+1);
+        if(space==std::string_view::npos || space<=colon+1 || space>colon+6) return false;
+        auto udp=text.substr(colon+1,space-colon-1);
+        unsigned n{};
+        auto number=std::from_chars(udp.data(),udp.data()+udp.size(),n);
+        if(number.ec!=std::errc{} || number.ptr!=udp.data()+udp.size() || !n || n>65535) return false;
+        auto key=text.substr(space+1);
+        if(key.size()<4 || key.size()>24 || !std::all_of(key.begin(),key.end(),keyCharacter)) return false;
+        address=text.substr(0,colon);
+        port=std::to_string(n);
+        joinKey=key;
+        for(char& c:joinKey) if(c>='a' && c<='z') c+='A'-'a';
+        return true;
+    }
+    // The result is only dispatched after every relevant field is valid.
+    std::string_view submit(Item id,UiCommand& out) const {
+        bool host=id==Item::Create, join=id==Item::Connect;
+        uint32_t n{};
+        if(!join && !seed.empty()) {
+            if(!parseNumber(seed,n)) return "Seed must be between 0 and 4294967295.";
+            out.seed=n;
+        }
+        if(host || join) {
+            if(join && !validAddress(address)) return "Enter a host name or IPv4 address without a port.";
+            const auto& udp=host?hostPort:port;
+            if(!udp.empty()) {
+                if(!parseNumber(udp,n) || !n || n>65535) return "Enter a port from 1 to 65535.";
+                out.port=static_cast<uint16_t>(n);
+            }
+            out.key=join?joinKey:hostKey;
+            if((join || !out.key.empty()) && (out.key.size()<4 || out.key.size()>24 ||
+                !std::all_of(out.key.begin(),out.key.end(),keyCharacter)))
+                return "Use 4 to 24 letters, numbers or hyphens for the invite key.";
+            if(join) out.address=address;
+        }
+        out.action=host?UiAction::Host:join?UiAction::Join:UiAction::Solo;
+        return {};
+    }
+};
+
+constexpr std::string_view keyGrid="1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ.-";
+std::string_view keysFor(Item id) {
+    if(numeric(id)) return keyGrid.substr(0,10);
+    if(id==Item::Address) return keyGrid;
+    return "1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ-";
+}
+Rectangle keyboardPos(const Canvas& c,int i) {
+    return {c.w*.5f-311+(i%10)*63.f,c.mid-84+(i/10)*58.f,55,50};
+}
+struct Editor {
+    Item id{};
+    std::string draft;
+    size_t cursor{};
+    bool select{},panel{};
+    int keyIndex{};
+
+    void start(Item fieldId,SessionForm& form,bool pad) {
+        id=fieldId;
+        draft=form.value(id);
+        cursor=draft.size();
+        select=!draft.empty();
+        panel=pad;
+        keyIndex=0;
+    }
+    void finish(SessionForm& data,bool save) {
+        if(save && id!=Item::None) data.value(id)=draft;
+        *this={};
+    }
+    void clearSelection() {
+        if(select) { draft.clear(); cursor=0; select=false; }
+    }
+    bool append(int ch) {
+        if(ch<32 || ch>126) return false;
+        bool number=ch>='0' && ch<='9';
+        bool letter=(ch>='A' && ch<='Z') || (ch>='a' && ch<='z');
+        if(!number && (numeric(id) || !(letter || ch=='-' || (ch=='.' && id==Item::Address)))) return false;
+        if((id==Item::HostKey||id==Item::JoinKey) && ch>='a' && ch<='z') ch+='A'-'a';
+        size_t limit=id==Item::Seed?10:portField(id)?5:id==Item::Address?253:24;
+        clearSelection();
+        if(draft.size()>=limit) return false;
+        draft.insert(cursor++,1,static_cast<char>(ch));
+        return true;
+    }
+    void erase() {
+        if(select) clearSelection();
+        else if(cursor>0) draft.erase(--cursor,1);
+    }
+    bool paste(std::string_view t=readClipboard()) {
+        if(t.empty()) return false;
+        auto previous=*this;
+        for(char ch:t) if(!append(ch)) {
+            *this=std::move(previous);
+            return false;
+        }
+        return true;
+    }
+    void read() {
+        if(keyHeld(KEY_LEFT)) {cursor=select?0:(cursor>0?cursor-1:0); select=false;}
+        if(keyHeld(KEY_RIGHT)) {cursor=select?draft.size():std::min(cursor+1,draft.size()); select=false;}
+        if(IsKeyPressed(KEY_HOME)) { cursor=0; select=false; }
+        if(IsKeyPressed(KEY_END)) { cursor=draft.size(); select=false; }
+        if(keyHeld(KEY_BACKSPACE)) erase();
+        if(keyHeld(KEY_DELETE)) {
+            if(select) clearSelection();
+            else if(cursor<draft.size()) draft.erase(cursor,1);
+        }
+        for(int ch=GetCharPressed();ch;ch=GetCharPressed()) append(ch);
+    }
+    bool padInput(const Controls& k,const Canvas& c) {
+        if(k.y || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER)) return true;
+        auto grid=keysFor(id);
+        int count=static_cast<int>(grid.size());
+        int row=keyIndex/10, col=keyIndex%10;
+        int rowCount=(count+9)/10;
+        row=(row+k.dy+rowCount)%rowCount;
+        int n=std::min(10,count-10*row);
+        col=(std::min(n-1,col)+k.dx+n)%n;
+        keyIndex=10*row+col;
+        bool enter=k.ok;
+        if(k.moved || k.click) for(int i=0;i<count;++i) {
+            if(CheckCollisionPointRec(c.mouse(),keyboardPos(c,i))) { keyIndex=i; enter|=k.click; }
+        }
+        if(k.x) erase();
+        if(enter) append(grid[keyIndex]);
+        return false;
+    }
+    void valueText(const Canvas& c,float x,float y,float width) const {
+        float glyphStep=c.measure("X",24,0,true)+.8f;
+        size_t limit=static_cast<size_t>(std::max(1.0f,(width-6)/glyphStep));
+        size_t start=cursor>limit?cursor-limit:0;
+        auto visible=std::string_view(draft).substr(start,limit);
+        if(select) c.box(x-3,y-16,c.measure(visible,24,.8f,true)+6,32,tint(amber,.24f));
+        c.tag(visible,x,y,24,ivory,.8f);
+        if(!select && pulse(7)>.27f) {
+            float cx=x+(cursor-start)*glyphStep;
+            c.line(cx,y-14,cx,y+14,2,amber);
+        }
+    }
+    void drawPanel(const Canvas& c) const {
+        c.box(0,0,c.w,c.h,tint(ink,.88f));
+        float x=c.w*.5f, y=c.mid;
+        c.tag(id==Item::Seed?"SEED":portField(id)?"PORT":id==Item::Address?"ADDRESS":"INVITE KEY",x-310,y-209,24,amber,1.5f);
+        valueText(c,x-310,y-146,620);
+        c.line(x-310,y-117,x+310,y-117,2,dim);
+        auto grid=keysFor(id);
+        for(int i=0;i<static_cast<int>(grid.size());++i) {
+            auto r=keyboardPos(c,i);
+            bool hot=i==keyIndex;
+            c.box(r.x,r.y,r.width,r.height,hot?amber:tint(silver,.12f));
+            c.tag(grid.substr(i,1),r.x+r.width/2,r.y+r.height/2,29,hot?ink:ivory,0,.5f);
+        }
+        c.tag("A  TYPE     X  ERASE     Y  DONE     B  CANCEL",x,y+201,22,ivory,.5f,.5f);
+    }
+};
+
+// The map derives its orientation from the active camera. A cached 112 x 112
+// footprint and a handful of route segments keep the overlay inexpensive.
+struct Survey {
+    Texture2D texture{};
+    uint32_t seed{};
+    ~Survey() { if(texture.id) UnloadTexture(texture); }
+    void rebuild(const Map& m) {
+        if(texture.id && seed==m.seed) return;
+        if(texture.id) UnloadTexture(texture);
+        auto image=GenImageColor(MapSize,MapSize,BLANK);
+        for(int z=0;z<MapSize;z++) for(int x=0;x<MapSize;x++) {
+            if(!isFloor(m.tile(x,z))) continue;
+            bool edge=!isFloor(m.tile(x+1,z)) || !isFloor(m.tile(x-1,z)) ||
+                      !isFloor(m.tile(x,z+1)) || !isFloor(m.tile(x,z-1));
+            ImageDrawPixel(&image,x,z,edge?Color{127,152,154,235}:Color{49,71,77,217});
+        }
+        texture=LoadTextureFromImage(image);
+        UnloadImage(image);
+        seed=m.seed;
+    }
+    void draw(const Canvas& c,const UiFrame& f,float x,float y,float width) {
+        rebuild(f.map);
+        float angle=std::atan2(f.camera.position.x-f.camera.target.x,f.camera.position.z-f.camera.target.z);
+        float cs=std::cos(angle),sn=std::sin(angle),k=width/MapSize;
+        auto project=[=](Vec2 p){
+            Vec2 a=p-Vec2{MapSize*.5f,MapSize*.5f};
+            return Vector2{x+k*(a.x*cs-a.z*sn),y+k*(a.x*sn+a.z*cs)};
+        };
+        DrawTexturePro(texture,{0,0,MapSize,MapSize},{x*c.s,y*c.s,width*c.s,width*c.s},
+                       c.xy(width/2,width/2),angle*RAD2DEG,WHITE);
+        int room=roomOf(f.world);
+        for(int i=0;i<RoomCount-1;i++) {
+            auto a=project(f.map.rooms[i].center);
+            auto link=[&](Vec2 p) {
+                auto b=project(p);
+                c.line(a.x,a.y,b.x,b.y,2.5f,i<room?amber:tint(ivory,.4f));
+                a=b;
+            };
+            for(auto p:f.map.roads[i]) link(p);
+            link(f.map.rooms[i+1].center);
+        }
+        for(int i=0;i<RoomCount;i++) {
+            auto a=project(f.map.rooms[i].center);
+            Color color=i==room?amber:i<room?aqua:silver;
+            c.diamond(a.x,a.y,27,color);
+            c.diamond(a.x,a.y,23,ink);
+            c.tag(std::to_string(i+1),a.x,a.y,21,color,0,.5f);
+        }
+        for(int i=0;i<f.world.pickupCount;i++) if(f.world.pickups[i].kind==PickupKind::Cache) {
+            auto a=project(f.world.pickups[i].pos);
+            c.icon(Mark::Cache,a.x,a.y,18,amber);
+        }
+        for(int i=0;i<f.world.enemyCount;i++) if(f.world.enemies[i].hp>0) {
+            auto a=project(f.world.enemies[i].pos);
+            c.diamond(a.x,a.y,6,life);
+        }
+        // Draw the local marker last when the party spawns in one cluster.
+        for(int offset=1;offset<=MaxPlayers;++offset) {
+            int i=(std::max(f.localSlot,0)+offset)%MaxPlayers;
+            if(!f.world.players[i].active) continue;
+            auto a=project(f.world.players[i].pos);
+            c.diamond(a.x,a.y,14,ink);
+            c.diamond(a.x,a.y,9,diverMark(f.localSlot,i));
+            if(i==f.localSlot) DrawRing(c.xy(a.x,a.y),(11+4*pulse())*c.s,(13+4*pulse())*c.s,0,360,28,ivory);
+        }
+    }
+};
+
+
+struct Backdrop {
+    Texture2D plate{};
+    explicit Backdrop(const std::string& root) {
+        if(!IsWindowReady()) return;
+        plate=LoadTexture((root+"/ui/SaltDivide.png").c_str());
+        if(plate.id) {
+            GenTextureMipmaps(&plate);
+            SetTextureFilter(plate,TEXTURE_FILTER_TRILINEAR);
+        }
+    }
+    ~Backdrop() { if(plate.id) UnloadTexture(plate); }
+    void draw(const Canvas& c,bool form,bool gallery=false) const {
+        if(!plate.id) { c.box(0,0,c.w,c.h,ink); return; }
+        // Keep the skyline for the gallery, cropping out the lone painted diver.
+        float span=gallery?.69f:1.f;
+        float scale=std::max(c.w/(span*plate.width),c.h/plate.height);
+        float w=scale*plate.width,h=scale*plate.height;
+        float left=gallery?(c.w-w*span)*.5f:(c.w-w)*.84f;
+        float top=(c.h-h)*(gallery?.052f:.41f);
+        DrawTexturePro(plate,{0,0,static_cast<float>(plate.width),static_cast<float>(plate.height)},
+            {left*c.s,top*c.s,w*c.s,h*c.s},{},0,WHITE);
+        auto point=[=](float u,float v){return Vector2{left+w*u,top+h*v};};
+        auto glint=[&](Vector2 pos,float radius,Color color){
+            DrawCircleGradient(static_cast<int>(pos.x*c.s),static_cast<int>(pos.y*c.s),radius*c.s,color,tint(color,0));
+        };
+        auto unit=[](int i) { return std::fmod(i*0.61803399f+.323f,1.0f); };
+        float time=static_cast<float>(GetTime());
+        auto pointOfImpact=gallery?Vector2{c.w*.5f-79,c.mid+202}:point(.921f,.826f);
+        BeginBlendMode(BLEND_ADDITIVE);
+        glint(point(.358f,.083f),h*.14f,tint(orange,.13f+.12f*pulse(2)));
+        if(!gallery) glint(point(.874f,.736f),h*.067f,tint(aqua,.11f+.13f*pulse(11)));
+        glint(pointOfImpact,h*.05f,tint(orange,.14f+.18f*pulse(18)));
+        // One deterministic wind field and short ballistic ricochets. Neither
+        // consumes the simulation RNG or moves the painted world underneath.
+        for(int i=0;i<98;i++) {
+            float d=unit(i*83+5);
+            float progress=std::fmod(unit(i*23)+time*(.013f+d*.047f),1.f);
+            float x=c.w*(1-progress);
+            float y=c.h*(.16f+unit(i*61+9)*.84f) + 26*std::sin(progress*8+i) - progress*56;
+            float a=std::sin(progress*PI)*(.28f+.64f*unit(i*19+2));
+            c.line(x,y,x+1+d*d*6,y+.3f+2*d,1.1f+d,tint(i%4?Color{252,165,73,255}:ivory,a));
+        }
+        for(int i=0;i<25;i++) {
+            float t=std::fmod(time*(.75f+.81f*unit(i*13))+unit(i*47),1.f);
+            float vx=(unit(i*11)-.46f)*200,vy=-(unit(i*37)*99+14);
+            float x=pointOfImpact.x+vx*t,y=pointOfImpact.y+t*(vy+110*t);
+            if(y<pointOfImpact.y+5) c.line(x,y,x+vx*.025f,y+(vy+220*t)*.025f,1.8f,tint(amber,1-t*t));
+        }
+        EndBlendMode();
+        c.fadeH(0,0,c.w*.61f,c.h,tint(ink,form?.87f:.65f),tint(ink,0));
+        auto edge=tint(ink,form?.68f:.50f),air=tint(ink,0);
+        DrawRectangleGradientEx({0,0,c.w*c.s*.61f,c.mid*c.s},air,edge,air,air);
+        DrawRectangleGradientEx({0,c.mid*c.s,c.w*c.s*.61f,c.mid*c.s},edge,air,air,air);
+        c.fadeV(0,c.h-122,c.w,122,tint(ink,0),tint(ink,.95f));
+    }
+};
+
+#include "insignia.inl"
+#include "kit_marks.inl"
+#include "loadouts.inl"
+
+#include "gallery.inl"
+
+void title(const Canvas& c) {
+    float x=c.left,y=c.mid;
+    c.icon(Mark::Seal,x+26,y-231,57,amber);
+    c.tag("OVERRUN   /   0.4.1",x+72,y-230,23,ivory,4);
+    c.logo(x+2,y-170,801,tint(ink,.6f));
+    c.logo(x,y-174,801,ivory);
+}
+
+void menuHeading(const Canvas& c,std::string_view caption,std::string_view heading,float y,Color accent=amber) {
+    c.icon(Mark::Seal,c.left+19,y,43,accent);
+    c.tag(caption,c.left+56,y,23,accent,2.3f);
+    c.text(heading,c.left,y+74,86,ivory,0,0,false,690);
+}
+void button(const Canvas& c,const Row& row,bool hot) {
+    auto r=row.r;
+    float x=r.x, y=r.y+r.height/2;
+    if(hot) {
+        c.shard(x,r.y,r.width-22,r.height,24,amber);
+        auto end=x+r.width-20;
+        for(int i=0;i<3;i++) {
+            auto off=8.f*i;
+            c.line(end+off-23,r.y+r.height,end+off+1,r.y,4,tint(amber,.92f-i*.22f));
+        }
+        float arrow=x+r.width-77+3*pulse(4);
+        c.line(arrow,y-7,arrow+7,y,2.5f,ink);
+        c.line(arrow,y+7,arrow+7,y,2.5f,ink);
+    }
+    Color fg=hot?ink:ivory;
+    c.icon(row.mark,x+31,y,29,hot?ink:silver);
+    c.text(row.caption,x+66,y,31,fg,1.5f);
+}
+void fieldRow(const Canvas& c,const Row& row,bool hot,SessionForm& form,const Editor& editor,View v) {
+    auto r=row.r;
+    float x=r.x, cy=r.y+r.height/2;
+    bool editing=editor.id==row.id;
+    bool compact=v==View::Gallery;
+    float align=compact?98.f:184.f;
+    if(!compact || hot || editing) {
+        c.box(x,r.y,r.width,r.height,tint(ink,hot?.79f:.59f));
+        c.line(x,r.y+r.height,x+r.width,r.y+r.height,hot?3.f:1.f,hot?amber:dim);
+    }
+    if(compact && !hot && !editing) c.box(x,r.y,r.width,r.height,tint(silver,.06f));
+    c.tag(row.caption,x+17,cy,21,hot?amber:silver,1.3f);
+    float length=r.width-align-49;
+    if(editing) editor.valueText(c,x+align,cy,length);
+    else {
+        auto& value=form.value(row.id);
+        auto label=value.empty()?std::string(SessionForm::empty(row.id)):value;
+        if(label.size()>22) label=label.substr(0,19)+"...";
+        c.tag(label,x+align,cy,24,ivory,.6f,0,length);
+    }
+    c.icon(Mark::Edit,x+r.width-23,cy,18,hot?amber:dim);
+}
+void settings(const Canvas& c,const Row& row,bool hot,bool pad) {
+    bool audio=row.id==Item::Sound;
+    float x=row.r.x+27,y=row.r.y+row.r.height/2;
+    Color fg=hot?amber:ivory;
+    c.key(audio?(pad?"X":"M"):(pad?"Y":"F11"),x,y,fg);
+    c.tag(row.caption,x+(audio?25:35),y,20,fg,1.3f);
+}
+
+void clipboardControl(const Canvas& c,const Row& row,bool hot,const UiFrame& f) {
+    bool copying=row.id==Item::Copy, full=hasAddress(f);
+    auto r=row.r;
+    Color text=hot?ink:ivory;
+    float left=r.x,mid=r.y+r.height*.5f;
+    if(copying) {
+        c.box(left,r.y,r.width,r.height,tint(ink,.88f));
+        c.line(left,r.y,left+r.width,r.y,1.5f,tint(silver,.51f));
+        c.line(left,r.y+r.height,left+r.width,r.y+r.height,1.5f,tint(silver,.3f));
+        c.tag("LOCAL",left+15,mid-18,20,dim,.6f);
+        c.tag(full?f.localAddress:"Unavailable",left+87,mid-18,22,ivory,.3f,0,183);
+        c.tag("UDP "+std::to_string(f.port),left+284,mid-18,21,silver,.4f);
+        c.tag("KEY",left+15,mid+18,20,dim,.6f);
+        c.tag(f.invite,left+87,mid+18,24,amber,1,0,293);
+        left+=398;
+    }
+    float width=r.x+r.width-left;
+    c.box(left,r.y,width,r.height,hot?amber:tint(ink,.75f));
+    if(!hot) {
+        c.box(left,r.y,3,r.height,amber);
+        c.fadeH(left,r.y,width,r.height,tint(amber,.1f),tint(amber,.015f));
+    }
+    c.icon(copying?Mark::Host:Mark::Paste,left+29,mid,25,hot?ink:amber);
+    c.text(copying?(full?"COPY INVITE":"COPY KEY"):"PASTE INVITE",left+52,mid,24,text,.75f,0,false,width-66);
+}
+
+void details(const Canvas& c,const UiFrame& f) {
+    float x=c.left,y=c.mid;
+    int room=roomOf(f.world);
+    c.tag(format("%02d   /   %02d",room+1,RoomCount),x,y-148,21,amber,1.5f);
+    c.text(sectorName(themeFor(f.world.seed),room),x+145,y-148,31,ivory);
+    c.tag("RUN SEED    "+std::to_string(f.world.runSeed)+"   /   DISTRICT "+std::to_string(f.world.depth)+"   /   "+capitals(difficultyName(f.world.difficulty)),x,c.h-55,20,silver,1,0,720);
+}
+
+void results(const Canvas& c,const UiFrame& f,View view) {
+    const bool won=view==View::Victory;
+    const auto& s=f.world;
+    const auto d=localDiver(f);
+    const auto* p=player(f);
+    const auto& stats=profileFor(f);
+    const auto theme=themeFor(s.seed);
+    const bool live=won && !f.serverClosed;
+    const bool waiting=live && f.multiplayer && !f.host && !f.dedicated;
+    const auto caption="DISTRICT "+std::to_string(s.depth)+"   /   "+capitals(themeName(theme))+"   /   "+capitals(difficultyName(s.difficulty));
+    float x=c.left,y=c.mid;
+    c.fadeH(0,0,973,c.h,tint(ink,.69f),tint(ink,0));
+    menuHeading(c,caption,won?"DISTRICT CLEAR":capitals(diverName(d))+" FELL",y-348,won?aqua:life);
+    c.tag("KILLS",x,y-187,20,silver);
+    c.tag("TIME",x+155,y-187,20,silver);
+    c.tag("RUN RENOWN",x+345,y-187,20,amber);
+    c.text(std::to_string(s.kills),x,y-146,39,ivory);
+    c.text(clockTime(s.tick),x+155,y-146,39,ivory);
+    c.text("+"+std::to_string(p?p->renown:0),x+345,y-146,39,amber,0,0,false,224);
+    c.line(x,y-101,x+601,y-101,1,tint(silver,.31f));
+    if(live) {
+        const auto next=s.depth+1;
+        const auto name=capitals(themeName(themeFor(districtSeed(s.runSeed,next))));
+        c.tag("NEXT   /   "+name,x,y-62,24,aqua,1.4f,0,594);
+        c.tag(format("ENEMY HP %+d%%    ENEMY DAMAGE %+d%%",hpPercent(next,s.difficulty)-100,attackPercent(next,s.difficulty)-100),
+              x,y-21,22,ivory,.3f,0,424);
+        c.tag(format("RENOWN %+d%%",int(renownPercent(next,s.difficulty))-100),x+448,y-21,22,amber,.3f,0,199);
+        c.text("Keep this district's imprints. Older imprints expire.",x,y+19,23,silver,.2f,0,false,609);
+        c.text("Restore full health and clear Redline.",x,y+49,23,silver,.2f,0,false,609);
+    } else {
+        c.tag(capitals(sectorName(theme,roomOf(s)))+"    /    SECTOR "+std::to_string(roomOf(s)+1),x,y-62,23,won?aqua:life,1.4f);
+        c.text(f.serverClosed?"The host closed this session.":f.dedicated?"Join another server to begin a new expedition.":
+              f.multiplayer && !f.host?"Waiting for the host to start a new run.":"Your diver keeps all earned Renown.",
+              x,y-12,25,silver,0,0,false,610);
+    }
+    if(waiting)c.text("Waiting for the host to continue.",x,y+191,25,amber);
+    float l=c.w-558,r=c.w-87,ty=y+191;
+    c.box(l-32,ty-48,r-l+61,196,tint(ink,.88f));
+    c.box(l-32,ty-48,4,196,amber);
+    if(f.simulated) {
+        c.tag("PILOT RUN",l,ty,24,amber,2);
+        c.text("Demo rewards stay in this expedition.",l,ty+52,24,ivory,.2f,0,false,r-l);
+        c.tag("RUN SEED    "+std::to_string(s.runSeed),x,c.h-55,20,silver,1);
+        return;
+    }
+    drawInsignia(c,d,stats.rank(d),l+28,ty+10,57);
+    c.tag(capitals(diverName(d))+"  /  RANK "+std::to_string(stats.rank(d)),l+70,ty,21,amber,1.1f,0,232);
+    c.tag(capitals(stats.title(d)),r,ty,20,ivory,.3f,1,158);
+    c.tag(std::to_string(stats.earned(d))+" / "+std::to_string(stats.nextGoal(d))+" RENOWN",l+70,ty+38,20,ivory,.4f,0,r-l-70);
+    c.box(l,ty+66,r-l,5,tint(dim,.42f));
+    c.box(l,ty+66,(r-l)*rankProgress(stats,d),5,amber);
+    std::string note=(f.unlockedSwaps&2)?"ULTIMATE SWAP UNLOCKED   /   LOADOUT":
+        (f.unlockedSwaps&1)?"MOBILITY SWAP UNLOCKED   /   LOADOUT":
+        f.justUnlocked?capitals(kitFor(d,true).name)+" UNLOCKED   /   MAIN MENU > LOADOUT":
+        !stats.unlocked(d)?capitals(kitFor(d,true).name)+" KIT AT 100 RENOWN":
+        stats.rank(d)==2?"NEXT   /   MOBILITY SWAP AT 250":
+        stats.rank(d)==3?"NEXT   /   ULTIMATE SWAP AT 500":
+        "BEST DEPTH  "+std::to_string(stats.bestDepth(d))+"    /    CLEARS  "+std::to_string(stats.clears(d));
+    if(f.justUnlocked || f.unlockedSwaps) {
+        const int abilityIndex=f.unlockedSwaps&2?2:f.unlockedSwaps?1:0;
+        c.fadeH(l-11,ty+81,r-l+18,52,tint(aqua,.14f),tint(aqua,0));
+        kitMark(c,d,true,abilityIndex,l+19,ty+107,39,aqua);
+        c.text(note,l+51,ty+106,23,aqua,.2f,0,false,r-l-48);
+    } else c.tag(note,l,ty+106,20,silver,.15f,0,r-l);
+    c.tag("RUN SEED    "+std::to_string(s.runSeed),x,c.h-55,20,silver,1);
+}
+
+#include "imprints.inl"
+
+void beacon(const Canvas& c,Vector2 p,Color color,bool small=false,int slot=-1) {
+    // Clamp in normalized screen coordinates so chevrons respect the HUD margins.
+    float dx=p.x-c.w*.5f,dy=p.y-c.mid;
+    float margin=slot>=0?212.f:143.f;
+    float f=std::max(std::abs(dx)/(c.w*.5f-76),std::abs(dy)/(c.mid-margin));
+    if(f<1) return;
+    float radius=std::sqrt(dx*dx+dy*dy);
+    float ux=dx/radius,uy=dy/radius;
+    float x=c.w*.5f+dx/f+ux*pulse(5)*6,y=c.mid+dy/f+uy*pulse(5)*6;
+    float size=small?11.f:17.f;
+    auto wing=[&](float sign,Color fg,float thickness) {
+        c.line(x,y,x-size*(ux+sign*uy*.66f),y-size*(uy-sign*ux*.66f),thickness,fg);
+    };
+    wing(1,ink,7); wing(-1,ink,7);
+    wing(1,color,3.5f); wing(-1,color,3.5f);
+    if(slot>=0) c.tag(format("P%d",slot+1),x-ux*34,y-uy*34,19,ivory,.6f,.5f);
+    else if(!small) c.diamond(x-ux*26,y-uy*26,8,color);
+}
+void bar(const Canvas& c,float x,float y,float width,float height,float amt,Color color,float trail=0) {
+    c.box(x-2,y-2,width+4,height+4,tint(ink,.86f));
+    c.box(x,y,width,height,tint(silver,.15f));
+    if(trail>amt) c.box(x,y,width*trail,height,ivory);
+    if(amt>0) c.box(x,y,width*amt,height,color);
+}
+
+struct AllyPlate {
+    Vector2 home{},head{},at{};
+    bool active{},visible{},revive{};
+    Rectangle bounds(Vector2 a) const {
+        const float half=revive?61.f:36.f;
+        return {a.x-half,a.y-27,half*2,revive?62.f:34.f};
+    }
+};
+
+// Work in logical HUD pixels. Remember displacements, never absolute screen
+// coordinates, so camera motion does not introduce any tracking lag.
+struct AllyLayout {
+    std::array<Vector2,MaxPlayers> offset{};
+    void place(std::array<AllyPlate,MaxPlayers>& plates,float width,float height,bool boss,bool charge=false) {
+        std::array<Rectangle,2*MaxPlayers+4> blocked{};
+        int count=0;
+        blocked[count++]={0,0,328,131};
+        blocked[count++]={width-352,0,352,205};
+        if(charge) blocked[count++]={width-365,height-214,365,42};
+        if(boss) blocked[count++]={width*.5f-282,0,564,94};
+        for(auto& t:plates) if(t.active) {
+            float r=std::clamp((t.head.y-t.home.y)*.42f,10.f,30.f);
+            blocked[count++]={t.head.x-r,t.head.y-r,2*r,2*r};
+        }
+        // Fixed seat priority avoids swaps as divers cross each other. At each
+        // height, the nearest free position is either home or an obstacle edge.
+        for(int i=0;i<MaxPlayers;i++) {
+            auto& t=plates[i];
+            auto& last=offset[i];
+            if(!t.visible) { last={}; continue; }
+            auto box=t.bounds({});
+            float best=1e20f;
+            auto row=[&](float y) {
+                y=std::clamp(y,42.f,height-172-(box.y+box.height));
+                auto tryAt=[&](float x) {
+                    x=std::clamp(x,14-box.x,width-14+box.x);
+                    float dx=x-t.home.x,dy=y-t.home.y;
+                    float sx=dx-last.x,sy=dy-last.y;
+                    // Prefer going sideways. Use the last offset to break near
+                    // ties, but restore an unobstructed original anchor at once.
+                    float cost=dx*dx+4*dy*dy;
+                    if(cost>0) cost+=.38f*(sx*sx+4*sy*sy);
+                    if(cost>=best) return;
+                    auto rect=t.bounds({x,y});
+                    for(int n=0;n<count;++n) if(CheckCollisionRecs(rect,blocked[n])) return;
+                    best=cost;
+                    t.at={x,y};
+                };
+                tryAt(t.home.x);
+                for(int n=0;n<count;++n) {
+                    auto b=blocked[n];
+                    if(y+box.y>=b.y+b.height || y+box.y+box.height<=b.y) continue;
+                    tryAt(b.x+box.x-1);
+                    tryAt(b.x+b.width-box.x+1);
+                }
+            };
+            row(t.home.y);
+            for(int n=0;n<count && best>0;++n) {
+                auto b=blocked[n];
+                row(b.y-box.y-box.height-1);
+                row(b.y+b.height-box.y+1);
+            }
+            last={t.at.x-t.home.x,t.at.y-t.home.y};
+            auto b=t.bounds(t.at);
+            blocked[count++]={b.x-7,b.y-7,b.width+14,b.height+14};
+        }
+    }
+};
+
+void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool survey) {
+    const auto& s=f.world;
+    auto p=player(f);
+    if(!p || f.camera.fovy<=0) return;
+    auto project=[&](Vec2 pos,float h) {
+        auto a=GetWorldToScreen({pos.x,h,pos.z},f.camera);
+        return Vector2{a.x/c.s,a.y/c.s};
+    };
+    auto visible=[&](Vector2 a){return a.x>18 && a.y>70 && a.x<c.w-18 && a.y<c.h-97;};
+    if(!survey && s.phase==RunPhase::Travel) {
+        auto point=project(s.objective,.42f);
+        if(!visible(point)) beacon(c,point,amber);
+    }
+    bool bossBar=false;
+    for(int i=0;i<s.enemyCount;i++) {
+        const auto& e=s.enemies[i];
+        if(e.hp<=0 || e.action==EnemyAction::Dead) continue;
+        bool boss=e.kind==EnemyKind::Boss;
+        if(boss) {
+            bossBar=true;
+            float x=c.w*.5f;
+            c.text(bossName(themeFor(s.seed),s.bossForm),x,44,33,ivory,3.8f,.5f,false,505);
+            bar(c,x-253,71,506,9,fraction(e.hp,e.maxHp),life);
+            c.diamond(x-264,75,10,life);
+            c.diamond(x+264,75,10,life);
+            for(int stage=1;stage<3;stage++) c.box(x-253+stage*(506.f/3)-1,70,3,11,ink);
+        }
+        bool elite=e.kind==EnemyKind::Elite;
+        const bool radio=s.call.marks(e.id);
+        const float height=healthBarY(e.kind);
+        auto obj=project(e.pos,height);
+        if(!visible(obj)) {
+            if(radio)beacon(c,project(e.pos,.5f),amber,false);
+            else if(boss || elite || s.remaining<=3) beacon(c,project(e.pos,.5f),boss||elite?orange:life,true);
+            continue;
+        }
+        if(radio){
+            c.shard(obj.x-18,obj.y-42,36,34,8,tint(ink,.91f));
+            c.icon(Mark::Host,obj.x,obj.y-25,28,amber);
+            c.diamond(obj.x,obj.y-7,9,amber);
+            bar(c,obj.x-44,obj.y,88,6,fraction(e.hp,e.maxHp),amber);
+            continue;
+        }
+        if(boss || (!elite && e.hp>=e.maxHp && e.hurt<=0)) continue;
+        float w=elite?91.f:47.f;
+        Color color=elite?amber:e.corrupted>0?violet:e.burning>0?orange:life;
+        bar(c,obj.x-w/2,obj.y,w,elite?6.f:4.f,fraction(e.hp,e.maxHp),color);
+        if(elite) c.diamond(obj.x-w/2-9,obj.y+3,7,amber);
+    }
+    bool prompt=false;
+    std::array<AllyPlate,MaxPlayers> plates{};
+    for(int i=0;i<MaxPlayers;++i) if(s.players[i].active) {
+        auto& other=s.players[i];
+        auto& t=plates[i];
+        bool down=other.hp<=0;
+        t.active=true;
+        t.home=project(other.pos,down?1.4f:2.39f);
+        t.head=project(other.pos,down?.73f:1.87f);
+        if(i==f.localSlot) continue;
+        t.visible=visible(t.home);
+        if(!t.visible) {beacon(c,t.home,down?life:diverMark(f.localSlot,i),false,i); continue;}
+        t.revive=down && dist(other.pos,p->pos)<2.5f && p->hp>0 && f.map.clearSegment(p->pos,other.pos);
+    }
+    allies.place(plates,c.w,c.h,bossBar,*kit(p->diver).resource!=0);
+    // Leaders go underneath all nameplates. Isolated labels keep the original silhouette.
+    for(int i=0;i<MaxPlayers;++i) if(plates[i].visible) {
+        auto& t=plates[i];
+        auto d=allies.offset[i];
+        if(d.x*d.x+d.y*d.y<100) continue;
+        float x=std::clamp(t.head.x,t.at.x-31,t.at.x+31),y=t.at.y+6;
+        float target=t.head.y-7;
+        c.line(x,y,t.head.x,target,3,tint(ink,.64f));
+        c.line(x,y,t.head.x,target,1.3f,tint(diverMark(f.localSlot,i),.83f));
+    }
+    for(int i=0;i<MaxPlayers;++i) if(plates[i].visible) {
+        auto& other=s.players[i];
+        bool down=other.hp<=0;
+        auto obj=plates[i].at;
+        Color coat=diverMark(f.localSlot,i);
+        bar(c,obj.x-34,obj.y,68,5,down?fraction(other.revive,1):fraction(other.hp,other.maxHp),down?amber:aqua);
+        c.box(obj.x-23,obj.y-27,46,21,tint(ink,.68f));
+        c.diamond(obj.x-15,obj.y-16,7,coat);
+        c.tag(format("P%d",i+1),obj.x+7,obj.y-16,19,ivory,.6f,.5f);
+        if(plates[i].revive) {
+            prompt=true;
+            c.box(obj.x-61,obj.y+13,122,22,tint(ink,.82f));
+            c.tag(pad?"B   REVIVE":"E   REVIVE",obj.x,obj.y+24,21,amber,1.2f,.5f);
+        }
+    }
+    if(!prompt && p->hp>0) for(int i=0;i<s.pickupCount;i++) {
+        auto& item=s.pickups[i];
+        if(item.kind!=PickupKind::Cache || dist(item.pos,p->pos)>2.35f || !f.map.clearSegment(p->pos,item.pos)) continue;
+        auto where=project(item.pos,1.45f);
+        c.box(where.x-93,where.y-17,186,34,tint(ink,.88f));
+        c.tag(pad?"B   OPEN CACHE":"E   OPEN CACHE",where.x,where.y,21,amber,.7f,.5f);
+        break;
+    }
+}
+
+constexpr float partyRow=28;
+Rectangle partyBackdrop(const UiFrame& f,float width) {
+    if(!f.multiplayer) return {};
+    auto me=player(f);
+    int rows=roster(f.world)-(me && me->active?1:0);
+    // Keep the edge steady across ping changes and expand for the timeout icon.
+    float left=rows?352.f:waitingForHost(f)?335.f:f.dedicated?317.f:275.f;
+    return {width-left,76,left-34,rows?36+partyRow*rows:32.f};
+}
+
+void mission(const Canvas& c,const UiFrame& f,bool pad,const ImprintAtlas* atlas=nullptr,bool survey=false) {
+    auto& s=f.world;
+    float x=46;
+    int room=roomOf(s);
+    c.tag(format("%02d",room+1),x,52,26,amber,1);
+    c.line(x+38,41,x+32,63,2,dim);
+    c.text(sectorName(themeFor(s.seed),room),x+52,52,34,ivory,.7f);
+    c.tag("D"+std::to_string(s.depth)+"  /  "+capitals(themeName(themeFor(s.seed)))+"  /  "+capitals(difficultyName(s.difficulty)),x,21,18,silver,.55f,0,388);
+    for(int i=0;i<RoomCount;i++) c.shard(x+49*i,77,45,4,3,i<room?aqua:i==room?amber:tint(dim,.42f));
+    std::string objective;
+    if(s.phase==RunPhase::Travel) objective="Follow the gold signal";
+    else if(s.phase==RunPhase::Choice) objective="Sector cleared";
+    else if(s.remaining>0 || s.reinforcements>0) {
+        objective=format("Wave %d / %d    %d left",std::max(1,s.wave),s.waveTotal,s.remaining+s.reinforcements);
+        if(s.reinforcements>0)objective+=format("   (%d inbound)",s.reinforcements);
+    }
+    else objective="Clear the sector";
+    if(!f.multiplayer || s.tick) c.text(objective,x,107,24,silver,.4f,0,false,395);
+    if(auto self=player(f);self && self->risk>=0) {
+        imprint::symbol(c,imprint::downsides[std::clamp(self->risk,0,contractCount-1)],x+14,144,26,imprint::red,atlas);
+        c.text(imprint::compactRiskText(self->risk),x+36,144,22,ivory,.1f,0,false,202);
+        imprint::symbol(c,StatGlyph::Renown,x+264,144,25,imprint::gold,atlas);
+        c.tag("+50%",x+284,144,21,imprint::gold,.3f,0,67);
+    }
+    if(survey)return;
+    c.key(pad?"VIEW":"TAB",c.w-125,50,silver);
+    c.tag("MAP",c.w-48,50,21,silver,1.2f,1);
+    if(f.multiplayer) {
+        if(waitingForHost(f)) {
+            float age=std::min(99.9f,f.snapshotAge);
+            c.icon(Mark::Host,c.w-315,92,22,tint(amber,.62f+.38f*pulse()));
+            c.tag(format("WAITING FOR %s   %.1f s",f.dedicated?"SERVER":"HOST",age),c.w-48,92,20,amber,.4f,1,247);
+        } else {
+            auto info=format("%s   %d/4    %d ms",f.dedicated?"DEDICATED":f.host?"HOST":"CO-OP",roster(s),f.ping);
+            c.tag(info,c.w-48,92,20,aqua,.6f,1);
+        }
+        float dy=127;
+        for(int i=0;i<MaxPlayers;++i) if(i!=f.localSlot && s.players[i].active) {
+            auto& mate=s.players[i];
+            c.icon(kit(mate.diver).weapon,c.w-295,dy,23,diverMark(f.localSlot,i));
+            c.tag(format("P%d",i+1),c.w-274,dy,20,silver);
+            c.text(capitals(diverName(mate.diver)),c.w-233,dy,19,ivory,.6f,0,false,74);
+            bar(c,c.w-151,dy-3,103,6,fraction(mate.hp,mate.maxHp),mate.hp>0?aqua:life);
+            if(mate.hp<=0) c.icon(Mark::Heart,c.w-115,dy,24,life);
+            dy+=partyRow;
+        }
+    }
+}
+void ability(const Canvas& c,float x,float y,Mark markId,Color color,const char* binding,
+             std::string_view name,float remaining,float total,float needed=0,const Player* diver=nullptr) {
+    bool enough=needed<=0;
+    bool ready=remaining<=0 && enough;
+    Color accent=ready?color:dim;
+    c.diamond(x,y,54,tint(ink,.87f));
+    c.diamond(x,y,49,tint(accent,.62f));
+    c.diamond(x,y,46,ink);
+    const auto pigment=ready?color:tint(dim,.29f);
+    if(diver) {
+        const bool dash=markId==Mark::Dash;
+        kitMark(c,diver->diver,dash?diver->altMobility():diver->alternate,dash?1:0,x,y,39,pigment);
+    }else c.icon(markId,x,y,39,pigment);
+    if(remaining>0) {
+        c.tag(format("%.1f",std::ceil(remaining*10)/10),x,y,24,ivory,0,.5f);
+        float progress=4*(1-fraction(remaining,total));
+        constexpr float radius=35;
+        Vector2 tips[]={{x,y-radius},{x+radius,y},{x,y+radius},{x-radius,y},{x,y-radius}};
+        for(int i=0;i<4 && i<progress;++i) {
+            auto a=tips[i],b=tips[i+1];
+            float t=std::min(1.f,progress-i);
+            c.line(a.x,a.y,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,3,color);
+        }
+    } else if(!enough) c.tag(format("%.0f",needed),x,y,24,aqua,0,.5f);
+    c.text(name,x,y-54,21,silver,1.1f,.5f,false,96);
+    c.key(binding,x,y+54,accent);
+}
+void loadout(const Canvas& c,const UiFrame& f,const Player& p,bool pad,float trail,bool survey=false) {
+    float x=48,y=c.h-89;
+    int element=std::clamp(static_cast<int>(p.element),0,2);
+    Color color=elemColor[element];
+    auto info=kit(p.diver);
+    float cost=diverCastCost(p.diver);
+    kitMark(c,p.diver,p.alternate,0,x+18,y-36,39,amber);
+    c.text(capitals(diverName(p.diver)),x+48,y-36,29,ivory,1.6f);
+    c.tag(format("LV %02d",p.level),x+183,y-36,20,amber,.8f);
+    c.tag(format("%.0f / %.0f",std::ceil(std::max(0.f,p.hp)),p.maxHp),x+360,y-36,23,ivory,0,1);
+    bar(c,x,y,360,15,fraction(p.hp,p.maxHp),life,trail);
+    for(float k=25;k<p.maxHp && k<1000;k+=25) c.box(x+360*k/p.maxHp,y,2,15,tint(ink,.68f));
+    bar(c,x,y+26,291,8,fraction(p.energy,p.maxEnergy),aqua);
+    for(float k=cost;cost>0 && k<p.maxEnergy && k<1000;k+=cost) c.box(x+291*k/p.maxEnergy,y+26,2,8,ink);
+    c.tag(format("%.0f",p.energy),x+360,y+30,21,aqua,.5f,1);
+    if(p.hp<=0) {
+        c.text("DOWNED",c.w*.5f,c.mid+133,45,life,2,.5f);
+        c.tag("WAIT FOR A REVIVE",c.w*.5f,c.mid+172,22,ivory,1,.5f);
+        bar(c,c.w*.5f-119,c.mid+194,238,8,fraction(p.revive,1),amber);
+    }
+    if(survey)return;
+    // Element selector and actions, separated by a single baseline.
+    float start=c.w-685;
+    c.tag(elemName[element],start+89,y-62,23,color,1.1f,.5f);
+    for(int i=0;i<3;++i) {
+        float xx=start+25+i*64;
+        Color fg=i==element?color:silver;
+        auto id=static_cast<Mark>(static_cast<int>(Mark::Arc)+i);
+        if(i==element) {
+            c.diamond(xx,y-12,42,tint(fg,.33f));
+            c.diamond(xx,y-12,39,ink);
+        }
+        c.icon(id,xx,y-12,i==element?39.f:29.f,fg);
+        if(pad) {
+            c.box(xx-9,y+29,18,6,tint(dim,.66f));
+            c.box(xx-3,y+23,6,18,tint(dim,.66f));
+            c.box(xx-3+(i-1)*6,y+29-(i==1?6.f:0.f),6,6,fg);
+        } else c.tag(std::to_string(i+1),xx,y+32,19,fg,0,.5f);
+    }
+    c.line(start+205,y-62,start+205,y+40,1,tint(dim,.48f));
+    if(*info.resource) {
+        // Pressure and rail cells augment a power. Empty chambers must not
+        // gray it out when the diver still has enough energy for a base cast.
+        int charge=std::min<int>(p.charge,3);
+        Color glow=charge==3?info.accent:silver;
+        c.tag(info.resource,start+229,y-103,20,glow,.7f);
+        for(int i=0;i<3;i++) {
+            float xx=start+345+i*40;
+            c.shard(xx,y-110,37,13,6,tint(silver,.37f));
+            if(i<charge) c.shard(xx,y-110,37,13,6,info.accent);
+            if(charge==3) c.line(xx,y-110,xx+35,y-110,2,ivory);
+        }
+        c.tag(format("%d/3",charge),start+513,y-103,20,glow,.5f,1);
+    }
+    ability(c,start+270,y-11,info.weapon,ivory,pad?"RT":"LMB",info.attack,0,1,0,&p);
+    ability(c,start+372,y-11,info.cast,color,pad?"LT":"RMB",info.power,p.castCd,
+            diverCastCd(p.diver)*(has(p,Boon::HeatSink)?.7f:1.f),p.energy<cost?cost:0);
+    ability(c,start+474,y-11,Mark::Dash,ivory,pad?"A":"SPACE",capitals(kitFor(p.diver,p.altMobility()).mobility),p.dashCd,
+            diverDashCd(p.diver)*(has(p,Boon::Slipstream)?.65f:1.f)*(p.risk==1?1.35f:1.f),0,&p);
+    const float ultX=start+590,ultY=y-11;
+    const bool ready=p.ultimate>=100.f;
+    const Color tone=ready?amber:dim;
+    c.line(start+529,y-62,start+529,y+40,1,tint(dim,.48f));
+    if(ready)c.diamond(ultX,ultY,64,tint(amber,.18f));
+    c.diamond(ultX,ultY,55,tint(ink,.93f));
+    c.diamond(ultX,ultY,50,tint(tone,.73f));
+    c.diamond(ultX,ultY,46,ink);
+    if(ready)kitMark(c,p.diver,p.altUltimate(),2,ultX,ultY,41,amber);
+    else c.tag(format("%d%%",int(p.ultimate)),ultX,ultY,22,ivory,0,.5f);
+    const Vector2 v[]={{0,-35},{35,0},{0,35},{-35,0},{0,-35}};
+    for(int i=0;i<4;++i) {
+        float t=std::clamp(.04f*p.ultimate-i,0.f,1.f);
+        if(t>0)c.line(ultX+v[i].x,ultY+v[i].y,ultX+v[i].x+(v[i+1].x-v[i].x)*t,ultY+v[i].y+(v[i+1].y-v[i].y)*t,3,amber);
+    }
+    c.text(capitals(kitFor(p.diver,p.altUltimate()).ultimate),ultX,ultY-54,21,ready?amber:silver,.6f,.5f,false,112);
+    c.key(pad?"DOWN":"R",ultX,ultY+54,tone);
+    // The lobby uses the usual control-hint space, below transient notices.
+    // Draw from the snapshot each frame so joins and reconnects cannot queue prompts.
+    if(inLobby(f)) {
+        float mid=(408+start)*.5f;
+        if(f.dedicated) {
+            if(roster(f.world)<f.startParty){
+                c.text("Waiting for the party",mid,y-15,30,ivory,0,.5f);
+            } else {
+                c.key(pad?"LS":"WASD",mid-147,y-15,amber);
+                c.text(p.diver==Diver::Sable?"Move or shoot to begin":"Move or strike to begin",mid+36,y-15,30,ivory,0,.5f);
+            }
+            c.text(partyHint(f),mid,y+25,23,silver,0,.5f,false,410);
+        } else if(f.host) {
+            c.key(pad?"LS":"WASD",mid-170,y,amber);
+            c.text("Move to begin",mid-131,y,31,ivory);
+            c.line(mid+54,y-12,mid+48,y+12,2,dim);
+            c.key(pad?"START":"ESC",mid+99,y,amber);
+            c.text("Invite",mid+142,y,29,ivory);
+        } else {
+            c.icon(Mark::Host,mid-165,y,31,aqua);
+            c.text("Waiting for the host to move",mid+22,y,30,ivory,0,.5f);
+        }
+    } else if((!f.multiplayer || f.world.tick) && f.world.tick<570 && p.hp>0) {
+        c.tag(pad?"LS  MOVE    RS  AIM    LB  CYCLE":"WASD  MOVE    MOUSE  AIM    Q  CYCLE",
+              (408+start)*.5f,c.h-54,20,silver,.5f,.5f,439);
+    }
+}
+
+#include "combat_status.inl"
+
+void hud(Canvas c,const UiFrame& f,bool pad,float trail,AllyLayout& allies,const ImprintAtlas* atlas=nullptr,bool survey=false) {
+    auto p=player(f);
+    if(!p) return;
+    c.shadowText=true;
+    Color air=tint(ink,0);
+    c.fadeV(0,0,c.w,146,tint(ink,.7f),air);
+    c.fadeV(0,c.h-244,c.w,244,air,tint(ink,.92f));
+    DrawRectangleGradientEx({0,0,626*c.s,294*c.s},tint(ink,.91f),air,air,air);
+    if(p->risk>=0)c.fadeH(0,126,514,36,tint(ink,.85f),air);
+    if(f.world.remaining>18){
+        const float busy=std::min(1.f,(f.world.remaining-18.f)/46.f);
+        c.fadeV(0,c.h-222,438,198,air,tint(ink,.38f*busy));
+        c.fadeV(c.w-489,c.h-250,489,226,air,tint(ink,.42f*busy));
+    }
+    // Extend the gradients only at the perimeter, keeping effects in the
+    // middle of the scene untouched even on an exceptionally bright strike.
+    DrawRectangleGradientEx({0,0,490*c.s,209*c.s},tint(ink,.9f),air,air,air);
+    DrawRectangleGradientEx({(c.w-476)*c.s,0,476*c.s,236*c.s},air,air,air,tint(ink,.72f));
+    DrawRectangleGradientEx({0,(c.h-284)*c.s,608*c.s,284*c.s},air,tint(ink,.93f),air,air);
+    DrawRectangleGradientEx({(c.w-874)*c.s,(c.h-336)*c.s,874*c.s,336*c.s},air,air,tint(ink,.96f),air);
+    if(p->hurt>0 || (p->hp>0 && p->hp<p->maxHp*.25f)) {
+        float amount=p->hurt>0?.27f:.07f+.13f*pulse(5);
+        c.fadeH(0,0,143,c.h,tint(life,amount),tint(life,0));
+        c.fadeH(c.w-143,0,143,c.h,tint(life,0),tint(life,amount));
+    }
+    // Feather only behind the occupied roster. Draw before world markers so
+    // offscreen beacons retain their original brightness over bright signs.
+    auto party=partyBackdrop(f,c.w);
+    if(party.height>0) {
+        float feather=waitingForHost(f)?14.f:42.f;
+        Color shade=tint(ink,.66f);
+        c.fadeH(party.x,party.y,feather,party.height,air,shade);
+        c.fadeH(party.x+feather,party.y,party.width-feather,party.height,shade,tint(ink,.74f));
+    }
+    worldBars(c,f,pad,allies,survey);
+    mission(c,f,pad,atlas,survey);
+    loadout(c,f,*p,pad,trail,survey);
+    drawCombatStatus(c,f,survey);
+}
+
+void surveyPanel(const Canvas& c,const UiFrame& f,Survey& survey,bool pad,bool pause) {
+    float x=pause?c.w*.69f:c.w-370, y=pause?c.mid-32:c.mid-26;
+    if(!pause) {
+        c.fadeH(c.w-805,0,424,c.h,tint(ink,0),tint(ink,.85f));
+        c.fadeH(c.w-381,0,381,c.h,tint(ink,.85f),tint(ink,.96f));
+    }
+    c.tag("DISTRICT "+std::to_string(f.world.depth)+"   /   "+capitals(themeName(themeFor(f.world.seed))),x,y-316,21,amber,2,.5f,591);
+    survey.draw(c,f,x,pause?y-30:y,444);
+    if(pause) {
+        auto info=kit(localDiver(f));
+        struct Binding { const char* key; const char* label; };
+        Binding controls[]{
+            {pad?"LS":"WASD","MOVE"},{pad?"RS":"MOUSE","AIM"},{pad?"LB":"Q","CYCLE"},
+            {pad?"RT":"LMB",info.attack},{pad?"LT":"RMB",info.power},{pad?"A":"SPACE","DASH"},
+            {pad?"B":"E","USE / REVIVE"},{pad?"DOWN":"R","ULTIMATE"},{pad?"VIEW":"TAB","MAP"},
+            {"F2","QUALITY"},{"F3","LOW MOTION"},{"F4","DAMAGE TEXT"}
+        };
+        c.line(x-310,y+212,x+310,y+212,1,tint(silver,.42f));
+        for(int i=0;i<12;i++) {
+            float col=x-308+(i%3)*224,row=y+248+(i/3)*38;
+            c.tag(controls[i].key,col,row,20,amber,.5f);
+            c.tag(controls[i].label,col+67,row,20,ivory,.4f);
+        }
+    } else {
+        c.tag(format("SECTOR   %02d / 05",roomOf(f.world)+1),x,y+278,20,ivory,2,.5f);
+        const auto d=localDiver(f);
+        const auto& stats=profileFor(f);
+        drawInsignia(c,d,stats.rank(d),x-173,y+326,26);
+        c.tag("RANK "+std::to_string(stats.rank(d))+"   /   "+capitals(stats.title(d)),x-150,y+326,20,amber,1,0,333);
+        c.tag(std::to_string(stats.earned(d))+" / "+std::to_string(stats.nextGoal(d))+" RENOWN",x,y+359,19,ivory,.7f,.5f,473);
+    }
+}
+
+} // namespace
+
+
+struct Ui::Impl {
+    Art art;
+    ImprintAtlas imprintAtlas{art};
+    LoadoutPanel loadouts;
+    bool redline{};
+    std::array<float,3> cardLift{};
+    double armedAt{-1};
+    Gallery gallery;
+    Backdrop backdrop;
+    Survey map;
+    AllyLayout allies;
+    Navigation navigation;
+    SessionForm form;
+    Editor editor;
+    View previous{View::Title};
+    int focus{},hover{-1};
+    bool gate{},showSurvey{},previewLive{};
+    Diver selectedDiver{Diver::Vesper};
+    float trail{};
+    double entered{-2},messageUntil{},chosenUntil{};
+    std::string message,joinError;
+
+    explicit Impl(const std::string& root) : art(root),backdrop(root) {}
+
+    void notify(std::string_view text) {
+        message=std::string(text.substr(0,256));
+        messageUntil=GetTime()+4.4;
+    }
+    void switchView(View next,int row=0) {
+        previous=next;
+        entered=GetTime();
+        chosenUntil=0;
+        redline=false;cardLift={};armedAt=-1;
+        loadouts.open=false;
+        focus=row;
+        hover=-1;
+        editor={};
+        showSurvey=false;
+        messageUntil=0;
+        joinError.clear();
+    }
+    void joinFailure(std::string_view error) {
+        // Session switches directly from Title to Join on a disconnect. Enter
+        // that view now so the next update cannot erase the failure notice.
+        UiCommand candidate;
+        bool complete=form.submit(Item::Connect,candidate).empty();
+        gallery.mode=Item::Join;
+        switchView(View::Join,complete?3:0);
+        joinError.assign(error.substr(0,160));
+    }
+    void go(UiScreen& screen,UiScreen next,const UiFrame& frame,int row=0) {
+        screen=next;
+        switchView(viewOf(screen,frame),row);
+        gate=screen==UiScreen::Playing;
+    }
+    void back(UiScreen& screen,const UiFrame& f) {
+        if(screen==UiScreen::Gallery)
+            go(screen,UiScreen::Title,f,int(gallery.mode)-int(Item::Solo));
+        else go(screen,UiScreen::Gallery,f);
+    }
+    bool heldActivation() const {
+        return IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT) ||
+            (IsGamepadAvailable(0) && IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+    }
+    void pasteInvite(std::string_view text,const Rows& rows) {
+        if(!form.fillInvite(text)) {
+            notify("Paste the full invite, including the address, port and key.");
+            return;
+        }
+        editor.finish(form,false);
+        joinError.clear();
+        focus=rows.find(Item::Connect);
+        hover=-1;
+        notify("Invite filled. Check the address and UDP port, then select Connect.");
+    }
+    // While editing, M is a letter and gamepad X deletes a character. Swallow
+    // navigation and shortcut presses until focus leaves the active field.
+    static bool controlHeld() {
+        return IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) ||
+               IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER);
+    }
+    bool edit(const Controls& k,const Canvas& c,const Rows& rows) {
+        if(editor.id==Item::None) return false;
+        const int launch=rows.find(Item::Launch);
+        if(k.cancel) { editor.finish(form,false); return true; }
+        if(editor.panel) {
+            if(editor.padInput(k,c)) {
+                editor.finish(form,true);
+                if(launch>=0)focus=launch;
+            }
+            return true;
+        }
+        if(k.click) {
+            int i=rows.hit(c.mouse());
+            if(i>=0 && rows.list[i].id==editor.id) return true;
+            editor.finish(form,true);
+            // Portraits, tier buttons and the loadout are independent of the
+            // footer rows. A click on one commits the seed and acts immediately.
+            if(launch>=0)focus=launch;
+            return i<0 && launch<0;
+        }
+        if(k.tab || k.dy || k.ok) {
+            editor.finish(form,true);
+            int direction=k.dy?k.dy:k.tab && (IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT))?-1:1;
+            focus=k.ok && launch>=0?launch:(focus+rows.nav+direction)%rows.nav;
+            if(k.tab && field(rows.list[focus].id)) editor.start(rows.list[focus].id,form,k.gamepad);
+            return true;
+        }
+        if(controlHeld()) {
+            if(IsKeyPressed(KEY_A)) editor.select=true;
+            if(IsKeyPressed(KEY_V)) {
+                auto text=readClipboard();
+                if(editor.id==Item::Address && text.starts_with("Motherland ")) pasteInvite(text,rows);
+                else if(!editor.paste(text)) notify("Paste a valid value for this field.");
+            }
+            if(IsKeyPressed(KEY_C) && editor.select) SetClipboardText(editor.draft.c_str());
+        } else editor.read();
+        return true;
+    }
+
+    UiCommand update(UiScreen& screen,const UiFrame& f) {
+        UiCommand out;
+        out.difficulty=gallery.difficulty;
+        out.diver=selectedDiver;
+        out.alternate=loadouts.alternate(f,selectedDiver);
+        out.tune=loadouts.tuning(f,selectedDiver);
+        Canvas c(art);
+        auto v=viewOf(screen,f);
+        if(v!=previous) {
+            if(v==View::Join || v==View::Host)gallery.mode=v==View::Join?Item::Join:Item::Host;
+            switchView(v,v==View::Host?2:0);
+        }
+        auto k=navigation.poll();
+        double now=GetTime();
+        if(gate && !heldActivation()) gate=false;
+        if(auto p=player(f)) {
+            float hp=fraction(p->hp,p->maxHp);
+            trail=std::max(hp,trail-std::min(.25f,GetFrameTime())*.51f);
+        }
+        auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode);
+        if(edit(k,c,rows)) return out;
+        if(v==View::Gallery) {
+            if(loadouts.update(c,f,selectedDiver,k))return out;
+            if(gallery.update(c,k,form.seed,selectedDiver)) {
+                out.diver=selectedDiver;
+                out.difficulty=gallery.difficulty;
+                out.alternate=loadouts.alternate(f,selectedDiver);
+                out.tune=loadouts.tuning(f,selectedDiver);
+                focus=0;
+                hover=-1;
+                return out;
+            }
+        }
+        if(v==View::Join && controlHeld() && IsKeyPressed(KEY_V)) {
+            pasteInvite(readClipboard(),rows);
+            return out;
+        }
+        bool settingsEnabled=v==View::Title || v==View::Pause;
+        if(IsKeyPressed(KEY_F11) || (settingsEnabled && k.y)) { out.action=UiAction::Fullscreen; return out; }
+        if(IsKeyPressed(KEY_M) || (settingsEnabled && k.x)) { out.action=UiAction::Mute; return out; }
+        if((v==View::Play || v==View::Waiting || v==View::Choice) && k.pause) {
+            go(screen,UiScreen::Pause,f);
+            return out;
+        }
+        if(v==View::Play || v==View::Waiting) {
+            showSurvey=IsKeyDown(KEY_TAB) || (IsGamepadAvailable(0) && IsGamepadButtonDown(0,GAMEPAD_BUTTON_MIDDLE_LEFT));
+            return out;
+        }
+        if(v==View::Pause && (k.cancel || k.pause)) { go(screen,UiScreen::Playing,f); return out; }
+        if(k.cancel) {
+            if(v==View::Join || v==View::Host || v==View::Gallery) back(screen,f);
+            else if(result(v) || v==View::Connecting) out.action=UiAction::Title;
+            else if(v==View::Title) focus=3; // Quit always takes an explicit confirmation.
+            return out;
+        }
+        if(!rows.nav) return out;
+        int m=rows.hit(c.mouse());
+        if(k.moved || k.click) {
+            hover=m;
+            if(m>=0 && m<rows.nav) focus=m;
+        }
+        int direction=k.dy?k.dy:k.dx;
+        if(k.tab) direction=(IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT))?-1:1;
+        if(direction) { focus=(focus+rows.nav+direction)%rows.nav; hover=-1; }
+        focus=std::clamp(focus,0,rows.nav-1);
+        int selected=k.click?m:k.ok?focus:-1;
+        if(v==View::Choice) {
+            for(int i=0;i<3;i++) if(IsKeyPressed(KEY_ONE+i) || IsKeyPressed(KEY_KP_1+i)) {
+                if(redline){focus=i;hover=-1;selected=-1;}else selected=i;
+            }
+        }
+        // Never let a final swing or a held confirm choose a reward, retry or
+        // quit on the same frame the menu opens. The caller suppresses gameplay
+        // until the click that dismissed the menu has been released.
+        if((v==View::Choice || result(v) || (v==View::Join && !joinError.empty())) &&
+           (now-entered<.24 || now<chosenUntil)) return out;
+        if(v==View::Choice && imprintToggle(c,f,k)){
+            redline=!redline;armedAt=now;
+            return out;
+        }
+        if(selected<0 || selected>=rows.n) return out;
+        if(selected<rows.nav) focus=selected;
+        auto item=rows.list[selected].id;
+        if(field(item)) {
+            messageUntil=0;
+            joinError.clear();
+            editor.start(item,form,k.gamepad);
+            return out;
+        }
+        switch(item) {
+            case Item::Solo: case Item::Host: case Item::Join:
+                gallery.mode=item;
+                go(screen,UiScreen::Gallery,f);
+                break;
+            case Item::Launch:
+                if(gallery.mode==Item::Join) {go(screen,UiScreen::Join,f);break;}
+                if(gallery.mode==Item::Host) {
+                    // The seed lives in the gallery. Validate it before leaving.
+                    UiCommand check;
+                    if(auto error=form.submit(Item::Solo,check);!error.empty()) notify(error);
+                    else go(screen,UiScreen::Host,f,2);
+                    break;
+                }
+                [[fallthrough]];
+            case Item::Create: case Item::Connect:
+                out.theme=item==Item::Connect?-1:gallery.opener;
+                if(auto error=form.submit(item,out);!error.empty()) notify(error);
+                break;
+            case Item::Quit: out.action=UiAction::Quit; break;
+            case Item::Back: back(screen,f); break;
+            case Item::Resume: go(screen,UiScreen::Playing,f); break;
+            case Item::Proceed: out.action=UiAction::Proceed;chosenUntil=now+.45;gate=true;break;
+            case Item::Retry:
+                out.action=UiAction::Restart;
+                if(auto p=player(f)) out.diver=p->diver;
+                break;
+            case Item::Menu: out.action=UiAction::Title; break;
+            case Item::PasteInvite: pasteInvite(readClipboard(),rows); break;
+            case Item::Copy:
+                if(!f.invite.empty()) {
+                    SetClipboardText(invitation(f).c_str());
+                    notify(hasAddress(f)?"Local invite copied. Share it privately.":"Key copied. Share your reachable address and UDP port separately.");
+                }
+                break;
+            case Item::Boon0: case Item::Boon1: case Item::Boon2:
+                out.action=UiAction::Choose;
+                out.choice=choiceOf(item)+(redline && player(f) && player(f)->risk<0?3:0);
+                chosenUntil=now+.32;
+                gate=true;
+                break;
+            case Item::Sound: out.action=UiAction::Mute; break;
+            case Item::Screen: out.action=UiAction::Fullscreen; break;
+            default: break;
+        }
+        return out;
+    }
+
+    void draw(UiScreen screen,const UiFrame& f) {
+        Canvas c(art);
+        auto v=viewOf(screen,f);
+        auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode);
+        bool pad=navigation.usePad;
+        float x=c.left,y=c.mid;
+        bool host=v==View::Host;
+        switch(v) {
+            case View::Title:
+                backdrop.draw(c,false);
+                title(c);
+                break;
+            case View::Gallery:
+                previewLive=true;
+                if(loadouts.open){loadouts.draw(c,f,selectedDiver,pad,backdrop);return;}
+                gallery.draw(c,f,selectedDiver,loadouts,backdrop,pad,editor.id!=Item::None,form.seed);
+                break;
+            case View::Host: case View::Join:
+                backdrop.draw(c,true);
+                gallery.summary(c,selectedDiver,host,form.seed);
+                menuHeading(c,"DIRECT CO-OP",host?"HOST A RUN":"JOIN A RUN",y-341);
+                if(!host && !joinError.empty()) {
+                    c.text(joinError,x,y+284,25,amber,0,0,false,604);
+                    c.paragraph(joinHint(joinError),x,y+328,604,23,ivory);
+                    break;
+                }
+                c.paragraph(host?"Open the lobby menu to copy an invite. Friends need your key and a host address they can reach on this UDP port. Use a shared LAN, VPN or public address.":
+                                 "Paste an invite from a host or dedicated server. You need an IPv4 address or DNS name, UDP port and key. Private addresses need a shared LAN or VPN.",
+                            x,y+283,604,23,ivory);
+                c.tag("NO MATCHMAKING OR RELAY",x,y+395,20,silver,1.3f);
+                break;
+            case View::Pause: {
+                bool lobby=inLobby(f);
+                c.shade(true);
+                menuHeading(c,f.dedicated?"DEDICATED SERVER":capitals(themeName(themeFor(f.world.seed))),lobby?"CO-OP LOBBY":pausedAlone(f)?"PAUSED":"RUN MENU",y-317);
+                details(c,f);
+                if(lobby) c.tag(format("%d / %d CONNECTED",roster(f.world),MaxPlayers),x+368,y-148,21,aqua,1);
+                if(lobby && !f.host) {
+                    c.icon(Mark::Host,x+16,y+106,32,aqua);
+                    c.text(pauseHint(f),x+48,y+106,29,ivory);
+                    if(f.dedicated) c.text(partyHint(f),x+48,y+150,24,silver);
+                } else if(f.multiplayer) {
+                    if(f.host && !f.invite.empty()) {
+                        c.paragraph(hasAddress(f)?
+                            "This invite uses your local address. For other networks, share a reachable VPN or public address and UDP port.":
+                            "Share your reachable IPv4 address or DNS name and UDP port separately. The key alone cannot connect friends.",
+                            x,y+269,601,23,ivory);
+                    } else {
+                        auto waiting=f.dedicated?"Waiting for server...":"Waiting for host...";
+                        c.text(waitingForHost(f)?waiting:f.status,x,y+228,25,silver,.4f,0,false,544);
+                    }
+                    c.text(pauseHint(f),x,y+348,24,amber,.2f,0,false,601);
+                }
+                if(!f.multiplayer) {
+                    auto current=player(f);
+                    if(current && current->boons) {
+                        c.tag("INSTALLED IMPRINTS",x,y+168,21,amber,1.4f);
+                        int slot=0;
+                        for(int i=0;i<boonCount && slot<8;++i) {
+                            auto b=static_cast<Boon>(i);
+                            if(!has(*current,b)) continue;
+                            float left=x+slot%2*225,top=y+207+slot/2*40;
+                            if(IsRenderTextureValid(imprintAtlas.sheet))
+                                imprintAtlas.stamp(c,ImprintAtlas::region(int(b)),left+14,top,32,WHITE);
+                            else c.icon(sigil(b),left+14,top,26,amber);
+                            c.text(boonName(b),left+39,top,23,ivory,.3f,0,false,177);
+                            ++slot;
+                        }
+                    } else {
+                        c.tag("COMBAT NOTES",x,y+168,21,amber,1.4f);
+                        auto info=kit(localDiver(f));
+                        c.paragraph(std::string(info.tactic)+" Dash through a hit to recover energy and shorten your cooldowns.",
+                                    x,y+214,505,24,ivory);
+                    }
+                }
+                surveyPanel(c,f,map,pad,true);
+                break;
+            }
+            case View::Connecting:
+                backdrop.draw(c,true);
+                menuHeading(c,"DIRECT CO-OP","CONNECTING",y-153);
+                c.text(f.status,x,y-8,26,ivory,.4f,0,false,565);
+                break;
+            case View::Play: case View::Waiting:
+                hud(c,f,pad,trail,allies,&imprintAtlas,showSurvey);
+                if(showSurvey) {
+                    surveyPanel(c,f,map,pad,false);
+                    installedImprints(c,f,imprintAtlas);
+                }
+                if(v==View::Waiting) {
+                    c.box(c.w*.5f-239,y+155,478,49,tint(ink,.84f));
+                    c.tag("WAITING FOR YOUR CREW",c.w*.5f,y+180,22,amber,1.6f,.5f);
+                }
+                break;
+            case View::Choice:
+                imprintScreen(c,f,pad,redline && previous==v,&imprintAtlas,previous==v?focus:0,
+                              f.motion?float((GetTime()-armedAt)/.26):1.f);
+                break;
+            case View::Victory: case View::Defeat:
+                c.shade(v==View::Defeat);
+                results(c,f,v);
+                break;
+        }
+        for(int i=0;i<rows.n;++i) {
+            auto& r=rows.list[i];
+            bool hot=i==(v==previous?focus:0);
+            if(field(r.id)) fieldRow(c,r,hot,form,editor,v);
+            else if(v==View::Gallery) gallery.button(c,r,hot,pad);
+            else if(i>=rows.nav) settings(c,r,i==hover,pad);
+            else if(v==View::Choice){
+                auto& offset=cardLift[choiceOf(r.id)];
+                const float step=std::clamp(GetFrameTime(),0.f,.05f)/.13f;
+                offset=f.motion ? std::clamp(offset+(hot?step:-step),0.f,1.f) : 0.f;
+                boonChoice(c,f,r,hot,pad,redline && previous==v,&imprintAtlas,offset*offset*(3.f-2.f*offset));
+            }
+            else if(r.id==Item::Copy || r.id==Item::PasteInvite) clipboardControl(c,r,hot,f);
+            else button(c,r,hot);
+        }
+        if(editor.panel) editor.drawPanel(c);
+        if(GetTime()<messageUntil && !message.empty()) {
+            float width=std::min(c.w*.76f,c.measure(message,25,.5f)+69);
+            float yy=(v==View::Play || v==View::Waiting)?c.h-201:55;
+            c.box((c.w-width)*.5f,yy-26,width,52,tint(ink,.95f));
+            c.box((c.w-width)*.5f,yy-26,4,52,amber);
+            c.text(message,c.w*.5f,yy,25,ivory,.5f,.5f,false,width-34);
+        }
+    }
+};
+
+Ui::Ui(std::string root) : impl(std::make_unique<Impl>(root)) {}
+Ui::~Ui() {
+    if(impl->previewLive && IsWindowReady()) releaseDiverPreview();
+}
+void Ui::setDiver(Diver diver) { impl->selectedDiver=validDiver(diver)?diver:Diver::Vesper; }
+void Ui::setDifficulty(Difficulty d){impl->gallery.difficulty=validDifficulty(d)?d:Difficulty::Standard;}
+Difficulty Ui::difficulty() const{return impl->gallery.difficulty;}
+void Ui::setPresets(unsigned bits){impl->loadouts.equipped=bits&32767u;}
+unsigned Ui::presets() const{return impl->loadouts.equipped;}
+Diver Ui::diver() const { return impl->selectedDiver; }
+UiCommand Ui::update(const UiFrame& f) { return impl->update(screen,f); }
+void Ui::draw(const UiFrame& f) {
+    if(!IsWindowReady()) return;
+    if(impl->art.clarity.id) BeginShaderMode(impl->art.clarity);
+    impl->draw(screen,f);
+    if(impl->art.clarity.id) EndShaderMode();
+}
+void Ui::notify(std::string_view message) {
+    if(screen==UiScreen::Join) impl->joinFailure(message);
+    else impl->notify(message);
+}
+bool Ui::capturesInput(const UiFrame& f) const { return viewOf(screen,f)!=View::Play || impl->gate; }
+void Ui::startPlay() {
+    screen=UiScreen::Playing;
+    impl->switchView(View::Play);
+    impl->trail=0;
+    impl->allies={};
+    impl->gate=impl->heldActivation();
+}
+void Ui::toTitle() {
+    screen=UiScreen::Title;
+    impl->switchView(View::Title);
+    impl->gate=false;
+}
+} // namespace ml

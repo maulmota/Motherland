@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="842" viewBox="0 0 1600 842" role="img" aria-labelledby="title desc"><title id="title">When the whole party fires</title><desc id="desc">Schematic comparison of overlapping sounds and grouped sounds. This illustrates sound priority, not a recorded waveform or timing measurement.</desc>
+<rect x="0" y="0" width="1600" height="842" fill="#0b1118" />
+<rect x="52" y="37" width="8" height="17" fill="#46ebda" />
+<rect x="65" y="30" width="8" height="24" fill="#46ebda" />
+<rect x="78" y="23" width="8" height="31" fill="#46ebda" />
+<text x="103" y="54" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#bcccd1" text-anchor="start">MOTHERLAND / OVERRUN 0.4.1</text>
+<text x="1548" y="54" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#46ebda" text-anchor="end">PRESENTATION   /   COMBAT AUDIO</text>
+<text x="51" y="128" font-family="Segoe UI, Arial, sans-serif" font-size="54" font-weight="700" fill="#f5efde" text-anchor="start">When the whole party fires</text>
+<text x="52" y="177" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">An ordinary shot can share a sound with its neighbours. A warning still needs a place in the mix.</text>
+<path d="M52 209 L1548 209" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="262" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="700" fill="#f5efde" text-anchor="start">Play every onset</text>
+<text x="776" y="260" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#ffbb46" text-anchor="end">ALTERNATIVE</text>
+<rect x="52" y="292" width="724" height="331" fill="#111e28" />
+<path d="M84 292 L84 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M116 292 L116 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M148 292 L148 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M180 292 L180 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M212 292 L212 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M244 292 L244 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M276 292 L276 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M308 292 L308 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M340 292 L340 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M372 292 L372 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M404 292 L404 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M436 292 L436 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M468 292 L468 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M500 292 L500 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M532 292 L532 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M564 292 L564 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M596 292 L596 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M628 292 L628 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M660 292 L660 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M692 292 L692 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M724 292 L724 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M756 292 L756 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 324 L776 324" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 356 L776 356" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 388 L776 388" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 420 L776 420" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 452 L776 452" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 484 L776 484" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 516 L776 516" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 548 L776 548" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 580 L776 580" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 612 L776 612" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M64 292H52V304" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M764 292H776V304" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M64 623H52V611" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M764 623H776V611" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="76" y="363" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#bcccd1" text-anchor="start">RIFLE</text>
+<path d="M216 357 L752 357" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M245 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M259 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M270 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M290 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M389 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M408 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M420 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M532 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M546 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M561 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M650 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M660 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M675 357l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<text x="76" y="459" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#bcccd1" text-anchor="start">PACK</text>
+<path d="M216 453 L752 453" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M224 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M346 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M355 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M435 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M444 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M458 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M481 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M616 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M628 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M652 453l6 -28l5 56l8 -39.199999999999996l14 13.16l27 -1.9600000000000002" fill="none" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<text x="76" y="555" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#ff6356" text-anchor="start">WARNING</text>
+<path d="M216 549 L752 549" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M451 549l6 -37l5 74l8 -51.8l14 17.39l27 -2.5900000000000003" fill="none" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="676" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="650" fill="#f5efde" text-anchor="start">Crowd the warning with repeated shots.</text>
+<text x="52" y="717" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">A volley can start several sounds together.</text>
+<text x="822" y="262" font-family="Segoe UI, Arial, sans-serif" font-size="31" font-weight="700" fill="#f5efde" text-anchor="start">Give danger priority</text>
+<text x="1546" y="260" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#46ebda" text-anchor="end">IN GAME</text>
+<rect x="822" y="292" width="724" height="331" fill="#111e28" />
+<path d="M854 292 L854 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M886 292 L886 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M918 292 L918 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M950 292 L950 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M982 292 L982 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1014 292 L1014 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1046 292 L1046 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1078 292 L1078 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1110 292 L1110 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1142 292 L1142 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1174 292 L1174 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1206 292 L1206 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1238 292 L1238 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1270 292 L1270 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1302 292 L1302 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1334 292 L1334 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1366 292 L1366 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1398 292 L1398 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1430 292 L1430 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1462 292 L1462 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1494 292 L1494 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1526 292 L1526 623" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 324 L1546 324" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 356 L1546 356" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 388 L1546 388" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 420 L1546 420" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 452 L1546 452" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 484 L1546 484" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 516 L1546 516" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 548 L1546 548" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 580 L1546 580" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 612 L1546 612" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M834 292H822V304" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1534 292H1546V304" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M834 623H822V611" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1534 623H1546V611" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="846" y="363" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#bcccd1" text-anchor="start">RIFLE</text>
+<path d="M986 357 L1522 357" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1015 357l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1159 357l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1302 357l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1420 357l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<text x="846" y="459" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#bcccd1" text-anchor="start">PACK</text>
+<path d="M986 453 L1522 453" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M994 453l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1116 453l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1205 453l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1386 453l6 -19l5 38l8 -26.599999999999998l14 8.93l27 -1.33" fill="none" stroke="#46ebda" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<text x="846" y="555" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="20" font-weight="700" fill="#ff6356" text-anchor="start">WARNING</text>
+<path d="M986 549 L1522 549" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1221 549l6 -37l5 74l8 -51.8l14 17.39l27 -2.5900000000000003" fill="none" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<rect x="1209" y="315" width="90" height="279" fill="#ff5a43" opacity=".09"/>
+<text x="822" y="676" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="650" fill="#f5efde" text-anchor="start">Group related attacks.</text>
+<text x="822" y="717" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400" fill="#bcccd1" text-anchor="start">Keep the warning and big releases distinct.</text>
+<path d="M52 758 L1548 758" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="804" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="500" fill="#bcccd1" text-anchor="start">The diagram illustrates sound priority. Each kill still counts separately in the simulation.</text>
+<text x="1548" y="803" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#ffbb46" text-anchor="end">STUDY   /   ILLUSTRATIVE TIMING</text>
+</svg>

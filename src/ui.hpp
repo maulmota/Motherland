@@ -1,0 +1,106 @@
+#pragma once
+#include "game.hpp"
+#include "difficulty.hpp"
+#include <raylib.h>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace ml {
+
+class Career;
+enum class UiScreen { Title, Host, Join, Playing, Pause, Gallery };
+enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed };
+
+// Use the same world anchor for the health strip and floating impact amount.
+constexpr float healthBarY(EnemyKind kind){
+    switch(kind){
+        case EnemyKind::Hound:return 1.28f;
+        case EnemyKind::Spitter:return 2.05f;
+        case EnemyKind::Raider:return 2.24f;
+        case EnemyKind::Gunner:return 2.29f;
+        case EnemyKind::Drone:return 2.08f;
+        case EnemyKind::Warden:return 2.55f;
+        case EnemyKind::Hexer:return 2.4f;
+        case EnemyKind::Breaker:return 3.18f;
+        case EnemyKind::Elite:return 3.2f;
+        case EnemyKind::Boss:return 4.5f;
+        default:return 2.91f;
+    }
+}
+struct UiFrame {
+    const State& world;
+    const Map& map;
+    Camera3D camera{};             // Actual render camera for world markers.
+    int localSlot{};               // -1 while connecting.
+    bool multiplayer{}, host{};
+    std::string_view status{};     // Net::status(), if online.
+    std::string_view invite{};     // Host key. Only displayed in pause.
+    bool muted{}, fullscreen{};
+    int ping{};                    // Round trip in ms.
+    uint16_t port{42963};
+    std::string_view localAddress{}; // Preferred local IPv4, supplied by the host.
+    float snapshotAge{};            // Seconds since the guest last heard from the host.
+    bool dedicated{};               // Server has no player slot. Every connected diver is a guest.
+    int startParty{1};               // Minimum party size at the dedicated lobby.
+    const Career* career{};
+    bool serverClosed{};
+    bool justUnlocked{};
+    std::uint8_t unlockedSwaps{};
+    bool simulated{};
+    bool motion{true};              // Follow the same F3 setting as the camera.
+};
+
+struct UiCommand {
+    UiAction action{UiAction::None};
+    std::string address;
+    uint16_t port{42963};
+    std::string key;               // Host blank generates a key.
+    std::optional<uint32_t> seed;   // Empty selects a fresh random run.
+    int choice{-1};                // Zero-based index for Input::choice.
+    Diver diver{Diver::Vesper};     // Selected for Solo/Host/Join and kept across restarts.
+    bool alternate{};
+    std::uint8_t tune{};
+    int theme{-1};                 // Applies to a random opener only.
+    Difficulty difficulty{Difficulty::Standard};
+};
+
+// Construct and destroy while the window/context is live. Load from assetRoot/fonts/.
+// Call update once before simulation, draw last in screen space after postprocessing.
+// Disable raylib's default ESC handling (SetExitKey(KEY_NULL)). UI owns ESC/Start,
+// M/F11 and choices. Main applies commands, calls startPlay() on successful launch
+// or toTitle() after ending a session, and notify() on connection failure.
+// Pause freezes solo and a host without guests. Always poll the network, even
+// when paused. Send neutral local input during a live online menu.
+// Game bindings in main: WASD move / mouse aim / hold LMB attack / RMB power /
+// Space dash / Q cycle / 1-3 elements / R ultimate / E interact. Pad: LS move, RS aim, RT or X
+// attack, LT or Y power, A or RB dash, LB cycle, D-pad left/up/right elements.
+class Ui final {
+public:
+    explicit Ui(std::string assetRoot = "assets");
+    ~Ui();
+    Ui(const Ui&) = delete;
+    Ui& operator=(const Ui&) = delete;
+
+    UiScreen screen{UiScreen::Title};
+    UiCommand update(const UiFrame&);
+    void draw(const UiFrame&);
+    bool capturesInput(const UiFrame&) const;
+    void setDiver(Diver);
+    Diver diver() const;
+    void setDifficulty(Difficulty);
+    Difficulty difficulty() const;
+    void setPresets(unsigned);
+    unsigned presets() const;
+    void startPlay();
+    void toTitle();
+    void notify(std::string_view message);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+
+} // namespace ml

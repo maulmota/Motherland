@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 835" width="1600" height="835" role="img" aria-labelledby="title desc">
+<title id="title">The warning before the chase</title><desc id="desc">At 3.47 seconds, a Hexer and six hounds appear together. The Hexer starts chasing 0.72 seconds later. The hypothetical ring is centred on the diver, whereas the measured group enters in an arc above and to the left. The chart reports elapsed simulation time between the spawn event and pursuit for each actor.</desc>
+<rect x="0" y="0" width="1600" height="835" fill="#0b1118"/>
+<rect x="52" y="36" width="8" height="18" fill="#4eead5"/>
+<rect x="65" y="29" width="8" height="25" fill="#4eead5"/>
+<rect x="78" y="22" width="8" height="32" fill="#4eead5"/>
+<text x="104" y="53" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#c8d5da" text-anchor="start" letter-spacing="1.0">MOTHERLAND   /   OVERRUN  0.4.1</text>
+<text x="1548" y="53" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="end" letter-spacing="1.0">SILT GATE    /    SEED 24049    /    STANDARD</text>
+<text x="50" y="127" font-family="Segoe UI, Arial, sans-serif" font-size="55" font-weight="700" fill="#f4f0df" text-anchor="start">The warning before the chase</text>
+<text x="52" y="176" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#c8d5da" text-anchor="start">At 3.47 seconds, a Hexer and six hounds appear together. The Hexer starts chasing 0.72 seconds later.</text>
+<line x1="52" y1="208" x2="1548" y2="208" stroke="#314555" stroke-width="1.6"/>
+<text x="52" y="258" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#ffbb4a" text-anchor="start">Even ring</text>
+<text x="502" y="257" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#ffbb4a" text-anchor="end" letter-spacing="1.0">STUDY</text>
+<rect x="52" y="288" width="450" height="450" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(52 288) scale(15.517)">
+<path d="M0,9H1V7H2V5H3V7H7V4H4V3H3V1H2V0H12V2H14V0H20V1H19V3H22V8H27V9H28V13H29V21H25V18H23V22H24V24H21V26H24V24H25V29H15V28H9V27H8V26H2V20H1V19H0ZM1,9V12H3V9ZM5,20V23H8V20ZM10,26V27H12V26ZM26,10V12H27V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="52" y1="357.828" x2="502" y2="357.828" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="121.828" y1="288" x2="121.828" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="435.414" x2="502" y2="435.414" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="199.414" y1="288" x2="199.414" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="513" x2="502" y2="513" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="277" y1="288" x2="277" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="590.586" x2="502" y2="590.586" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="354.586" y1="288" x2="354.586" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="52" y1="668.172" x2="502" y2="668.172" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="432.172" y1="288" x2="432.172" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="272" y1="513" x2="282" y2="513" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="277" y1="508" x2="277" y2="518" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="339.069" cy="575.069" r="57.414" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="339.069" cy="575.069" r="77.586" fill="none" stroke="#ffbb4a" stroke-width="1.8" stroke-dasharray="7 5"/>
+<circle cx="339.069" cy="652.655" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="339.069" cy="652.655" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="339.069" y="659.655" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">1</text>
+<circle cx="278.41" cy="623.443" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="278.41" cy="623.443" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="278.41" y="630.443" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">2</text>
+<circle cx="263.428" cy="557.804" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="263.428" cy="557.804" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="263.428" y="564.804" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">3</text>
+<circle cx="305.406" cy="505.166" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="305.406" cy="505.166" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="305.406" y="512.166" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">4</text>
+<circle cx="372.732" cy="505.166" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="372.732" cy="505.166" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="372.732" y="512.166" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">5</text>
+<circle cx="414.71" cy="557.804" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="414.71" cy="557.804" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="414.71" y="564.804" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">6</text>
+<circle cx="399.728" cy="623.443" r="16.5" fill="#ffbb4a" opacity=".18"/>
+<circle cx="399.728" cy="623.443" r="14" fill="#ffbb4a" stroke="#0b1118" stroke-width="1.35"/>
+<text x="399.728" y="630.443" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">7</text>
+<path d="M326.069,562.069 354.669,571.819 341.019,577.019 335.819,590.669Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M63,288H52V299" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M63,738H52V727" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M491,288H502V299" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M491,738H502V727" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="548" y="258" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#4eead5" text-anchor="start">Kennel formation</text>
+<text x="998" y="257" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="end" letter-spacing="1.0">MEASURED</text>
+<rect x="548" y="288" width="450" height="450" fill="#101c26" stroke="#314555" stroke-width="1"/>
+<g transform="translate(548 288) scale(15.517)">
+<path d="M0,9H1V7H2V5H3V7H7V4H4V3H3V1H2V0H12V2H14V0H20V1H19V3H22V8H27V9H28V13H29V21H25V18H23V22H24V24H21V26H24V24H25V29H15V28H9V27H8V26H2V20H1V19H0ZM1,9V12H3V9ZM5,20V23H8V20ZM10,26V27H12V26ZM26,10V12H27V10Z" fill="#253846" stroke="#526b79" stroke-width="0.12" fill-rule="evenodd"/>
+</g>
+<line x1="548" y1="357.828" x2="998" y2="357.828" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="617.828" y1="288" x2="617.828" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="548" y1="435.414" x2="998" y2="435.414" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="695.414" y1="288" x2="695.414" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="548" y1="513" x2="998" y2="513" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="773" y1="288" x2="773" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="548" y1="590.586" x2="998" y2="590.586" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="850.586" y1="288" x2="850.586" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="548" y1="668.172" x2="998" y2="668.172" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="928.172" y1="288" x2="928.172" y2="738" stroke="#374f5d" stroke-width="0.8"/>
+<line x1="768" y1="513" x2="778" y2="513" stroke="#9db2bf" stroke-width="1.6"/>
+<line x1="773" y1="508" x2="773" y2="518" stroke="#9db2bf" stroke-width="1.6"/>
+<circle cx="835.069" cy="575.069" r="57.414" fill="#102c32" stroke="#4eead5" stroke-width="1.4" stroke-dasharray="3 4"/>
+<circle cx="654.112" cy="526.019" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="654.112" cy="526.019" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="654.112" y="533.019" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">1</text>
+<circle cx="654.817" cy="444.379" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="654.817" cy="444.379" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="654.817" y="451.379" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">2</text>
+<circle cx="705.554" cy="440.397" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="705.554" cy="440.397" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="705.554" y="447.397" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">3</text>
+<circle cx="749.133" cy="434.072" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="749.133" cy="434.072" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="749.133" y="441.072" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">4</text>
+<circle cx="780.244" cy="375.971" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="780.244" cy="375.971" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="780.244" y="382.971" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">5</text>
+<circle cx="823.732" cy="449.369" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="823.732" cy="449.369" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="823.732" y="456.369" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">6</text>
+<circle cx="871.71" cy="475.184" r="16.5" fill="#ff6155" opacity=".18"/>
+<circle cx="871.71" cy="475.184" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.35"/>
+<text x="871.71" y="482.184" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">7</text>
+<path d="M822.069,562.069 850.669,571.819 837.019,577.019 831.819,590.669Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<path d="M559,288H548V299" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M559,738H548V727" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M987,288H998V299" fill="none" stroke="#668193" stroke-width="1.6"/>
+<path d="M987,738H998V727" fill="none" stroke="#668193" stroke-width="1.6"/>
+<text x="1044" y="258" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#f4f0df" text-anchor="start">Time until pursuit</text>
+<text x="1548" y="257" font-family="Consolas, Menlo, monospace" font-size="20" font-weight="600" fill="#4eead5" text-anchor="end" letter-spacing="1.0">MEASURED</text>
+<circle cx="1058" cy="321" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="328" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">1</text>
+<text x="1088" y="329" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hound</text>
+<rect x="1183" y="314" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="314" width="162.667" height="14" fill="#4eead5"/>
+<text x="1548" y="329" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">0.73 s</text>
+<circle cx="1058" cy="384" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="391" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">2</text>
+<text x="1088" y="392" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hexer</text>
+<rect x="1183" y="377" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="377" width="158.97" height="14" fill="#4eead5"/>
+<text x="1548" y="392" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">0.72 s</text>
+<circle cx="1058" cy="447" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="454" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">3</text>
+<text x="1088" y="455" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hound</text>
+<rect x="1183" y="440" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="440" width="173.758" height="14" fill="#4eead5"/>
+<text x="1548" y="455" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">0.78 s</text>
+<circle cx="1058" cy="510" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="517" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">4</text>
+<text x="1088" y="518" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hound</text>
+<rect x="1183" y="503" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="503" width="207.03" height="14" fill="#4eead5"/>
+<text x="1548" y="518" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">0.93 s</text>
+<circle cx="1058" cy="573" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="580" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">5</text>
+<text x="1088" y="581" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hound</text>
+<rect x="1183" y="566" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="566" width="232.909" height="14" fill="#4eead5"/>
+<text x="1548" y="581" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">1.05 s</text>
+<circle cx="1058" cy="636" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="643" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">6</text>
+<text x="1088" y="644" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hound</text>
+<rect x="1183" y="629" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="629" width="232.909" height="14" fill="#4eead5"/>
+<text x="1548" y="644" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">1.05 s</text>
+<circle cx="1058" cy="699" r="14" fill="#ff6155" stroke="#0b1118" stroke-width="1.5"/>
+<text x="1058" y="706" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#0b1118" text-anchor="middle">7</text>
+<text x="1088" y="707" font-family="Segoe UI, Arial, sans-serif" font-size="23" font-weight="600" fill="#f4f0df" text-anchor="start">Hound</text>
+<rect x="1183" y="692" width="244" height="14" fill="#203442"/>
+<rect x="1183" y="692" width="218.121" height="14" fill="#4eead5"/>
+<text x="1548" y="707" font-family="Consolas, Menlo, monospace" font-size="24" font-weight="600" fill="#f4f0df" text-anchor="end">0.98 s</text>
+<line x1="52" y1="761" x2="1548" y2="761" stroke="#314555" stroke-width="1.6"/>
+<path d="M55,786 81.4,795 68.8,799.8 64,812.4Z" fill="#4eead5" stroke="#0b1118" stroke-width="1.7" stroke-linejoin="round"/>
+<text x="93" y="805" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" fill="#c8d5da" text-anchor="start">Stationary diver</text>
+<circle cx="300" cy="798" r="13" fill="none" stroke="#4eead5" stroke-width="1.8" stroke-dasharray="3 4"/>
+<text x="326" y="805" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" fill="#c8d5da" text-anchor="start">3.7 m gap</text>
+<text x="548" y="805" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="400" fill="#c8d5da" text-anchor="start">The study moves the same seven enemies onto a 5 m ring. Both maps omit the opening patrol.</text>
+</svg>

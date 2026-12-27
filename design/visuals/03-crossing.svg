@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="636" viewBox="0 0 1600 636" role="img" aria-labelledby="title desc">
+  <title id="title">Which imprints enter district 3?</title>
+  <desc id="desc">At the end of district 2 the diver has four old imprints and four new ones. The chosen rule keeps the four new ones. The alternatives carry nothing or carry all eight.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="636" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">01   /   DISTRICT CROSSING</text>
+  <text x="64" y="125" class="title">Which imprints enter district 3?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <g id="card">
+      <path d="M0 0H29L40 11V62H0Z" fill="currentColor" fill-opacity=".09" stroke="currentColor" stroke-width="2.5"/>
+      <path d="M3 5H18M22 57H37" stroke="currentColor" stroke-width="3"/>
+    </g>
+    <g id="old">
+      <use xlink:href="#card"/><use xlink:href="#card" x="51"/><use xlink:href="#card" x="102"/><use xlink:href="#card" x="153"/>
+      <path d="M20 18L32 31 20 44 8 31ZM71 18L83 31 71 44 59 31ZM122 18L134 31 122 44 110 31ZM173 18L185 31 173 44 161 31Z" stroke="currentColor" stroke-width="4" fill="none"/>
+    </g>
+    <g id="new">
+      <use xlink:href="#card"/><use xlink:href="#card" x="51"/><use xlink:href="#card" x="102"/><use xlink:href="#card" x="153"/>
+      <path d="M21 14L7 34H18L15 48 33 25H22L27 14Z" id="spark" fill="currentColor"/>
+      <use xlink:href="#spark" x="51"/><use xlink:href="#spark" x="102"/><use xlink:href="#spark" x="153"/>
+    </g>
+  </defs>
+  <text x="64" y="220" class="label muted">AT THE GATE</text>
+  <text x="64" y="259">End of district 2</text>
+  <use xlink:href="#old" x="442" y="197" color="#bacbd4"/>
+  <text x="662" y="220" class="label muted">DISTRICT 1</text>
+  <text x="662" y="259">4 carried in</text>
+  <path d="M922 228H958M940 210V246" stroke="#bacbd4" stroke-width="5"/>
+  <use xlink:href="#new" x="1025" y="197" color="#4eead5"/>
+  <text x="1245" y="220" class="label chosen">DISTRICT 2</text>
+  <text x="1245" y="259">4 installed here</text>
+  <path d="M64 300H536M564 300H1036M1064 300H1536" stroke="#ffbb4a" stroke-width="4"/>
+  <path d="M64 300H536" stroke="#4eead5" stroke-width="4"/>
+  <rect x="64" y="302" width="472" height="294" fill="#0f252a"/>
+  <g class="centre">
+    <text x="300" y="352" class="label chosen">CHOSEN</text>
+    <text x="300" y="399" class="heading">Keep the latest four</text>
+    <use xlink:href="#new" x="204" y="439" color="#4eead5"/>
+    <text x="300" y="560" class="small">The older set expires.</text>
+    <text x="800" y="352" class="label option">ALTERNATIVE</text>
+    <text x="800" y="399" class="heading">Reset at every gate</text>
+    <path d="M703 439H897V501H703Z" fill="none" stroke="#748993" stroke-dasharray="9 7" stroke-width="3"/>
+    <text x="800" y="480" class="label muted">EMPTY</text>
+    <text x="800" y="560" class="small">Both sets expire.</text>
+    <text x="1300" y="352" class="label option">ALTERNATIVE</text>
+    <text x="1300" y="399" class="heading">Carry all eight</text>
+    <use xlink:href="#old" x="1093" y="439" color="#bacbd4"/>
+    <use xlink:href="#new" x="1314" y="439" color="#4eead5"/>
+    <text x="1300" y="560" class="small">Both sets stay in play.</text>
+  </g>
+</svg>

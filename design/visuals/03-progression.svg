@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="740" viewBox="0 0 1600 740" role="img" aria-labelledby="title desc">
+  <title id="title">When can a diver mix kits?</title>
+  <desc id="desc">The chosen progression opens one, two, four, then eight combinations per diver. Fixed kits stop at two. Free mixing from the start gives all eight immediately. Each three-slot mark represents one build.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="740" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">02   /   RENOWN</text>
+  <text x="64" y="125" class="title">When can a diver mix kits?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <g id="slots" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M0 0H10V25H0ZM16 0H26V25H16ZM32 0H42V25H32Z"/>
+    </g>
+    <g id="starter">
+      <use xlink:href="#slots"/>
+      <path d="M0 0H10V25H0ZM16 0H26V25H16ZM32 0H42V25H32Z" fill="currentColor"/>
+    </g>
+    <g id="both">
+      <use xlink:href="#starter"/>
+      <use xlink:href="#slots" x="59"/>
+    </g>
+    <g id="mixed">
+      <use xlink:href="#slots"/>
+      <use xlink:href="#slots" x="59"/>
+      <path d="M0 0H10V25H0ZM32 0H42V25H32ZM75 0H85V25H75Z" fill="currentColor"/>
+    </g>
+    <g id="four">
+      <use xlink:href="#both"/>
+      <use xlink:href="#mixed" x="118"/>
+    </g>
+    <g id="eight">
+      <use xlink:href="#four"/>
+      <g transform="translate(0 43)">
+        <use xlink:href="#slots"/><use xlink:href="#slots" x="59"/>
+        <use xlink:href="#slots" x="118"/><use xlink:href="#slots" x="177"/>
+        <path d="M0 0H10V25H0ZM16 0H26V25H16ZM91 0H101V25H91ZM118 0H128V25H118ZM193 0H203V25H193ZM209 0H219V25H209Z" fill="currentColor"/>
+      </g>
+    </g>
+  </defs>
+  <text x="64" y="211" class="label muted">RENOWN</text>
+  <text x="64" y="255" class="small">Per diver</text>
+  <g class="centre">
+    <text x="545" y="213" class="heading">0</text>
+    <text x="545" y="255" class="small">Starter kit</text>
+    <text x="825" y="213" class="heading">100</text>
+    <text x="825" y="255" class="small">Second kit</text>
+    <text x="1105" y="213" class="heading">250</text>
+    <text x="1105" y="255" class="small">Swap mobility</text>
+    <text x="1385" y="213" class="heading">500</text>
+    <text x="1385" y="255" class="small">Swap ultimate</text>
+  </g>
+  <path d="M685 181V631M965 181V631M1245 181V631M405 181V631" class="rule" opacity=".65"/>
+  <rect x="64" y="290" width="1472" height="113" fill="#0f252a"/>
+  <path d="M64 290V403" stroke="#4eead5" stroke-width="5"/>
+  <text x="92" y="322" class="label chosen">CHOSEN</text>
+  <text x="92" y="359" font-weight="700">Mix in stages</text>
+  <text x="92" y="391" class="small chosen">1 → 2 → 4 → 8 builds</text>
+  <g color="#4eead5">
+    <use xlink:href="#starter" x="524" y="334"/>
+    <use xlink:href="#both" x="775" y="334"/>
+    <use xlink:href="#four" x="996" y="334"/>
+    <use xlink:href="#eight" x="1276" y="313"/>
+  </g>
+  <text x="92" y="447" class="label option">ALTERNATIVE</text>
+  <text x="92" y="490" font-weight="700">Keep kits intact</text>
+  <g color="#ffbb4a">
+    <use xlink:href="#starter" x="524" y="446"/>
+    <use xlink:href="#both" x="775" y="446"/>
+    <use xlink:href="#both" x="1055" y="446"/>
+    <use xlink:href="#both" x="1335" y="446"/>
+  </g>
+  <path d="M64 516H1536" class="rule"/>
+  <text x="92" y="561" class="label option">ALTERNATIVE</text>
+  <text x="92" y="604" font-weight="700">Mix from day one</text>
+  <g color="#ffbb4a">
+    <use xlink:href="#eight" x="436" y="540"/>
+    <use xlink:href="#eight" x="716" y="540"/>
+    <use xlink:href="#eight" x="996" y="540"/>
+    <use xlink:href="#eight" x="1276" y="540"/>
+  </g>
+  <path d="M64 634H1536" class="rule"/>
+  <use xlink:href="#slots" x="65" y="672" color="#f4f0df"/>
+  <path d="M65 672H75V697H65ZM97 672H107V697H97Z" fill="#f4f0df"/>
+  <text x="130" y="695" class="small">One build = weapon + mobility + ultimate</text>
+  <path d="M835 672H845V697H835Z" stroke="#f4f0df" stroke-width="2" fill="#f4f0df"/>
+  <text x="869" y="695" class="small muted">Starter kit</text>
+  <path d="M1195 672H1205V697H1195Z" stroke="#f4f0df" stroke-width="2" fill="none"/>
+  <text x="1229" y="695" class="small muted">Second kit</text>
+</svg>

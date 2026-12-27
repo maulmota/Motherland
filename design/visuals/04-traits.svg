@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="842" viewBox="0 0 1600 842" role="img" aria-labelledby="title desc"><title id="title">What earns the next burst?</title><desc id="desc">Tactical diagrams. Vesper is rewarded for multiple contacts, Rook for close hits and Sable for repeated hits on one target.</desc>
+<rect x="0" y="0" width="1600" height="842" fill="#0b1118" />
+<rect x="52" y="37" width="8" height="17" fill="#46ebda" />
+<rect x="65" y="30" width="8" height="24" fill="#46ebda" />
+<rect x="78" y="23" width="8" height="31" fill="#46ebda" />
+<text x="103" y="54" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#bcccd1" text-anchor="start">MOTHERLAND / OVERRUN 0.4.1</text>
+<text x="1548" y="54" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#46ebda" text-anchor="end">COMBAT   /   PRIMARY TRAITS</text>
+<text x="51" y="128" font-family="Segoe UI, Arial, sans-serif" font-size="54" font-weight="700" fill="#f5efde" text-anchor="start">What earns the next burst?</text>
+<text x="52" y="177" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">The same attack button asks three different questions. Watch what happens when the target changes.</text>
+<path d="M52 209 L1548 209" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="260" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#f5efde" text-anchor="start">Vesper</text>
+<text x="520" y="258" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#46ebda" text-anchor="end">CADENCE</text>
+<rect x="52" y="287" width="468" height="254" fill="#111e28" />
+<path d="M84 287 L84 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M116 287 L116 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M148 287 L148 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M180 287 L180 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M212 287 L212 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M244 287 L244 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M276 287 L276 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M308 287 L308 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M340 287 L340 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M372 287 L372 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M404 287 L404 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M436 287 L436 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M468 287 L468 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M500 287 L500 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 319 L520 319" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 351 L520 351" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 383 L520 383" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 415 L520 415" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 447 L520 447" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 479 L520 479" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M52 511 L520 511" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M64 287H52V299" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M508 287H520V299" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M64 541H52V529" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M508 541H520V529" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M216 414l45 -108A117 117 0 0 1 261 522Z" fill="#113e41" stroke="#46ebda" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M278 317A115 115 0 0 1 278 511" fill="none" stroke="#f5efde" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="216" cy="414" r="30.159999999999997" fill="#0b1118" stroke="#46ebda" stroke-width="2.5" />
+<g transform="translate(216,414) rotate(0) scale(1.16)"><path d="M-11 -13 L17 0 L-11 13 L-5 0 Z" fill="#46ebda" stroke="#46ebda" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+</g><circle cx="281" cy="328" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M281 314l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ffbb46" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="281" cy="328" r="5.32" fill="#ffbb46" stroke="none" stroke-width="0" />
+<circle cx="308" cy="366" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M308 352l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="308" cy="366" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<circle cx="320" cy="412" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M320 398l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="320" cy="412" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<circle cx="306" cy="461" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M306 447l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="306" cy="461" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<circle cx="281" cy="501" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M281 487l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="281" cy="501" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<rect x="398" y="399" width="13" height="30" fill="#46ebda" />
+<rect x="417" y="399" width="13" height="30" fill="#46ebda" />
+<rect x="436" y="399" width="13" height="30" fill="#46ebda" />
+<rect x="455" y="399" width="13" height="30" fill="#46ebda" />
+<text x="433" y="462" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#46ebda" text-anchor="middle">FULL</text>
+<text x="52" y="597" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700" fill="#f5efde" text-anchor="start">Catch a pack in one cut.</text>
+<text x="52" y="637" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">The first body starts the count.</text>
+<text x="52" y="677" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">Four more fill the meter. A third</text>
+<text x="52" y="717" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">cut at full charge sends a wave.</text>
+<text x="566" y="260" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#f5efde" text-anchor="start">Rook</text>
+<text x="1034" y="258" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#ff8d47" text-anchor="end">BASTION</text>
+<rect x="566" y="287" width="468" height="254" fill="#111e28" />
+<path d="M598 287 L598 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M630 287 L630 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M662 287 L662 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M694 287 L694 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M726 287 L726 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M758 287 L758 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M790 287 L790 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M822 287 L822 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M854 287 L854 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M886 287 L886 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M918 287 L918 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M950 287 L950 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M982 287 L982 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1014 287 L1014 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 319 L1034 319" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 351 L1034 351" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 383 L1034 383" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 415 L1034 415" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 447 L1034 447" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 479 L1034 479" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M566 511 L1034 511" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M578 287H566V299" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1022 287H1034V299" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M578 541H566V529" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1022 541H1034V529" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="756" cy="411" r="100" fill="#34291c" stroke="#ff8d47" stroke-width="2" stroke-dasharray="8 10"/>
+<circle cx="920" cy="348" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M920 334l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="920" cy="348" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<circle cx="835" cy="367" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M835 353l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="835" cy="367" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<circle cx="830" cy="453" r="17" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M830 439l14 14l-14 14l-14 -14Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="830" cy="453" r="5.32" fill="#ff6356" stroke="none" stroke-width="0" />
+<path d="M717 372q39 -22 78 0q0 64 -39 89q-39 -25 -39 -89Z" fill="#0b1118" stroke="#ff8d47" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="756" cy="411" r="21.58" fill="#0b1118" stroke="#ff8d47" stroke-width="2.5" />
+<g transform="translate(756,411) rotate(0) scale(0.83)"><path d="M-11 -13 L17 0 L-11 13 L-5 0 Z" fill="#ff8d47" stroke="#ff8d47" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+</g><text x="851" y="369" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#ff8d47" text-anchor="start">+7</text>
+<text x="851" y="460" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#ff8d47" text-anchor="start">+7</text>
+<path d="M686 375 L659.8564395880795 356.8447497139441" fill="none" stroke="#ff8d47" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M662.366181149859 370.76240746563053L650 350L673.774097339766 354.3350081521646l-10.632177888993215 4.7913247997608925Z" fill="#ff8d47" stroke="#ff8d47" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M689 449 L659.9846035320542 468.3435976452972" fill="none" stroke="#ff8d47" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M673.8521084376848 471.1170986264234L650 475L662.7581045131803 454.47609273966657l0.5547001962252294 11.648704120729812Z" fill="#ff8d47" stroke="#ff8d47" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<text x="566" y="597" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700" fill="#f5efde" text-anchor="start">Make contact up close.</text>
+<text x="566" y="637" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">The first two close hits add up to</text>
+<text x="566" y="677" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">14 shield. A break blasts the pack.</text>
+<text x="566" y="717" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">Distant shots give him nothing.</text>
+<text x="1080" y="260" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="700" fill="#f5efde" text-anchor="start">Sable</text>
+<text x="1548" y="258" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#cc9eff" text-anchor="end">LOCK-ON</text>
+<rect x="1080" y="287" width="468" height="254" fill="#111e28" />
+<path d="M1112 287 L1112 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1144 287 L1144 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1176 287 L1176 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1208 287 L1208 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1240 287 L1240 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1272 287 L1272 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1304 287 L1304 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1336 287 L1336 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1368 287 L1368 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1400 287 L1400 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1432 287 L1432 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1464 287 L1464 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1496 287 L1496 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1528 287 L1528 541" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 319 L1548 319" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 351 L1548 351" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 383 L1548 383" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 415 L1548 415" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 447 L1548 447" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 479 L1548 479" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1080 511 L1548 511" fill="none" stroke="#1d303e" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1092 287H1080V299" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1536 287H1548V299" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1092 541H1080V529" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1536 541H1548V529" fill="none" stroke="#4a6574" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1132" y="361" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#bcccd1" text-anchor="end">1</text>
+<path d="M1159 354 L1414 400.5" fill="none" stroke="#cc9eff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1132" y="397" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#bcccd1" text-anchor="end">2</text>
+<path d="M1159 390 L1414 405.5" fill="none" stroke="#cc9eff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1132" y="433" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#bcccd1" text-anchor="end">3</text>
+<path d="M1159 426 L1414 410.5" fill="none" stroke="#cc9eff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+<text x="1132" y="469" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="21" font-weight="700" fill="#bcccd1" text-anchor="end">4</text>
+<path d="M1159 462 L1414 415.5" fill="none" stroke="#cc9eff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="1429" cy="408" r="36" fill="#372648" stroke="#cc9eff" stroke-width="3" />
+<circle cx="1429" cy="408" r="23" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M1429 388l20 20l-20 20l-20 -20Z" fill="#0b1118" stroke="#ff6356" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="1429" cy="408" r="7.6" fill="#ff6356" stroke="none" stroke-width="0" />
+<path d="M1429 352 L1429 381" fill="none" stroke="#cc9eff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M1429 435 L1429 464" fill="none" stroke="#cc9eff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="1366" cy="326" r="15" fill="#0b1118" stroke="none" stroke-width="0" />
+<path d="M1366 314l12 12l-12 12l-12 -12Z" fill="#0b1118" stroke="#7493a3" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="1366" cy="326" r="4.5600000000000005" fill="#7493a3" stroke="none" stroke-width="0" />
+<text x="1429" y="503" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="24" font-weight="700" fill="#cc9eff" text-anchor="middle">+104</text>
+<text x="1080" y="597" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700" fill="#f5efde" text-anchor="start">Stay on one target.</text>
+<text x="1080" y="637" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">The fourth volley adds a hit.</text>
+<text x="1080" y="677" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">Switching targets resets the mark.</text>
+<text x="1080" y="717" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="400" fill="#bcccd1" text-anchor="start">A scatter volley counts once.</text>
+<path d="M52 758 L1548 758" fill="none" stroke="#233948" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+<text x="52" y="804" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="500" fill="#bcccd1" text-anchor="start">Rook’s trait caps at 32 shield. Sable’s fourth hit shows base damage before modifiers.</text>
+<text x="1548" y="803" font-family="Consolas, DejaVu Sans Mono, monospace" font-size="19" font-weight="700" fill="#ffbb46" text-anchor="end">STUDY   /   THREE TRAITS</text>
+</svg>

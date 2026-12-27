@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="918" viewBox="0 0 1600 918" role="img" aria-labelledby="title desc">
+  <title id="title">How does a diver reverse from D to A?</title>
+  <desc id="desc">Arrow length shows speed before collision. From full speed right, the diver brakes, moves left on tick four and reaches full speed left on tick eight. The two alternative rows illustrate an instant reversal and a full-speed arc that carries the diver sideways. Between attacks Vesper and Rook turn into the stride. Sable can walk backwards while aiming right.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="918" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">06   /   FOOTWORK</text>
+  <text x="64" y="125" class="title">How does a diver reverse from D to A?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <path id="arrow" d="M-48 -6H20V-21L48 0 20 21V6H-48Z" fill="currentColor"/>
+    <g id="hold">
+      <rect x="-39" y="-27" width="78" height="54" rx="5" fill="#14212d" stroke="#4d6271" stroke-width="2"/>
+      <path d="M-25 20H25" stroke="#4d6271" stroke-width="2"/>
+    </g>
+    <g id="ticks">
+      <path d="M563 271V604M681 271V604M799 271V604M917 271V604M1035 271V604M1153 271V604M1271 271V604M1389 271V604" stroke="#2c3b46" stroke-width="2"/>
+    </g>
+    <g id="diver">
+      <path d="M-16 -35H18L26 -20 14 -13V13L26 20 18 35H-16L-26 16V-16Z" fill="#627787" stroke="#0b1118" stroke-width="3"/>
+      <path d="M-23 -22L-12 -36H13L21 -23 10 -15H-9ZM-23 22L-12 36H13L21 23 10 15H-9Z" fill="#bacbd4"/>
+      <path d="M-22 -9L-11 -20H12L25 -10V10L12 20H-11L-22 9Z" fill="#f4f0df" stroke="#0b1118" stroke-width="3"/>
+      <path d="M7 -13H16L22 -8V8L16 13H7Z" fill="#0b1118"/>
+      <path d="M14 -9V9" stroke="#4eead5" stroke-width="4"/>
+    </g>
+  </defs>
+  <text x="64" y="211" class="small muted">Arrow length shows speed.</text>
+  <path d="M575 202H803M1264 202H1492" class="rule"/>
+  <text x="1034" y="211" class="label muted centre">TICKS AFTER PRESSING A</text>
+  <text x="64" y="266" class="label muted">MOVEMENT</text>
+  <use xlink:href="#hold" x="504" y="246"/>
+  <g class="centre">
+    <text x="504" y="254" class="mono">D</text>
+    <text x="622" y="266" class="mono muted">1</text>
+    <text x="740" y="266" class="mono muted">2</text>
+    <text x="858" y="266" class="mono muted">3</text>
+    <text x="976" y="266" class="mono chosen">4</text>
+    <text x="1094" y="266" class="mono muted">5</text>
+    <text x="1212" y="266" class="mono muted">6</text>
+    <text x="1330" y="266" class="mono muted">7</text>
+    <text x="1448" y="266" class="mono chosen">8</text>
+  </g>
+  <path d="M64 289H1536V397H64Z" fill="#0f252a"/>
+  <path d="M64 289V397" stroke="#4eead5" stroke-width="5"/>
+  <path d="M64 510H1536M64 622H1536" class="rule"/>
+  <use xlink:href="#ticks" y="18"/>
+  <text x="90" y="331" class="label chosen">CHOSEN</text>
+  <text x="90" y="374" font-weight="700">Brake in a straight line</text>
+  <text x="90" y="443" class="label option">ALTERNATIVE</text>
+  <text x="90" y="486" font-weight="700">Snap to full speed</text>
+  <text x="90" y="555" class="label option">ALTERNATIVE</text>
+  <text x="90" y="598" font-weight="700">Arc at full speed</text>
+  <g color="#bacbd4">
+    <use xlink:href="#arrow" x="504" y="343"/>
+    <use xlink:href="#arrow" x="504" y="455"/>
+    <use xlink:href="#arrow" x="504" y="567"/>
+  </g>
+  <g color="#4eead5">
+    <use xlink:href="#arrow" transform="translate(622 343) scale(.71667 .9)"/>
+    <use xlink:href="#arrow" transform="translate(740 343) scale(.43333 .77)"/>
+    <path d="M850.8 334L865.2 343 850.8 352Z" fill="#4eead5"/>
+    <path d="M982.4 334L969.6 343 982.4 352Z" fill="#4eead5"/>
+    <use xlink:href="#arrow" transform="translate(1094 343) scale(-.41667 .76)"/>
+    <use xlink:href="#arrow" transform="translate(1212 343) scale(-.7 .9)"/>
+    <use xlink:href="#arrow" transform="translate(1330 343) scale(-.98333 1)"/>
+    <use xlink:href="#arrow" transform="translate(1448 343) scale(-1 1)"/>
+  </g>
+  <g color="#ffbb4a">
+    <g transform="translate(0 455) scale(-1 1)">
+      <use xlink:href="#arrow" x="-622"/>
+      <use xlink:href="#arrow" x="-740"/>
+      <use xlink:href="#arrow" x="-858"/>
+      <use xlink:href="#arrow" x="-976"/>
+      <use xlink:href="#arrow" x="-1094"/>
+      <use xlink:href="#arrow" x="-1212"/>
+      <use xlink:href="#arrow" x="-1330"/>
+      <use xlink:href="#arrow" x="-1448"/>
+    </g>
+    <use xlink:href="#arrow" transform="translate(622 567) rotate(-22.5)"/>
+    <use xlink:href="#arrow" transform="translate(740 567) rotate(-45)"/>
+    <use xlink:href="#arrow" transform="translate(858 567) rotate(-67.5)"/>
+    <use xlink:href="#arrow" transform="translate(976 567) rotate(-90)"/>
+    <use xlink:href="#arrow" transform="translate(1094 567) rotate(-112.5)"/>
+    <use xlink:href="#arrow" transform="translate(1212 567) rotate(-135)"/>
+    <use xlink:href="#arrow" transform="translate(1330 567) rotate(-157.5)"/>
+    <use xlink:href="#arrow" transform="translate(1448 567) rotate(-180)"/>
+  </g>
+  <text x="64" y="677" class="small chosen" font-weight="700">Tick 4 begins leftward travel. Tick 8 restores full speed.</text>
+  <text x="1536" y="677" class="small muted end">Alternative timings are illustrative.</text>
+  <path d="M64 715H1536M800 746V877" class="rule"/>
+  <g transform="translate(163 801)">
+    <use xlink:href="#diver" transform="rotate(180)"/>
+    <path d="M-26 -27L-83 -15 -64 -31 -26 -37Z" fill="#4eead5" stroke="#0b1118" stroke-width="2"/>
+    <path d="M-32 -40L-29 -23" stroke="#f4f0df" stroke-width="5"/>
+    <use xlink:href="#arrow" transform="translate(0 61) scale(-1 .65)" color="#4eead5"/>
+  </g>
+  <text x="277" y="787" class="label">VESPER AND ROOK</text>
+  <text x="277" y="832" class="small">Turn into the new stride</text>
+  <text x="277" y="868" class="small">between swings.</text>
+  <g transform="translate(903 801)">
+    <use xlink:href="#diver"/>
+    <path d="M14 17H59L69 22H90V30H55L47 35H23L7 29Z" fill="#bacbd4" stroke="#0b1118" stroke-width="2"/>
+    <path d="M77 22V30M87 22V30" stroke="#4eead5" stroke-width="5"/>
+    <use xlink:href="#arrow" transform="translate(0 61) scale(-1 .65)" color="#4eead5"/>
+  </g>
+  <text x="1041" y="787" class="label">SABLE</text>
+  <text x="1041" y="832" class="small">Can backpedal while tracking</text>
+  <text x="1041" y="868" class="small">a target with the carbine.</text>
+</svg>

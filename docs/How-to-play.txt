@@ -1,0 +1,129 @@
+MOTHERLAND    /    OVERRUN    /    0.4.1
+
+This playtest contains flashing lights and quick camera movement.
+
+Windows x64: Extract the whole folder and open motherland.exe. Leave
+assets and licenses beside it. Use a graphics driver with OpenGL 3.3.
+Mac with Apple silicon: Extract the ZIP locally and open Motherland.app
+on macOS 12 or later. See the README for first-launch guidance.
+
+START A RUN
+Choose Solo Run, Host Co-op or Join Co-op. The next screen is the diver
+gallery. Pick a portrait or use WASD, the arrows or controller LB/RB.
+Use T for Loadout. Press Tab to reach the bottom controls or click them.
+Friends can bring the same diver. Press Enter to continue.
+
+In Solo or Host, click a difficulty or press 1 through 4. The party plays
+at the host's difficulty. These are the first district's base rewards.
+
+  1   Story         80 Renown    Light patrols. No radio calls.
+  2   Standard     100 Renown    Mixed crews and one radio call.
+  3   Onslaught    134 Renown    More flanking waves and two calls.
+  4   Cataclysm    174 Renown    Hordes, stronger elites and three calls.
+
+CHOOSE A DIVER
+Vesper cuts through crowds. Hit multiple enemies with one swing to build
+Cadence. When all four pips light up, land the third cut for a shockwave.
+A lone target cannot fill Cadence. Switch circuits between cuts for a burst.
+
+Rook swings a piston hammer. Close strikes build up to 32 Bastion shield.
+Breaking the shield blasts nearby enemies. Get inside the firing line.
+With three pressure segments, Rupture hits its widest circle.
+
+Sable carries a rail carbine. Land four volleys in a row on the same enemy
+for a Lock-On hit. A new target resets the marks. Line up a piercing third
+shot and spend your weapon charge on Lance. Cover stops both shots.
+
+EXPEDITIONS
+Leave Seed empty for a fresh route. Click the district strip
+or use [ and ] to choose a starting area. For a specific route, enter
+24017 for The Salt Divide, 24018 for Brineworks, 24019 for Glass Reach
+or 24020 for Iron Wake. The host chooses the route for the group.
+Try 24021 for the Obelisk, 24022 for the Harvester or 24023 for the
+Glass Widow. After each victory Push Deeper changes the region, route
+and boss. A new layout can have different flanks and a second road.
+The first sector stays still until you move, strike, dash or use a power.
+
+WASD moves. Aim with the mouse while moving in any direction. The ring
+tracks your aim. The chevron shows reach and amber bars mark cover.
+Hold left mouse to chain attacks. Right mouse spends 40 energy on a power.
+Rupture and Lance spend all stored pressure or charge when they fire.
+Switch with Q, or use 1 for Arc, 2 for Fire and 3 for Corruption.
+Space uses mobility. R fires the ultimate when its diamond reaches 100%.
+Use E to salvage or revive. Hold Tab for the route and your diver record.
+Scroll to zoom. Press Esc for the menu and F11 for the display mode.
+Press F2 for performance mode in a crowded arena. On Apple Silicon this
+can help keep the action smooth. F3 reduces camera motion, F4 toggles
+damage numbers and M mutes.
+
+With a controller, move and aim using the sticks. RT strikes, LT casts,
+A dashes and B interacts. LB cycles circuits. Hold View for the map.
+Use D-pad down for the ultimate.
+
+Arc jumps through groups. Fire burns. Corruption steals life.
+Dodge into a hit just before it lands to shorten your cooldowns.
+
+READ THE FIGHT
+The wave count includes enemies still inbound. Back away from a shield
+Warden, flank it or break through with a power. A Hexer throws EMPs.
+Watch for a gold radio. Kill the operator before the timer runs out
+to prevent another pack and give living allies 12% ultimate charge.
+
+Elite strikes can inflict temporary penalties. Timers appear under the
+mission. Snare slows movement, Siphon drains energy, Static slows ability
+recharge and Rupture makes later hits hurt more. Watch for the paired
+circles, pools, predicted strikes and expanding rings. A dash with Purge
+removes these penalties.
+
+IMPRINTS AND REDLINE
+After a clear, highlight a card to see its partner and bonus. Installing
+both activates the link automatically. Choose with 1, 2, 3 or a click.
+Follow the gold signal to the next fight. For extra Renown, press
+R or controller Y to turn on Redline. Each card previews a penalty for
+the rest of this district. Number keys now only highlight the offer.
+Enter, controller A or a click installs it. Toggle off to decline.
+One penalty pays 50% extra Renown on later clears in this district.
+
+After the boss, Push Deeper rolls a harder district. You keep the four
+imprints you just earned, your circuit, kit and ultimate meter. Health
+refills, older imprints expire and Redline clears. A wipe ends the run.
+
+DIVER RECORDS
+Each diver keeps Renown from cleared sectors, even after a death.
+Unlock that diver's second kit at 100 Renown. A Standard clear earns
+that much, or several shorter runs add up. Progress saves locally.
+Before a run, press T or click the right stick to open Loadout.
+Highlight a kit with Up/Down and choose Equip, Enter or controller A.
+
+Vesper's Reaper heals on contact, cuts through enemies and pulls them in.
+Rook's Furnace sets enemies ablaze, leaves fire and erupts in a nova.
+Sable's Ambush fires a spread, lays a trap and shoots in all directions.
+At 250 Renown, swap the kit's mobility with Q or controller X in Loadout.
+At 500, swap its ultimate with E or controller Y. Each weapon remembers
+your choices. Return to the main menu to change kits between runs.
+
+PLAY WITH FRIENDS
+Use matching 0.4.1 builds. One person chooses Host Co-op, selects a diver
+and difficulty, then starts the host. Press Esc and choose Copy Invite.
+Send it privately. Each guest chooses Join Co-op, picks a diver, then
+selects Paste Invite and Connect. Start moving when everyone is ready.
+Opening the menu in co-op leaves the action running once the host starts.
+
+Direct online play needs a reachable host. The suggested address is usually
+local. Friends outside your LAN can use the host's address on a shared VPN
+or another reachable IPv4 address. The default port is UDP 42963.
+There is no automatic relay or matchmaking. Invite keys and return tickets
+are unencrypted. Use a new key for each session with people you trust.
+
+If disconnected, reconnect from the same running game within a minute
+in the same district using the same address, port and key. Your original
+slot must still be free.
+A successful return restores your original diver, upgrades and meter.
+The player host chooses when to push deeper. Leaving as host ends the run.
+
+PRIVATE SERVER
+When the group has a dedicated server, everyone uses Join Co-op. The
+server runs without a local player. Once the lobby shows enough people,
+anyone can move or strike to begin. Leaving does not stop the others.
+Any connected player can push deeper within 90 seconds of each boss clear.
+The server is a separate download. It hosts one expedition per launch.

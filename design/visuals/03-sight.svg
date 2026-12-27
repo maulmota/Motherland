@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="716" viewBox="0 0 1600 716" role="img" aria-labelledby="title desc">
+  <title id="title">Where is the aim point in a bright cast?</title>
+  <desc id="desc">Three enlarged sight concepts against the same burst of light. The chosen open ring has a dark rim and leaves the centre of the target visible. Alternatives show a desktop pointer or a second marker.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="716" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">03   /   TARGETING</text>
+  <text x="64" y="125" class="title">Where is the aim point in a bright cast?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <radialGradient id="heat" cx="55%" cy="53%" r="66%">
+      <stop offset="0" stop-color="#fff4cd"/>
+      <stop offset=".32" stop-color="#ffbb4a"/>
+      <stop offset=".59" stop-color="#ce5129"/>
+      <stop offset="1" stop-color="#20222c"/>
+    </radialGradient>
+    <pattern id="floor" width="86" height="86" patternUnits="userSpaceOnUse">
+      <path d="M0 0L86 86M86 0L0 86" fill="none" stroke="#322329" stroke-width="2"/>
+    </pattern>
+    <g id="cast">
+      <rect width="472" height="320" fill="url(#heat)"/>
+      <rect width="472" height="320" opacity=".28" fill="url(#floor)"/>
+      <path d="M0 104L170 145 112 48 204 114 232 3 251 105 365 38 313 130 472 100 399 192 472 247 301 210 316 288 231 212 121 320 140 201 8 227 91 171Z" fill="#ffbb4a" opacity=".58"/>
+      <path d="M38 161L181 162 151 108 208 135 219 48 244 134 340 74 295 150 441 147 285 181 323 246 251 203 213 280 194 203 73 276 145 190Z" fill="#fff2b6"/>
+      <path d="M0 288Q151 202 244 171T472 58L472 127Q350 128 220 185T32 320H0Z" fill="#f4f0df" opacity=".6"/>
+      <path d="M4 297Q159 207 265 164T470 80" fill="none" stroke="#fffef3" stroke-width="8"/>
+      <path d="M29 101L64 111M93 54L130 76M419 47L371 78M352 282L336 251M114 229L85 242M304 49L310 27M402 229L460 249M148 159H50" stroke="#ffee95" stroke-width="5"/>
+      <path d="M148 126L183 136 205 155H267L289 136 324 126 315 163 279 171 268 183H204L193 171 157 163Z" fill="#723839" stroke="#46242d" stroke-width="4"/>
+      <path d="M149 124L180 121 210 145 197 159 164 146ZM323 124L292 121 262 145 275 159 308 146Z" fill="#f4f0df"/>
+      <path d="M236 118L268 139 280 174 259 190 236 202 213 190 192 174 204 139Z" fill="#292d38" stroke="#552e35" stroke-width="5"/>
+      <path d="M236 118L261 136 236 145 211 136Z" fill="#bacbd4"/>
+      <path d="M209 151L236 164 263 151 253 175 236 185 219 175Z" fill="#ff6155"/>
+      <path d="M236 184V200M202 173L188 195M270 173L284 195" stroke="#46242d" stroke-width="7"/>
+    </g>
+    <path id="sight" d="M-15 -62A64 64 0 0 0 -62 -15M-62 15A64 64 0 0 0 -15 62M15 62A64 64 0 0 0 62 15M62 -15A64 64 0 0 0 15 -62M-92 0H-41M41 0H92M0 -85V-40M0 40V85" fill="none"/>
+    <g id="rim">
+      <use xlink:href="#sight" stroke="#0b1118" stroke-width="19" stroke-linecap="square"/>
+      <use xlink:href="#sight" stroke="#f4f0df" stroke-width="10"/>
+      <rect x="-7" y="-7" width="14" height="14" fill="#f4f0df" stroke="#0b1118" stroke-width="4"/>
+    </g>
+  </defs>
+  <g class="centre">
+    <text class="label chosen" x="300" y="210">CHOSEN</text>
+    <text class="label option" x="800" y="210">ALTERNATIVE</text>
+    <text class="label option" x="1300" y="210">ALTERNATIVE</text>
+    <text class="heading" x="300" y="258">Open ring</text>
+    <text class="heading" x="800" y="258">Desktop pointer</text>
+    <text class="heading" x="1300" y="258">Second marker</text>
+  </g>
+  <g transform="translate(64 288)">
+    <use xlink:href="#cast"/>
+    <use xlink:href="#rim" x="236" y="160"/>
+  </g>
+  <g transform="translate(564 288)">
+    <use xlink:href="#cast"/>
+    <path d="M236 160L239 272 265 245 287 289 312 277 290 233 329 230Z" fill="#f4f0df" stroke="#0b1118" stroke-width="8"/>
+  </g>
+  <g transform="translate(1064 288)">
+    <use xlink:href="#cast"/>
+    <use xlink:href="#rim" x="236" y="160"/>
+    <path d="M367 54L410 97 367 140 324 97Z" stroke="#0b1118" stroke-width="17" fill="none"/>
+    <path d="M367 54L410 97 367 140 324 97Z" stroke="#f4f0df" stroke-width="8" fill="none"/>
+    <rect x="359" y="89" width="16" height="16" fill="#0b1118"/>
+  </g>
+  <g class="centre small">
+    <text x="300" y="667" class="small">The rim stays visible in fire.</text>
+    <text x="800" y="667" class="small">Aim with the tip of the arrow.</text>
+    <text x="1300" y="667" class="small">Two marks compete for focus.</text>
+  </g>
+</svg>

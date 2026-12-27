@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="864" viewBox="0 0 1600 864" role="img" aria-labelledby="title desc">
+  <title id="title">What does Redline add to Reclaim?</title>
+  <desc id="desc">In the captured hand, both choices grant four life per kill. With Redline off, pressing 2 installs Reclaim. With it on, press 2 to highlight and Enter to accept. Dash cooldown rises 35 percent and the next payout goes from 15 to 23 Renown after rounding. An unchosen shortcut would have accepted the cost with the number key alone.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="864" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">07   /   RISK AND REWARD</text>
+  <text x="64" y="125" class="title">What does Redline add to Reclaim?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <g id="key">
+      <rect x="-27" y="-25" width="54" height="50" rx="5" fill="#14212d" stroke="#7693a1" stroke-width="2"/>
+      <path d="M-17 18H17" stroke="#526a78" stroke-width="2"/>
+    </g>
+    <g id="two">
+      <use xlink:href="#key"/>
+      <text x="0" y="9" class="mono centre">2</text>
+    </g>
+    <path id="next" d="M0 0H36M23 -11L36 0 23 11" fill="none" stroke="#bacbd4" stroke-width="4"/>
+    <g id="clock">
+      <path d="M-18 -18A25 25 0 1 1 -24 -5" stroke="#f4f0df" stroke-width="5" fill="none"/>
+      <path d="M-29 -24L-8 -16 -22 -7Z" fill="#f4f0df"/>
+      <path d="M-12 -7L-4 1 -12 9M1 -7L9 1 1 9" fill="none" stroke="#f4f0df" stroke-width="4"/>
+    </g>
+    <g id="reward">
+      <path d="M-21 -22H21L15 0Q12 11 0 11T-15 0ZM-3 9H3V21H15V26H-15V21H-3Z" fill="#ffbb4a"/>
+      <path d="M-20 -15H-30Q-27 2 -13 2M20 -15H30Q27 2 13 2" stroke="#ffbb4a" stroke-width="5" fill="none"/>
+      <path d="M0 -18L4 -11 12 -10 6 -4 7 4 0 0 -7 4 -6 -4 -12 -10 -4 -11Z" fill="#0b1118"/>
+    </g>
+    <pattern id="extra" width="16" height="16" patternUnits="userSpaceOnUse">
+      <path d="M-4 4L4 -4M0 16L16 0M12 20L20 12" stroke="#0b1118" stroke-width="4" opacity=".38"/>
+    </pattern>
+  </defs>
+  <path d="M81 180H95V197H112V211H95V228H81V211H64V197H81Z" fill="#4eead5"/>
+  <text x="139" y="215" font-weight="700">+4 life per kill either way</text>
+  <text x="1536" y="214" class="label end muted">DISTRICT 1   /   SECTOR 1 CLEARED   /   CARD 2</text>
+  <path d="M64 252H1536M64 334H1536M64 478H1536M64 622H1536M496 275V622M1032 275V622" class="rule"/>
+  <text x="85" y="304" class="label muted">KEYBOARD</text>
+  <use xlink:href="#clock" x="561" y="296"/>
+  <text x="613" y="304" class="label">DASH COOLDOWN</text>
+  <use xlink:href="#reward" x="1102" y="296"/>
+  <text x="1155" y="304" class="label">NEXT CLEAR</text>
+  <text x="85" y="381" class="label chosen">REDLINE OFF</text>
+  <use xlink:href="#two" x="112" y="429"/>
+  <use xlink:href="#next" x="159" y="429"/>
+  <text x="219" y="440">Install</text>
+  <text x="535" y="396" class="heading">Normal</text>
+  <path d="M535 422H967V450H535Z" fill="#1e313e"/>
+  <path d="M535 422H855V450H535Z" fill="#bacbd4"/>
+  <text x="1075" y="396" class="heading">15 Renown</text>
+  <path d="M1075 422H1489V450H1075Z" fill="#1e313e"/>
+  <path d="M1075 422H1345V450H1075Z" fill="#ffbb4a"/>
+  <text x="85" y="525" class="label chosen">REDLINE ON</text>
+  <use xlink:href="#key" x="112" y="573"/>
+  <text x="112" y="582" class="mono centre">R</text>
+  <use xlink:href="#next" x="159" y="573"/>
+  <use xlink:href="#two" x="242" y="573"/>
+  <use xlink:href="#next" x="289" y="573"/>
+  <rect x="344" y="548" width="121" height="50" rx="5" fill="#14212d" stroke="#7693a1" stroke-width="2"/>
+  <path d="M357 591H452" stroke="#526a78" stroke-width="2"/>
+  <text x="405" y="582" class="mono centre">Enter</text>
+  <text x="535" y="540" class="heading danger">35% longer</text>
+  <path d="M535 566H855V594H535Z" fill="#bacbd4"/>
+  <path d="M855 566H967V594H855Z" fill="#ff6155"/>
+  <path d="M855 566H967V594H855Z" fill="url(#extra)"/>
+  <text x="1075" y="540" class="heading option">23 Renown</text>
+  <text x="1489" y="538" class="small end muted">+50%, rounded</text>
+  <path d="M1075 566H1489V594H1075Z" fill="#ffbb4a"/>
+  <path d="M1345 566H1489V594H1345Z" fill="url(#extra)"/>
+  <path d="M855 561V599M1345 561V599" stroke="#0b1118" stroke-width="4"/>
+  <text x="64" y="675" class="small">The cost and bonus end at this district’s exit. Reclaim lasts through the next district.</text>
+  <path d="M64 715H1536" class="rule"/>
+  <path d="M800 742V828" class="rule"/>
+  <text x="64" y="763" class="label chosen">CHOSEN   /   CONFIRM THE RISK</text>
+  <text x="64" y="812" class="small">After R, press 2 to focus and Enter to accept.</text>
+  <text x="843" y="763" class="label option">ALTERNATIVE   /   INSTANT RISK</text>
+  <text x="843" y="812" class="small">After R, pressing 2 would accept the cost at once.</text>
+</svg>

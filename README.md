@@ -1,0 +1,88 @@
+![Motherland · Overrun. A salvage diver faces the ruined city with a floodgate cutter drawn.](media/Motherland.webp)
+
+# Motherland
+
+The city was ordered to shut down. Years later, it’s still growing back.
+
+Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
+
+**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-0.4.1-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-0.4.1-macOS-arm64.zip)**
+
+[38-second trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.4.1)
+
+## Play your first run
+
+Download the ZIP for your computer. The **Source code** links on the release page are for building the game yourself. A keyboard and mouse or a controller will work.
+
+| Platform | Start here |
+| --- | --- |
+| **Windows x64** | Extract the entire folder. Open **motherland.exe** with the **assets** folder beside it. You’ll need a graphics driver with OpenGL 3.3. The executable is unsigned. |
+| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.4.1/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
+
+Choose **Solo Run → Rook → Standard**. Enter **24022** for an expedition through Brineworks, or leave the seed empty for a surprise. Start with a hammer swing from close range. That builds a shield, and a broken shield knocks back the enemies around you.
+
+> The game includes flashing lights and quick camera movement. **F3** reduces camera motion. **F2** switches to performance mode for crowded fights.
+
+[![Rook protects the lane while a crew closes in on both sides.](design/visuals/04-bastion.webp)](design/visuals/04-bastion.webp)
+
+| Action | Keyboard and mouse | Controller |
+| --- | --- | --- |
+| Move and aim | WASD and mouse | Left and right sticks |
+| Chain attacks / use a power | Hold left click / right click | RT / LT |
+| Dash / unleash your ultimate | Space / R | A / D-pad down |
+| Switch circuit | Q or 1, 2, 3 | LB |
+| Salvage or revive / check the map | E / hold Tab | B / hold View |
+
+[Full controls and field guide](docs/How-to-play.txt) · [Imprints and combinations](docs/Imprints.md)
+
+## Pick a diver
+
+| [![Vesper with her floodgate cutter](design/visuals/04-model-vesper.webp)](design/visuals/04-cadence.webp) | [![Rook with his piston hammer](design/visuals/04-model-rook.webp)](design/visuals/04-bastion.webp) | [![Sable with her rail carbine](design/visuals/04-model-sable.webp)](design/visuals/04-lock-on.webp) |
+| --- | --- | --- |
+| **Vesper** wants a crowd. Catch several enemies with a sweep and spend Cadence on the third cut. A lone boss gives her little to work with. | **Rook** holds a doorway. Trade close hits for a shield and a burst when it breaks. Rifle crews can keep him out of reach. | **Sable** wants a clear shot. Land four volleys on the same target for a Lock-On strike. Switching targets breaks the sequence. |
+
+Each diver keeps **Renown** from the sectors you clear, even after a wipe. A full first district on Standard earns the 100 Renown for a second weapon kit. At 250 you can mix movement skills. At 500 you can swap ultimates. Press **T** in the gallery to [preview a locked kit](design/visuals/04-locked.webp) or [mix skills](design/visuals/04-mixed.webp).
+
+## How far will you go?
+
+Four districts have sixteen route families and seven bosses between them. Choose an imprint after each of the first four fights. Pair **Slipmine** with **Ghost Blade** and a dash leaves a mine at each end. Toggle **Redline** to take one penalty for the rest of the district and earn 50% more Renown on later clears there.
+
+After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into [another district](design/visuals/04-crossed.webp). You keep the four imprints you just earned and shed the older ones. Packs arrive closer together. At the limit, 116 enemies can fight at once.
+
+| [![The Obelisk divides a deck with turning beams](design/visuals/04-obelisk.webp)](design/visuals/04-obelisk.webp) | [![The Harvester charges across the waterworks](design/visuals/04-harvester.webp)](design/visuals/04-harvester.webp) | [![The Glass Widow marks a line of poison pools](design/visuals/04-glass-widow.webp)](design/visuals/04-glass-widow.webp) |
+| --- | --- | --- |
+| **24021 · Obelisk**<br>Follow the gap as the beams turn. | **24022 · Harvester**<br>Step sideways out of the plow lane. | **24023 · Glass Widow**<br>Reach the open side of the poison marks. |
+
+## Bring friends
+
+Use matching **0.4.1** builds. One person chooses **Host Co-op**, picks a diver and difficulty, then starts the host. Open **Esc → Copy Invite** and send the invite privately. Each friend chooses **Join Co-op → pick a diver → Paste Invite → Connect**. Wait to move until everyone is ready.
+
+The host needs to be reachable over IPv4 on UDP 42963 by default. The suggested address usually works on the same LAN. For friends elsewhere, use a shared private VPN and its reachable host address. Invites and reconnect tickets travel unencrypted. Play with people you trust. There’s no public matchmaking or relay. A [standalone private server](docs/Private-server.md) is available if nobody wants to keep a player host open.
+
+[![A four-diver party fights through Jackal Row.](design/visuals/04-party.webp)](design/visuals/04-party.webp)
+
+The videos show the native game driven by automated playtest inputs. The two gameplay clips keep the HUD and game sound throughout. The co-op recording uses four locally connected clients. The trailer adds a score, close-ups and title cards.
+
+## Behind the game
+
+[World and combat brief](design/Motherland.md) · [Illustrated design decisions](design/Decisions-0.4.md) · [Interactive book](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Design-Book.html) · [Earlier experiments](design/Decisions-0.3.md) · [Playtest results](docs/Playtesting.md) · [Credits and licenses](CREDITS.md)
+
+Motherland uses **C++20**, **raylib 5.5**, **OpenGL 3.3 / GLSL** and **ENet 1.3.18**. The simulation runs at 60 Hz. The game generates its 3D districts, character poses and weapon effects in code.
+
+<details>
+<summary><strong>Build from source</strong></summary>
+
+Use a C++20 compiler, CMake 3.24 or newer, and a local checkout. The first desktop configure fetches a checksum-verified raylib archive. ENet is included.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix installed
+```
+
+Launch `installed/motherland.exe` on Windows or `./installed/motherland` on macOS. The install step puts the assets alongside the executable. The Mac ZIP above includes a Finder-ready app. To build only the headless server, follow the [server instructions](docs/Private-server.md#build-without-the-desktop-game).
+
+</details>
+
+If something breaks, [open an issue](https://github.com/maulmota/Motherland/issues/new) with your platform, diver, difficulty, district and seed. Leave out private invites and network addresses.

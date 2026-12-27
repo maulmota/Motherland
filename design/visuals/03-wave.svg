@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="786" viewBox="0 0 1600 786" role="img" aria-labelledby="title desc">
+  <title id="title">Can the diver step back inside the wave?</title>
+  <desc id="desc">Two overhead studies show the same diver and the same expanding wave. Highlighting only its moving rim leaves the floor behind it visible. Filling the circle marks that floor as dangerous even after the rim passes.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="786" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">05   /   THE DROWNED BELL</text>
+  <text x="64" y="125" class="title">Can the diver step back inside the wave?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <pattern id="deck" width="100" height="100" patternUnits="userSpaceOnUse">
+      <path d="M0 0L100 100M100 0L0 100" fill="none" stroke="#263f4e" stroke-width="2"/>
+      <path d="M45 50L50 45 55 50 50 55Z" fill="#3c5563"/>
+    </pattern>
+    <path id="vent" d="M-16 -143H16V143H-16Z" stroke="#33515d" stroke-width="2" fill="#0a161e"/>
+    <path id="slats" d="M0 -138V138" stroke="#365663" stroke-width="24" stroke-dasharray="4 8"/>
+    <g id="platform">
+      <rect x="-360" y="-203" width="720" height="406" fill="#10242f"/>
+      <rect x="-360" y="-203" width="720" height="406" fill="url(#deck)"/>
+      <path d="M-360 -170H360M-360 170H360" stroke="#35505e" stroke-width="2"/>
+      <use xlink:href="#vent" x="-219"/><use xlink:href="#slats" x="-219"/>
+      <use xlink:href="#vent" x="219"/><use xlink:href="#slats" x="219"/>
+      <path d="M-320 -170H-265M-320 170H-265M320 -170H265M320 170H265" stroke="#51acaf" stroke-width="5"/>
+    </g>
+    <g id="wave">
+      <circle r="154" fill="none" stroke="#060b12" stroke-width="35"/>
+      <circle r="154" fill="none" stroke="#ffbb4a" stroke-width="27"/>
+      <circle r="154" fill="none" stroke="#bc3836" stroke-width="20"/>
+      <path id="chevron" d="M-10 -150L0 -158 10 -150" fill="none" stroke="#ffbb4a" stroke-width="4"/>
+      <use xlink:href="#chevron" transform="rotate(45)"/>
+      <use xlink:href="#chevron" transform="rotate(90)"/>
+      <use xlink:href="#chevron" transform="rotate(135)"/>
+      <use xlink:href="#chevron" transform="rotate(180)"/>
+      <use xlink:href="#chevron" transform="rotate(225)"/>
+      <use xlink:href="#chevron" transform="rotate(270)"/>
+      <use xlink:href="#chevron" transform="rotate(315)"/>
+      <path d="M-182 0H-263M182 0H263" stroke="#ff6155" stroke-width="6"/>
+      <path d="M-282 0L-254 -15V15ZM282 0L254 -15V15Z" fill="#ff6155"/>
+    </g>
+    <g id="actors">
+      <g transform="rotate(-20)">
+        <path d="M-18 -29L-51 -52 -45 -28 -67 -13 -34 -7 -49 29 -23 21 -11 45H11L23 21 49 29 34 -7 67 -13 45 -28 51 -52 18 -29Z" fill="#533f39" stroke="#0b1118" stroke-width="5"/>
+        <path d="M-28 -20L0 -40 28 -20V15L0 36 -28 15Z" fill="#966d4d" stroke="#e4b684" stroke-width="4"/>
+        <path d="M-52 -20H52" fill="none" stroke="#f4f0df" stroke-width="8"/>
+        <path d="M-45 -30V4M45 -30V4" stroke="#4eead5" stroke-width="10"/>
+        <path d="M-19 14L-14 6 -12 -6Q0 -24 12 -6L14 6 19 14Z" fill="#ffbb4a" stroke="#422d22" stroke-width="3"/>
+        <circle cy="19" r="4" fill="#ffbb4a"/>
+      </g>
+      <g transform="translate(77 65) rotate(-45)">
+        <circle r="31" fill="#0b1118" stroke="#4eead5" stroke-width="4"/>
+        <path d="M0 -22L19 17 0 7 -19 17Z" fill="#4eead5"/>
+      </g>
+      <path d="M105 82L225 108H247" stroke="#0b1118" stroke-width="8" fill="none"/>
+      <path d="M105 82L225 108H247" stroke="#f4f0df" stroke-width="3" fill="none"/>
+      <text x="257" y="117" class="label">DIVER</text>
+    </g>
+  </defs>
+  <g class="centre">
+    <text class="label chosen" x="424" y="210">CHOSEN</text>
+    <text class="label option" x="1176" y="210">ALTERNATIVE</text>
+    <text class="heading" x="424" y="258">Mark the moving edge</text>
+    <text class="heading" x="1176" y="258">Fill the entire circle</text>
+  </g>
+  <g transform="translate(424 494)">
+    <use xlink:href="#platform"/>
+    <use xlink:href="#wave"/>
+    <use xlink:href="#actors"/>
+  </g>
+  <g transform="translate(1176 494)">
+    <use xlink:href="#platform"/>
+    <circle r="150" fill="#cd3637" opacity=".82"/>
+    <use xlink:href="#wave"/>
+    <use xlink:href="#actors"/>
+  </g>
+  <g class="centre">
+    <text x="424" y="748" class="small">The floor reappears as the wave passes.</text>
+    <text x="1176" y="748" class="small">The floor still looks dangerous behind the wave.</text>
+  </g>
+</svg>

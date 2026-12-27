@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="730" viewBox="0 0 1600 730" role="img" aria-labelledby="title desc">
+  <title id="title">How much should a card say?</title>
+  <desc id="desc">Three studies of the Reclaim imprint. The chosen version separates the emblem from a plus symbol, a value of four and the label Life per kill. The alternatives give the full effect as a sentence or show the emblem alone.</desc>
+  <style>
+    text { font-family: "Segoe UI", Arial, sans-serif; font-size: 31px; fill: #f4f0df }
+    .title { font-size: 52px; font-weight: 700 }
+    .heading { font-size: 37px; font-weight: 700 }
+    .label { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; letter-spacing: 2px }
+    .mono { font-family: Consolas, monospace; font-weight: 700 }
+    .small { font-size: 28px }
+    .chosen { fill: #4eead5 }
+    .option { fill: #ffbb4a }
+    .danger { fill: #ff6155 }
+    .muted { fill: #bacbd4 }
+    .rule { fill: none; stroke: #304250; stroke-width: 2 }
+    .centre { text-anchor: middle }
+    .end { text-anchor: end }
+  </style>
+  <rect width="1600" height="730" fill="#0b1118"/>
+  <path d="M64 49l12-18h9L73 49zm17 0 12-18h9L90 49z" fill="#4eead5"/>
+  <text x="120" y="49" class="label muted">DESIGN STUDY  /  0.3</text>
+  <text x="1536" y="49" class="label muted end">04   /   IMPRINTS</text>
+  <text x="64" y="125" class="title">How much should a card say?</text>
+  <path d="M64 158H1536" class="rule"/>
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#163539"/>
+      <stop offset=".5" stop-color="#101d26"/>
+      <stop offset="1" stop-color="#0d1921"/>
+    </linearGradient>
+    <g id="panel">
+      <path d="M0 0H444L472 28V358H0Z" fill="url(#card)" stroke="#35676b" stroke-width="2"/>
+      <path d="M0 11H423M0 340H472" stroke="#285059" stroke-width="2"/>
+      <path d="M17 28H86M386 28H455" stroke="#477278" stroke-width="3"/>
+      <path d="M91 28L99 20 107 28 99 36ZM365 28L373 20 381 28 373 36Z" fill="#5d8a8e"/>
+    </g>
+    <path id="life" d="M-9 -26H9V-9H26V9H9V26H-9V9H-26V-9H-9Z" fill="#4eead5"/>
+    <g id="emblem">
+      <circle r="65" fill="#193e40"/>
+      <path d="M-54 18A57 57 0 0 1 41 -40M54 -18A57 57 0 0 1 -41 40" stroke="#4eead5" stroke-width="8" fill="none"/>
+      <path d="M48 -61L54 -24 16 -29ZM-48 61L-54 24 -16 29Z" fill="#4eead5"/>
+      <use xlink:href="#life"/>
+      <path d="M-9 -26H9L-9 26Z" fill="#f4f0df" opacity=".55"/>
+      <path d="M-73 0H-86M73 0H86M0 -73V-84M0 73V84" fill="none" stroke="#498085" stroke-width="3"/>
+    </g>
+  </defs>
+  <g class="centre">
+    <text class="label chosen" x="300" y="210">CHOSEN</text>
+    <text class="label option" x="800" y="210">ALTERNATIVE</text>
+    <text class="label option" x="1300" y="210">ALTERNATIVE</text>
+    <text class="heading" x="300" y="258">Emblem and stat</text>
+    <text class="heading" x="800" y="258">Text only</text>
+    <text class="heading" x="1300" y="258">Emblem only</text>
+    <use xlink:href="#panel" x="64" y="285"/>
+    <use xlink:href="#panel" x="564" y="285"/>
+    <use xlink:href="#panel" x="1064" y="285"/>
+    <use xlink:href="#emblem" x="300" y="387"/>
+    <text class="heading" x="300" y="505">Reclaim</text>
+    <use xlink:href="#life" transform="translate(245 552) scale(.77)"/>
+    <text x="331" y="571" class="title chosen">+4</text>
+    <text x="300" y="608">Life per kill</text>
+    <text class="heading" x="800" y="413">Reclaim</text>
+    <text x="800" y="484">Recover 4 life each time</text>
+    <text x="800" y="528">you kill an enemy.</text>
+    <use xlink:href="#emblem" transform="translate(1300 464) scale(1.64)"/>
+    <text x="300" y="697" class="small">Read the value at a glance.</text>
+    <text x="800" y="697" class="small">Find the value in the sentence.</text>
+    <text x="1300" y="697" class="small">Recall the effect from memory.</text>
+  </g>
+</svg>
