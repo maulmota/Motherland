@@ -39,7 +39,11 @@ struct GridState {
     std::uint16_t traceTicks{};  // live combat ticks with the team standing, capped
     std::uint8_t relays{}; // severed Blackout relays, one bit per tower
     std::uint8_t calls{};  // two bits per diver on the current fork only
+    std::uint16_t raidTicks{}; // Survival time remaining, including paused holds
+    std::uint32_t raidTarget{}; // Bounty captain, stable across enemy compaction
 };
+enum class RaidKind : std::uint8_t { Sweep, Survival, Bounty };
+inline constexpr int raidDuration=30*60;
 // Preferences are advisory. A crew member can change their mind without
 // starting a timer, voting on a reward or spending an interaction.
 enum class RoadCall : std::uint8_t { Quiet, Raid, Direct };

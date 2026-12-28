@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0091 NEW)
-project(Motherland VERSION 0.6.2 LANGUAGES C CXX)
+project(Motherland VERSION 0.6.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -79,7 +79,7 @@ ml_target(ml_net)
 # Wire compatibility follows game rules and layout, independent of platform, line endings and art edits.
 set(game_fingerprint "")
 foreach(input IN ITEMS map.cpp map.hpp themes.hpp game.hpp divers.hpp rail.hpp boons.hpp
-        expedition.hpp locomotion.hpp sim.cpp enemy_specs.inl encounters.inl hunts.inl pursuit.inl skills.inl
+        expedition.hpp locomotion.hpp sim.cpp enemy_specs.inl encounters.inl raids.inl hunts.inl pursuit.inl skills.inl
         difficulty.hpp modifiers.hpp reactions.inl grid.hpp blacksite_rules.inl drives.inl mastery.inl boss_pressure.inl site_machines.inl
         overdrive.hpp companions.hpp pilot.hpp crew.inl mutations.inl cascades.inl teamplay.inl street_rules.inl tyrants.inl
         net_frames.inl net.cpp net.hpp dedicated.hpp)
@@ -115,7 +115,7 @@ function(ml_test t)
     add_test(NAME ${t} COMMAND ${t}_tests)
 endfunction()
 if(BUILD_TESTING)
-    foreach(t IN ITEMS map sim net guest server pilot career expedition_records outlaw skill expedition director hunt reaction drive site_pilot blacksite boss_pressure site_map mastery security site_machines draft blackout relay_pilot
+    foreach(t IN ITEMS map sim net guest server pilot career expedition_records outlaw skill expedition director hunt reaction drive site_pilot blacksite raid boss_pressure site_map mastery security site_machines draft blackout relay_pilot
                        mutation cascade companion street tyrant deal crew focus teamplay)
         ml_test(${t})
     endforeach()

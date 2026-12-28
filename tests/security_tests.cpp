@@ -34,8 +34,11 @@ void connect(Sim& sim) {
     auto& s=sim.state;
     for(int i=0;i<crewHoldTicks && !s.grid.raid;++i)sim.step(in);
     CHECK(s.grid.raid && s.phase==RunPhase::Combat && s.wave==1);
-    CHECK(s.remaining>0 && s.enemyCount<=6 && s.reinforcements>0);
-    CHECK(s.enemies[0].kind==leaders[unsigned(routeDrive(s,s.room-1))]);
+    const auto kind=raidKind(s,s.room-1);
+    CHECK(s.remaining>0 && s.enemyCount<=(kind==RaidKind::Survival?17:6) && s.reinforcements>0);
+    CHECK(s.enemies[0].kind==(kind==RaidKind::Bounty?K::Elite:leaders[unsigned(routeDrive(s,s.room-1))]));
+    CHECK((s.grid.raidTarget!=0)==(kind==RaidKind::Bounty));
+    CHECK((s.grid.raidTicks!=0)==(kind==RaidKind::Survival));
 }
 
 bool won(const State& s) {
@@ -61,7 +64,7 @@ struct Access { int road{},close{}; };
 
 void checkBatch(const Map& m,const State& s,Access& access) {
     const auto site=m.sites[s.room-1];
-    CHECK(s.enemyCount==s.remaining && s.remaining<=15);
+    CHECK(s.enemyCount==s.remaining && s.remaining<=(s.grid.raidTicks?17:maxLiveRaid));
     for(int n=0;n<s.enemyCount;++n) {
         const auto& e=s.enemies[n];
         CHECK(e.action==EnemyAction::Idle && e.duration>=.62f);
@@ -89,7 +92,10 @@ void checkBatch(const Map& m,const State& s,Access& access) {
 void encirclement(int seats,bool roads,Access& access) {
     constexpr int road=2;
     unsigned seed=1;
-    while(siteDrive(seed,road)!=Drive::Hunter)++seed;
+    State candidate{};
+    candidate.depth=1;
+    candidate.seed=seed;
+    while(siteDrive(seed,road)!=Drive::Hunter || raidKind(candidate,road)!=RaidKind::Sweep)candidate.seed=++seed;
     auto map=generateMap(seed);
     const auto c=map.sites[road].center;
     if(!roads) {
@@ -208,7 +214,9 @@ void returning() {
             travel(site,road,1);
             site.state.players[0].pos=map.sites[road].center;
             connect(site);
-            for(int k:{0,1})CHECK(b.enemies[k].kind==site.state.enemies[k].kind);
+            // Bounties replace only the keeper with the marked elite.
+            CHECK(site.state.enemies[0].kind==(site.state.grid.raidTarget?K::Elite:b.enemies[0].kind));
+            CHECK(b.enemies[1].kind==site.state.enemies[1].kind);
         }
         const int base=budget(a)-heatLevel(a)*(tier>=2 ? 3:2);
         CHECK(budget(b)==budget(a)+(tier ? (base+2)/5:0));
@@ -236,10 +244,11 @@ void returning() {
 void pressure() {
     // Joining the raid increases the queue once. Repeating that same
     // roster must not add another group, even with a full live arena.
-    const auto map=generateMap(24017u);
+    const auto map=generateMap(24019u);
     Sim sim(map,Diver::Vesper,false,30,map.seed,0,Difficulty::Cataclysm);
     travel(sim,2,1);
     auto& s=sim.state;
+    CHECK(raidKind(s,2)==RaidKind::Sweep);
     s.grid.traceTicks=maxTraceTicks;
     s.players[0].pos=map.sites[2].center;
     connect(sim);
@@ -281,14 +290,21 @@ void liveRaid(unsigned seed,int seats,int road) {
     for(int k=0;k<seats;++k)s.players[k].pos=c;
     connect(sim);
     const int count=budget(s);
+    const auto kind=raidKind(s,road);
+    int ticks=0;
     for(int k=0;k<seats;++k)s.players[k].pos=c+dir(turn*k/seats)*(seats==4 ? 3.5f : 2.5f);
     for(int tick=0;tick<2400 && s.grid.raid && s.phase==RunPhase::Combat;++tick) {
+        ++ticks;
         Inputs in{};
         for(int k=0;k<seats;++k)in[k]=autopilot(s,map,k,15);
         sim.step(in);
-        CHECK(s.kills+budget(s)==count);
+        if(kind==RaidKind::Survival)CHECK(s.remaining<=52 && s.reinforcements<=17);
+        else if(s.grid.raid || kind==RaidKind::Sweep)CHECK(s.kills+budget(s)==count);
     }
-    CHECK(s.kills==count && s.phase==RunPhase::Travel && won(s));
+    CHECK(s.phase==RunPhase::Travel && won(s));
+    if(kind==RaidKind::Survival)CHECK(ticks>=raidDuration && s.kills>count);
+    else if(kind==RaidKind::Bounty)CHECK(s.kills>=1 && s.kills<=count);
+    else CHECK(s.kills==count);
 }
 
 void boss() {

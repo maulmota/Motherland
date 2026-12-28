@@ -190,6 +190,10 @@ inline int focusIndex(const State& s) {
 inline Targets watch(const State& s,const Map& map,int slot,int focus) {
     const auto& p=s.players[slot];
     const bool rook=p.diver==Diver::Rook, rifle=p.diver==Diver::Sable;
+    // Apply the bounty only to target selection. It cannot wake an idle
+    // crew, override a human call or extend the formation's leash.
+    if(focus<0)focus=pilot_detail::visibleCaptain(s,map,p);
+    const bool defend=focus<0 && s.grid.raid && raidKind(s,s.room-1)==RaidKind::Survival;
     Targets t{};
     float best=1.e5f;
     bool peeling=false;
@@ -198,6 +202,10 @@ inline Targets watch(const State& s,const Map& map,int slot,int focus) {
         if(e.hp<=0 || e.action==EnemyAction::Dead)continue;
         const bool called=i==focus;
         const float gap=dist(e.pos,p.pos)-e.radius;
+        if(defend && gap>p.reach) {
+            const auto& site=map.sites[s.room-1];
+            if(dist(e.pos,site.center)>raidReach(site))continue;
+        }
         if(gap>(called?24.f:16.f) || !map.clearSegment(p.pos,e.pos))continue;
         float close=1.e5f;
         bool marked=false,covered=false,danger=false;

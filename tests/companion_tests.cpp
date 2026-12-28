@@ -566,6 +566,44 @@ void focusFire() {
     assert(next().interact && !strikes(next()) && !next().dash);
 }
 
+void raidObjectives() {
+    auto m=yard();
+    State s{};
+    s.bots=2;s.tick=9;s.grid.raid=true;
+    const auto at=m.sites[0].center;
+    const auto site=[&](RaidKind kind) {
+        for(int i=0;i<RoomCount-1;++i)if(raidKind(s,i)==kind) {
+            s.room=i+1;m.sites[i]=m.sites[0];return;
+        }
+        assert(false);
+    };
+    site(RaidKind::Survival);
+    s.grid.raidTicks=raidDuration/2;
+    auto& h=s.players[0];auto& p=s.players[1];
+    h=diver(Sable,at+Vec2{11,0});p=diver(Sable,at);
+    s.enemyCount=s.remaining=1;
+    auto& add=s.enemies[0];
+    add.id=71;add.hp=120;add.radius=.5f;add.pos=h.pos+Vec2{1,0};
+    const auto back=autopilot(s,m,0);
+    assert(!raidOccupied(s,m) && back.move.x<-.99f && !back.dash && !strikes(back));
+
+    site(RaidKind::Bounty);
+    s.grid.raidTicks=0;
+    h.pos=at-Vec2{0,2};h.charge=p.charge=3;
+    add.pos=at+Vec2{2,0};
+    s.enemyCount=s.remaining=2;
+    auto& mark=s.enemies[1];
+    mark=add;mark.id=72;mark.kind=EnemyKind::Elite;mark.pos=at+Vec2{0,6};
+    s.grid.raidTarget=mark.id;
+    assert(!strikes(sample(s,m,1))); // a bounty isn't a human command
+    h.action=Action::Run;
+    assert(dir(autopilot(s,m,0).aim).z>.99f && dir(sample(s,m,1).aim).z>.99f);
+    s.focusOrder={add.id,1,focusTicks};
+    assert(dir(sample(s,m,1).aim).x>.99f);
+    down(h);
+    assert(sample(s,m,1).interact);
+}
+
 void hostCall() {
     const auto m=yard();
     Sim sim(m,Rook);
@@ -824,6 +862,7 @@ int main() {
     coverFire();
     mutationAndRelays();
     focusFire();
+    raidObjectives();
     hostCall();
     teamBurst();
     districts();

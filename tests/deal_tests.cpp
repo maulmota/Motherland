@@ -271,13 +271,13 @@ void woundedPact(){
     r.firstThree();
     const auto& s=r.s;
     const auto& p=r.host;
-    // Walk into the last enemy's attacks before finishing the sector.
+    // Approach the last pair before an ongoing attack finishes both.
     // A full-health hand would miss a charge based on maximum life.
     bool wounded=false;
     for(int n=0;n<9000 && s.phase!=RunPhase::Choice;++n) {
         auto in=r.controls();
         if(s.phase==RunPhase::Combat && s.wave==s.waveTotal &&
-           s.remaining==1 && !s.reinforcements && !wounded) {
+           s.remaining>0 && s.remaining<=2 && !s.reinforcements && !wounded) {
             wounded=p.hp<=p.maxHp*.42f;
             if(!wounded)for(int i=0;i<s.enemyCount;++i)if(s.enemies[i].hp>0) {
                 in[0]={};

@@ -46,6 +46,12 @@ std::string format(const char* fmt, T... args) {
     std::snprintf(text,sizeof(text),fmt,args...);
     return text;
 }
+std::string openingRange(std::uint32_t depth,Difficulty tier,int players,int bots) {
+    const int base=baseWave(depth,tier);
+    const int low=partyWave(base,tier,players,bots);
+    const int high=partyWave(base+waveSpread,tier,players,bots);
+    return low==high ? std::to_string(low) : format("%d-%d",low,high);
+}
 std::string clockTime(uint32_t ticks) {
     auto t = ticks/60;
     return format("%02u:%02u",t/60,t%60);
@@ -1225,7 +1231,7 @@ struct Backdrop {
 void title(const Canvas& c) {
     float x=c.left,y=c.mid;
     c.icon(Mark::Seal,x+26,y-231,57,amber);
-    c.tag("OVERDRIVE   /   0.6.2",x+72,y-230,23,ivory,4);
+    c.tag("OVERDRIVE   /   0.6.3",x+72,y-230,23,ivory,4);
     c.logo(x+2,y-170,801,tint(ink,.6f));
     c.logo(x,y-174,801,ivory);
 }
@@ -1411,10 +1417,11 @@ void results(const Canvas& c,const UiFrame& f,View view) {
     if(live) {
         const auto next=s.depth+1;
         const auto name=capitals(themeName(themeFor(districtSeed(s.runSeed,next))));
-        c.tag((finish && !siege?"NEXT CIRCUIT   /   ":"NEXT   /   ")+name,x,y-62,24,aqua,1.4f,0,594);
-        c.tag(format("ENEMY HP %+d%%    ENEMY DAMAGE %+d%%",hpPercent(next,s.difficulty)-100,attackPercent(next,s.difficulty)-100),
-              x,y-21,22,ivory,.3f,0,424);
-        c.tag(format("RENOWN %+d%%",int(renownPercent(next,s.difficulty))-100),x+448,y-21,22,amber,.3f,0,199);
+        c.tag((finish && !siege?"NEXT CIRCUIT   /   ":"NEXT   /   ")+format("D%u   /   ",next)+name,x,y-62,24,aqua,1.4f,0,594);
+        c.tag("WAVE 1   "+openingRange(next,s.difficulty,roster(s),aiCount(s)),x,y-21,22,ivory,.3f,0,164);
+        c.tag(format("FOE HP %d%%   DMG %d%%",hpPercent(next,s.difficulty),attackPercent(next,s.difficulty)),
+              x+178,y-21,22,ivory,.3f,0,244);
+        c.tag(format("RENOWN %u%%",renownPercent(next,s.difficulty)),x+439,y-21,22,amber,.3f,0,173);
         if(siege) {
             c.text(format("Arcology Siege complete. +%u Renown earned.",arcologyReward),
                    x,y+19,23,ivory,.2f,0,false,609);
@@ -1658,6 +1665,8 @@ Rectangle teamPrompt(const Canvas& c,const Player& p,int link) {
     if(link>=0)return {c.w-430,c.h-275,394,49};
     return {};
 }
+constexpr Color statusHue(Affix);
+void statusGlyph(const Canvas&,Affix,float,float,float,Color);
 void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool survey,float holdEstimate,int link) {
     const auto& s=f.world;
     auto p=player(f);
@@ -1678,6 +1687,27 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         if(siteOpen(s) && (hint.showHold() || hint.stop))
             prompt=gridUi::panelHint(c,s,hint,project(f.map.sites[s.room-1].center,.1f),pad,holdEstimate);
     }
+    if(!survey && s.grid.raidTicks && s.room>0 && s.room<RoomCount) {
+        const auto& site=f.map.sites[s.room-1];
+        const bool live=raidOccupied(s,f.map);
+        const Color rim=live?aqua:amber;
+        // Match the exact authority radius. Breaks keep this ring distinct
+        // from filled enemy telegraphs on the same floor.
+        constexpr float stride=6.2831853f/64.f;
+        for(int i=0;i<64;++i) {
+            const auto a=project(site.center+dir(i*stride)*raidReach(site),.07f);
+            const auto b=project(site.center+dir((i+.71f)*stride)*raidReach(site),.07f);
+            c.line(a.x,a.y,b.x,b.y,4,tint(ink,.52f));
+            c.line(a.x,a.y,b.x,b.y,2,tint(rim,live?.65f:.95f));
+        }
+        if(!live) {
+            const auto center=project(site.center,.25f);
+            if(visible(center)) {
+                c.diamond(center.x,center.y,22,ink);
+                c.diamond(center.x,center.y,14,amber);
+            } else beacon(c,s,center,amber,false,-1,&bearings);
+        }
+    }
     if(!survey && blackoutLive(s)) {
         gridUi::blackoutPrompt(c,s,f.map);
         for(int i=0;i<2;++i)if(!(s.grid.relays&(1u<<i)))
@@ -1697,12 +1727,29 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         const bool radio=s.call.marks(e.id);
         const float height=healthBarY(e.kind);
         auto obj=project(e.pos,height);
-        if(radio && (obj.y<beaconTop(s) || obj.y>c.h-222 || obj.x<76 || obj.x>c.w-76)) {
+        const bool captain=s.grid.raidTarget && s.grid.raidTarget==e.id;
+        if((radio || captain) && (obj.y<beaconTop(s) || obj.y>c.h-222 || obj.x<76 || obj.x>c.w-76)) {
             beacon(c,s,obj,amber);
             continue;
         }
         if(!visible(obj)) {
             if(boss || elite || s.remaining<=3) beacon(c,s,project(e.pos,.5f),boss||elite?orange:life,true);
+            continue;
+        }
+        if(captain) {
+            const bool marked=e.affix!=Affix::None;
+            const float x=std::clamp(obj.x,121.f,c.w-121);
+            const float left=x-(marked?112.f:54.f);
+            c.shard(left,obj.y-37,marked?224.f:108.f,27,6,tint(ink,.94f));
+            c.shard(left,obj.y-37,108,27,5,amber);
+            c.tag("CAPTAIN",left+54,obj.y-23,19,ink,.8f,.5f,97);
+            if(marked) {
+                const auto hue=statusHue(e.affix);
+                statusGlyph(c,e.affix,x+12,obj.y-23,7.7f,hue);
+                c.tag(affixName(e.affix),x+26,obj.y-23,18,hue,.6f,0,78);
+            }
+            c.diamond(obj.x,obj.y-10,10,amber);
+            bar(c,obj.x-62,obj.y,124,7,fraction(e.hp,e.maxHp),amber);
             continue;
         }
         if(radio){
@@ -1793,6 +1840,8 @@ std::string combatObjective(const State& s) {
     const int room=roomOf(s);
     const int count=s.remaining+s.reinforcements;
     if(s.grid.raid && room>0) {
+        if(s.grid.raidTicks)return format("Hold the pad   /   0:%02d left",(s.grid.raidTicks+59)/60);
+        if(s.grid.raidTarget)return "Kill the marked captain";
         const auto prize=driveSpec(routeDrive(s,room-1)).name;
         if(s.remaining<=0)return s.reinforcements>0?"More guards inbound":format("Extracting %s",prize);
         return format("Kill %d to steal %s",count,prize);
@@ -1818,10 +1867,16 @@ void mission(const Canvas& c,const UiFrame& f,bool pad,const ImprintAtlas* atlas
     const auto goal=blackoutLive(s) || (blackout && raid)?gridUi::relay:raid?gridUi::copper:amber;
     c.tag(raid?format("%c",'A'+room-1):format("%02d",room+1),x,52,26,goal,1);
     c.line(x+38,41,x+32,63,2,dim);
-    const auto raidName=s.vaultRoad==room?"Vault raid":blackout?"Blackout raid":"Blacksite raid";
+    const auto raidName=s.grid.raidTicks?"Survival":s.grid.raidTarget?"Bounty":
+                        s.vaultRoad==room?"Vault raid":blackout?"Blackout raid":"Sweep";
     c.text(raid?raidName:overdriveUi::sectorTitle(s,room),x+52,52,34,ivory,.7f);
     c.tag("D"+std::to_string(s.depth)+"  /  "+capitals(themeName(themeFor(s.seed)))+"  /  "+capitals(difficultyName(s.difficulty)),x,21,18,silver,.55f,0,388);
-    for(int i=0;i<RoomCount;i++) c.shard(x+49*i,77,45,4,3,i<room?aqua:i==room?goal:tint(dim,.42f));
+    const bool paused=s.grid.raidTicks && !raidOccupied(s,f.map);
+    if(s.grid.raidTicks) {
+        const auto timeColor=paused?amber:aqua;
+        bar(c,x,76,300,7,float(s.grid.raidTicks)/raidDuration,timeColor);
+        for(int i:{1,2})c.box(x+100*i-1,75,3,9,ink);
+    } else for(int i=0;i<RoomCount;i++) c.shard(x+49*i,77,45,4,3,i<room?aqua:i==room?goal:tint(dim,.42f));
     std::string objective;
     if(s.phase==RunPhase::Travel && s.grid.rallyTicks) {
         if(s.grid.rallyTicks==1 && s.grid.hold)objective="Gate ready. Finish the hold!";
@@ -1830,8 +1885,11 @@ void mission(const Canvas& c,const UiFrame& f,bool pad,const ImprintAtlas* atlas
     else if(s.phase==RunPhase::Travel)
         objective=siteOpen(s)?(blackout?"Gold road skips Blackout":"Gold road skips the raid"):"Follow the gold signal";
     else if(s.phase==RunPhase::Choice) objective="Sector cleared";
+    else if(paused)objective=format("Return to pad   /   0:%02d paused",(s.grid.raidTicks+59)/60);
     else objective=combatObjective(s);
-    if(!f.multiplayer || s.tick) c.text(objective,x,107,24,raid || blackoutLive(s) || s.phase==RunPhase::Travel?goal:silver,.4f,0,false,395);
+    const Color objectiveColor=s.grid.raidTicks?(paused?amber:aqua):
+        (raid || blackoutLive(s) || s.phase==RunPhase::Travel?goal:silver);
+    if(!f.multiplayer || s.tick)c.text(objective,x,107,24,objectiveColor,.4f,0,false,395);
     if(auto self=player(f);self && self->risk>=0) {
         imprint::symbol(c,imprint::downsides[std::clamp(self->risk,0,contractCount-1)],x+14,144,26,imprint::red,atlas);
         c.text(imprint::compactRiskText(self->risk),x+36,144,22,ivory,.1f,0,false,202);

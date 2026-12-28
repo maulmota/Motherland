@@ -37,7 +37,22 @@ void hands() {
 }
 void growth(){
     constexpr auto cap=std::numeric_limits<std::uint32_t>::max();
-    assert(hpPercent(1,Difficulty::Story)==80 && attackPercent(1,Difficulty::Cataclysm)==135);
+    assert(hpPercent(1,Difficulty::Story)==80 && attackPercent(1,Difficulty::Cataclysm)==230);
+    constexpr int attacks[][4]={{65,72,93,100},{100,112,148,160},{160,184,256,272},{230,264,366,386}};
+    for(int t=0;t<4;++t) {
+        const Difficulty tier=Difficulty(t);
+        int i=0;
+        for(unsigned depth:{1u,2u,5u,6u}) {
+            assert(attackPercent(depth,tier)==attacks[t][i]);
+            ++i;
+        }
+        assert(attackPercent(0,tier)==attackPercent(1,tier));
+        assert(attackPercent(cap,tier)==attackPercent(101,tier));
+        for(unsigned depth=2;depth<=101;++depth) {
+            assert(attackPercent(depth,tier)>attackPercent(depth-1,tier));
+            if(t)assert(attackPercent(depth,tier)>attackPercent(depth,Difficulty(t-1)));
+        }
+    }
     assert(renownPercent(2,Difficulty::Onslaught)==162 && renownPercent(2,Difficulty::Cataclysm)==210);
     assert(sectorReward(1,false,4,Difficulty::Cataclysm)==39 && sectorReward(1,true,-1,Difficulty::Story)==32);
     assert(sectorReward(cap,true,5,Difficulty::Cataclysm)==2100105);

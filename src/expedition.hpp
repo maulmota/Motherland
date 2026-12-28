@@ -65,7 +65,9 @@ constexpr int hpPercent(std::uint32_t depth,Difficulty d=Difficulty::Standard){
     return ((100+18*int(std::min(extraDepth(depth),1000u)))*difficultyTuning(d).life+50)/100;
 }
 constexpr int attackPercent(std::uint32_t depth,Difficulty d=Difficulty::Standard){
-    return ((100+12*int(std::min(extraDepth(depth),100u)))*difficultyTuning(d).damage+50)/100;
+    const auto& a=difficultyTuning(d).attack;
+    const int clears=int(std::min(extraDepth(depth),100u));
+    return a.start+a.firstCircuit*std::min(clears,4)+a.later*std::max(0,clears-4);
 }
 constexpr float districtHealth(std::uint32_t depth,Difficulty d=Difficulty::Standard){return float(hpPercent(depth,d))*.01f;}
 constexpr float districtDamage(std::uint32_t depth,Difficulty d=Difficulty::Standard){return float(attackPercent(depth,d))*.01f;}

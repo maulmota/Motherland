@@ -201,6 +201,29 @@ inline int droneAim(const State& s,const Map& map,Vec2 origin,float aim) {
 }
 
 constexpr Drive routeDrive(const State& s,int road){return siteDrive(s.seed,road,s.grid.legacy);}
+// Roll separately from loot and terrain. Only the middle roads can reveal a
+// Vault, so an optional Vault can never remove a district's Survival site.
+constexpr RaidKind raidKind(const State& s,int road) {
+    if(road<0 || road>=RoomCount-1 || s.siege || s.vaultRoad==road+1)return RaidKind::Sweep;
+    std::uint32_t key=s.seed^(s.depth*0x9e3779b9u);
+    key=(key^(key>>16))*0x7feb352du;
+    key^=key>>15;
+    if(road==((key&1u) ? 0 : 3))return RaidKind::Survival;
+    if(road==((key&2u) ? 1 : 2))return RaidKind::Bounty;
+    return RaidKind::Sweep;
+}
+constexpr float raidReach(const Room& site){return site.radius+3.5f;}
+inline bool raidOccupied(const State& s,const Map& map) {
+    if(!s.grid.raid || s.room<1 || s.room>=RoomCount)return false;
+    const Room& site=map.sites[s.room-1];
+    const float reach=raidReach(site);
+    for(int i=0;i<MaxPlayers;++i){
+        const auto& p=s.players[i];
+        if(p.active && p.hp>0 && p.action!=Action::Down && !(s.bots&(1u<<i)) &&
+           lengthSq(p.pos-site.center)<=reach*reach)return true;
+    }
+    return false;
+}
 constexpr bool hasDrive(const State& s,Drive d){return (installedDrives(s.grid,s.seed)&driveBit(d))!=0;}
 constexpr bool siteOpen(const State& s){
     return s.phase==RunPhase::Travel && s.room>=1 && s.room<RoomCount && !(s.grid.taken & (1u<<(s.room-1)));

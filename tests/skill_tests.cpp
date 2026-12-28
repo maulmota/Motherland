@@ -159,7 +159,7 @@ void primaries() {
     Trial leech(Diver::Vesper,true);
     leech.p.risk = 2;
     leech.p.hp = 50;
-    leech.add({3.5f,0},1); // leave the elite's guaranteed heal outside pickup range
+    leech.add({3.5f,0},1); // leave any dropped medpack outside pickup range
     leech.run(15,{.attack=true});
     CHECK(near(leech.p.hp,50.5f)); // Drought halves the one life left to steal.
     CHECK(near(leech.p.ultimate,1.75f+.068f));

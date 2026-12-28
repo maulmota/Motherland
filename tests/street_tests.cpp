@@ -361,7 +361,9 @@ void transitions() {
     use[0].interact=true;
     for(int t=0;t<raidHoldTicks && !r.grid.raid;++t)raid.step(use);
     CHECK(r.grid.raid && r.street.phase==Phase::Quiet);
+    CHECK(r.grid.raidTicks==raidDuration);
     r.remaining=r.enemyCount=r.reinforcements=0;
+    r.grid.raidTicks=1;
     advance(raid,32);
     CHECK(r.phase==RunPhase::Travel && !r.grid.raid);
     r.players[0].pos=map.rooms[1].center;

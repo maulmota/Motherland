@@ -1,7 +1,10 @@
 #include "game.hpp"
+#include "expedition.hpp"
+#include "pilot.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -75,10 +78,11 @@ Opening opening(const Map& map,Difficulty tier,unsigned depth,bool squad=false) 
         for (int i=0; i<s.eventCount; ++i)
             result.attacked |= s.events[i].kind==EventKind::EnemyAttack;
         result.peak=std::max(result.peak,s.remaining);
-        if (!s.reinforcements && result.attacked) break;
+        if ((!s.reinforcements || result.peak==maxLiveWave) && result.attacked) break;
     }
     REQUIRE(result.firstTick>=48 && result.firstTick<270);
-    REQUIRE(result.attacked && grenadier && s.reinforcements==0);
+    REQUIRE(result.attacked && grenadier);
+    REQUIRE(s.reinforcements==std::max(0,result.total-maxLiveWave));
     return result;
 }
 
@@ -94,11 +98,78 @@ void pressure() {
     REQUIRE(story.total<standard.total && standard.total<assault.total && assault.total<cat.total);
     REQUIRE(repeat.firstTick==standard.firstTick && repeat.peak==standard.peak);
     REQUIRE(squad.total>standard.total);
-    REQUIRE(standard.peak<=20 && deep.peak>=100 && deep.peak>=3*cat.peak);
+    REQUIRE(standard.peak>=18 && standard.peak<=21 && deep.peak==116);
+    REQUIRE(cat.peak>=54 && cat.peak>=2*standard.peak && deep.peak>=2*cat.peak);
+    REQUIRE(deep.total>=3*cat.total && deep.total>=173);
     std::set<int> timings;
     for (unsigned seed=24017; seed<=24024; ++seed)
         timings.insert(opening(generateMap(seed),Difficulty::Standard,1).firstTick);
     REQUIRE(timings.size()>=5);
+}
+
+// A future preview must reflect the wave actually paid for, even if a
+// human replaces a companion without changing the number of occupied seats.
+void gateBudgets() {
+    constexpr int initial[]={10,18,34,54}, gain[]={2,7,12,17};
+    for(unsigned seed=24017;seed<24033;++seed) {
+        const Map map=generateMap(seed);
+        for(int t=0;t<4;++t)for(unsigned depth:{1u,2u,5u,8u,10001u}) {
+            const auto tier=Difficulty(t);
+            Sim sim(map,Diver::Vesper,false,depth,seed,0,tier);
+            auto& s=sim.state;
+            auto due=[&](){return s.remaining+s.reinforcements+s.kills;};
+            const int base=std::min(248,initial[t]+gain[t]*int(depth-1));
+            const int solo=due();
+            REQUIRE(solo>=base && solo<=std::min(248,base+3));
+            REQUIRE(s.remaining>=4 && s.reinforcements>0);
+            if(depth==1 && t==3) {
+                REQUIRE(s.enemies[4].kind==EnemyKind::Elite);
+                REQUIRE(s.remaining>=24);
+            }
+            sim.setBots(1);
+            sim.step({});
+            REQUIRE(due()==partyWave(solo,tier,2,1));
+            sim.setBots(0);
+            sim.setRoster(3);
+            sim.step({});
+            const int duo=partyWave(solo,tier,2,0);
+            REQUIRE(due()==duo);
+            sim.setRoster(1);
+            sim.step({});
+            sim.setRoster(3);
+            sim.step({});
+            REQUIRE(due()==duo);
+            sim.setRoster(15);
+            sim.step({});
+            REQUIRE(due()==partyWave(solo,tier,4,0) && due()<=248);
+        }
+    }
+}
+
+// Observe a real collision after its windup. This catches a preview that
+// scales correctly while the authoritative damage path still uses old data.
+void houndDamage() {
+    const auto map=generateMap(24017);
+    for(int t=0;t<4;++t)for(unsigned depth:{1u,2u,5u,8u}) {
+        const auto tier=Difficulty(t);
+        Sim sim(map,Diver::Vesper,false,depth,map.seed,0,tier);
+        auto& s=sim.state;
+        auto& p=s.players[0];
+        p.pos=map.rooms[0].center;
+        s.enemyCount=s.remaining=1;
+        s.reinforcements=s.pickupCount=0;
+        auto& e=s.enemies[0];
+        e={};
+        e.kind=EnemyKind::Hound;e.id=999;e.hp=e.maxHp=100;
+        e.action=EnemyAction::Chase;e.radius=.48f;e.pos=p.pos+Vec2{1.f,0};
+        const float before=p.hp;
+        bool tell=false;
+        for(int tick=0;tick<240 && p.hp==before;++tick) {
+            sim.step({});
+            tell|=e.action==EnemyAction::Windup;
+        }
+        REQUIRE(tell && std::abs(before-p.hp-8.f*districtDamage(depth,tier))<.01f);
+    }
 }
 
 // Exercise both limits. First leave a full horde alone, then retire one
@@ -290,12 +361,58 @@ void districts() {
         REQUIRE((kinds&(1u<<unsigned(kind)))!=0);
 }
 
+// Count unique pickup ids, not frames spent on the ground. A pack can be
+// consumed during the same tick as the killing blow.
+void medicine() {
+    constexpr int odds[]{24,48,80,120};
+    for(int i=0;i<4;++i) {
+        const auto tier=Difficulty(i);
+        const int cap=i==0?2:1;
+        REQUIRE(difficultyTuning(tier).waves.healOdds==odds[i]);
+        REQUIRE(healDropLimit(tier,1)==cap && healDropLimit(tier,2)==cap);
+        REQUIRE(healDropLimit(tier,3)==cap+1 && healDropLimit(tier,4)==cap+1);
+        int total=0,second=0;
+        for(unsigned seed=24017;seed<24033;++seed) {
+            auto map=generateMap(seed);
+            Sim sim(map,Diver::Rook,false,1,seed,0,tier);
+            auto& s=sim.state;
+            std::set<std::uint32_t> seen;
+            int count[2]{};
+            for(int t=0;t<6000 && s.phase==RunPhase::Combat;++t) {
+                s.players[0].invuln=1;
+                const int wave=s.wave;
+                REQUIRE(wave==1 || wave==2);
+                std::array<Input,MaxPlayers> in{};
+                in[0]=autopilot(s,map,0);
+                sim.step(in);
+                for(int j=0;j<s.pickupCount;++j) {
+                    const auto& p=s.pickups[j];
+                    if(p.kind==PickupKind::Heal && seen.insert(p.id).second)++count[wave-1];
+                }
+                for(int j=0;j<s.eventCount;++j) {
+                    const auto& e=s.events[j];
+                    if(e.kind==EventKind::Pickup && e.value==float(PickupKind::Heal) &&
+                       seen.insert(e.id).second)++count[wave-1];
+                }
+                REQUIRE(count[wave-1]<=cap);
+            }
+            REQUIRE(s.phase==RunPhase::Choice);
+            total+=count[0]+count[1];
+            second+=count[1];
+        }
+        // Both sparse drops and a fresh budget in the second wave.
+        REQUIRE(total>second && second>0 && total<32*cap);
+    }
+}
 } // namespace
 
 int main() {
     pressure();
+    gateBudgets();
+    houndDamage();
     saturation();
     districts();
+    medicine();
     calls();
     std::puts("Director: timed flanks, district crews, escalation, safe entry and queue recovery passed.");
 }

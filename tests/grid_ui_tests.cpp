@@ -12,24 +12,39 @@ int main() {
     s.grid.legacy=Drive::Graft;
     s.tick=600000; // Network and choice time must not drive the Trace meter.
     assert(gridUi::lastDrive(s)==Drive::None);
+    constexpr std::string_view goals[]{"Survive 30s near the pad","Hunt the captain",
+                                      "Clear all guards","Clear all guards"};
     for(int i=0;i<RoomCount-1;++i) {
         s.room=i;
         s.phase=RunPhase::Choice;
         assert(gridUi::status(s,i)==Site::Ahead);
+        assert(gridUi::raidGoal(s,s.room)==goals[i]);
         ++s.room;
         s.phase=RunPhase::Travel;
         assert(gridUi::status(s,i)==Site::Open);
+        assert(gridUi::raidGoal(s,s.room-1)==goals[i]);
+        assert(gridUi::raidPrize(s,i)=="+10 RENOWN");
         s.phase=RunPhase::Combat;
         assert(gridUi::status(s,i)==Site::Passed);
         s.grid.raid=true;
         assert(gridUi::status(s,i)==Site::Raid);
-        const std::string prize=driveSpec(routeDrive(s,i)).name;
-        s.remaining=1;s.reinforcements=2;
-        assert(combatObjective(s)=="Kill 3 to steal "+prize);
-        s.remaining=0;
-        assert(combatObjective(s)=="More guards inbound");
-        s.reinforcements=0;
-        assert(combatObjective(s)=="Extracting "+prize);
+        if(raidKind(s,i)==RaidKind::Survival) {
+            s.grid.raidTicks=raidDuration;
+            assert(combatObjective(s).find("0:30")!=std::string::npos);
+            s.grid.raidTicks=0;
+        } else if(raidKind(s,i)==RaidKind::Bounty) {
+            s.grid.raidTarget=42;
+            assert(combatObjective(s).find("captain")!=std::string::npos);
+            s.grid.raidTarget=0;
+        } else {
+            const std::string prize=driveSpec(routeDrive(s,i)).name;
+            s.remaining=1;s.reinforcements=2;
+            assert(combatObjective(s)=="Kill 3 to steal "+prize);
+            s.remaining=0;
+            assert(combatObjective(s)=="More guards inbound");
+            s.reinforcements=0;
+            assert(combatObjective(s)=="Extracting "+prize);
+        }
         s.grid.raid=false;
         s.wave=1;s.waveTotal=2;s.reinforcements=3;
         assert(combatObjective(s)=="Wave 1 / 2    3 inbound");
@@ -46,6 +61,23 @@ int main() {
         assert(displacedDrive(s.grid,s.seed)==oldest);
         assert(gridUi::replaceLabel(s)=="Replaces "+std::string(driveSpec(oldest).name));
         assert(hasDrive(s,s.grid.legacy)==(i==0));
+    }
+    {
+        State route{};
+        route.seed=24017;
+        route.vaultRoad=2; // The unlocked Vault overrides B's Bounty only.
+        assert(gridUi::raidGoal(route,1)=="Kill Static elite + guards");
+        assert(gridUi::raidPrize(route,1)=="+10 RENOWN  +2 SCRAP");
+        assert(gridUi::raidGoal(route,0)==goals[0] && gridUi::raidPrize(route,0)=="+10 RENOWN");
+        route.depth=4;
+        route.room=4;
+        route.grid.raidTicks=61;
+        assert(gridUi::blackoutRoad(route,3) && gridUi::raidGoal(route,3)==goals[0]);
+        route.grid.raid=true;
+        assert(gridUi::raidGoal(route,3)=="Survive 2s near the pad");
+        route.seed=24018;
+        assert(gridUi::blackoutRoad(route,3) && gridUi::raidGoal(route,3)==goals[3]);
+        assert(gridUi::raidGoal(route,0)==goals[0]); // A different site's clock never leaks into the preview.
     }
     s.grid.taken=5; // The final road was skipped.
     assert(gridUi::lastDrive(s)==routeDrive(s,2));

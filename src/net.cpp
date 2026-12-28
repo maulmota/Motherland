@@ -594,7 +594,7 @@ struct Wire {
         if (e.kind == EventKind::Trigger && (e.slot < 0 || e.value < 0 || e.value >= float(Reaction::Count) ||
                                               std::trunc(e.value) != e.value)) ok = false;
     }
-    // Thirteen fixed bytes, plus one only while the crew signals a route.
+    // Thirteen fixed bytes, plus the route call or active raid objective.
     // Trace and installed drives follow from these values, difficulty and seed.
     void district(GridState& g) {
         static_assert(RoomCount == 5 && driveCount < 8);
@@ -611,15 +611,24 @@ struct Wire {
         range(g.hold, 0, crewHoldTicks);
         static_assert(MaxPlayers == 4);
         bool hasCalls = g.calls != 0;
+        bool timed=g.raidTicks!=0, marked=g.raidTarget!=0;
         if (reading) {
             const auto channel = raw(0, 1);
-            if (channel & 0xc0u) { ok = false; return; }
+            timed=(channel & 64u)!=0;
+            marked=(channel & 128u)!=0;
             g.operatorSlot = static_cast<Byte>(channel & 7u);
             g.relays = static_cast<Byte>((channel >> 3) & 3u);
             hasCalls = (channel & 32u) != 0;
         }
         if (g.operatorSlot > MaxPlayers || g.relays > 3) { ok = false; return; }
-        if (!reading) raw(U32(g.operatorSlot) | (U32(g.relays) << 3) | (U32(hasCalls) << 5), 1);
+        if ((timed && marked) || ((timed || marked) && !g.raid)) { ok=false; return; }
+        if (!reading) raw(U32(g.operatorSlot) | (U32(g.relays) << 3) | (U32(hasCalls) << 5)
+                         | (U32(timed)<<6) | (U32(marked)<<7), 1);
+        if(timed)range(g.raidTicks,1,raidDuration);else g.raidTicks=0;
+        if(marked) {
+            id(g.raidTarget);
+            if(!g.raidTarget)ok=false;
+        } else g.raidTarget=0;
         if ((g.hold == 0) != (g.operatorSlot == 0)) ok = false;
         range(g.choiceTicks, 0, 1800);
         range(g.rallyTicks, 0, rallyDuration);
@@ -711,6 +720,8 @@ struct Wire {
         range(s.remaining, 0, 65535); counter(s.kills); position(s.objective);
         for (auto& p : s.players) player(p);
         overdrive(s, roster);
+        if ((s.grid.raidTicks && raidKind(s,s.room-1)!=RaidKind::Survival) ||
+            (s.grid.raidTarget && raidKind(s,s.room-1)!=RaidKind::Bounty)) ok=false;
         if (s.grid.calls) {
             if (!siteOpen(s)) ok = false;
             for (int i = 0; i < MaxPlayers; ++i) {

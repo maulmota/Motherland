@@ -437,6 +437,14 @@
             if(n==0 && site==Theme::Graveyard)kind=e.stage==1?EnemyKind::Raider:EnemyKind::Breaker;
             spawn(kind,e.pos,7.0f,0.21f);
         }
+        // On hard runs a slow second group joins the phase transition.
+        // Give the party the first stagger to punish the boss before the
+        // flank closes. These summons die with it, like the regular brood.
+        if (directorTier()>=2) {
+            const int wing=directorTier()-1+int(std::min(3u,extraDepth(s.depth)/2u));
+            for (int j=0;j<wing;++j)
+                spawn(j==0 ? EnemyKind::Raider : EnemyKind::Hound,e.pos,8.f,.65f+.12f*float(j),j>0);
+        }
         tripBreakers(e);
     }
 

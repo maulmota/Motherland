@@ -1,4 +1,4 @@
-MOTHERLAND    /    OVERDRIVE    /    0.6.2
+MOTHERLAND    /    OVERDRIVE    /    0.6.3
 
 This playtest contains flashing lights and quick camera movement.
 On Windows x64, extract the whole folder and open motherland.exe.
@@ -149,6 +149,19 @@ the letter A, B, C or D. Stop on the terminal pad and hold E or B until
 the fight starts. Solo takes up to 0.5 s. With two or more humans,
 one operator takes 1.5 s and two together take 0.5 s. If you move off, release and try again.
 
+CHECK THE RAID OBJECTIVE
+The map and route offer show what to do before you commit.
+  Survival   Stay inside the dashed ring for 30 seconds of combat.
+             Packs grow and arrive faster at 10 and 20 seconds.
+             Any living human teammate can hold the ring. The clock
+             pauses when everyone leaves. Return to resume it.
+  Bounty     Kill the captain marked in gold. Its escorts retreat.
+  Sweep      Clear every guard, including reinforcements.
+
+Enter seed 24017 for Survival on A and Bounty on B in district one.
+A Vault replaces an ordinary objective. On every fourth district,
+a raid on D can still trigger Blackout, whichever objective you get.
+
 At an open fork in co-op, tap G or click the left stick to call the raid.
 Tap again to call the direct road, then once more to clear your call.
 The crew sees your player number beside your route. Calling a route
@@ -223,6 +236,28 @@ starting area. Enter 24017 for The Salt Divide, 24018 for Brineworks,
 24019 for Glass Reach or 24020 for Iron Wake. Try 24021 for the Obelisk,
 24022 for the Harvester or 24023 for the Glass Widow.
 
+WAVES, DAMAGE AND RECOVERY
+The ranges include enemies still on the way. Damage is relative to
+an ordinary Standard hit in district one. After four clears, the
+two hardest modes keep raising damage at a slower rate.
+
+                 SOLO WAVE 1   MORE PER CLEAR   DAMAGE   POINTS PER CLEAR
+  Story             10-13             2           65%      +7
+  Standard          18-21             7          100%     +12
+  Onslaught         34-37            12          160%     +24 then +16
+  Cataclysm         54-57            17          230%     +34 then +20
+
+The regular wave budget tops out at 248, with up to 116 enemies
+active at once. A radio call can bring more. Damage stops growing
+after 100 clears. Each clear adds 18% of the tier's starting enemy
+health and 20% of its base Renown, before rounding.
+
+A green medpack restores up to 15 HP. Elites can drop one, but the
+drop is no longer guaranteed. Standard and above share a limit of
+one per wave, including the entire 30-second Survival raid. Story
+allows two. Three or four human players add one to the team limit.
+AI crew do not add extra packs. Use caches and healing skills wisely.
+
 PUSH DEEPER
 After victory, Push Deeper changes the district, layout and boss. Enemies
 get stronger and rewards grow. Health refills. Keep your kit, circuit,
@@ -249,7 +284,7 @@ diver, difficulty and crew size. A timed attempt starts in district one
 and needs the same crew size through district four with no AI allies.
 
 PLAY WITH FRIENDS
-Use matching Overdrive 0.6.2 desktop builds. Up to four people can play.
+Use matching Overdrive 0.6.3 desktop builds. Up to four people can play.
 
 Host: Choose Host Co-op, pick a diver and difficulty, then choose Host
 Setup and Start Host. Copy Invite appears in the lobby when ready.

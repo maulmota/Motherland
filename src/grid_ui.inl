@@ -223,6 +223,22 @@ struct GuestHold {
 constexpr const char* guards(int road) {
     return road==RoomCount-2?"Guards join the boss.":"Guards open the next fight.";
 }
+// Use the same zero-based road across the draft, travel offer and survey.
+// A Vault replaces the objective. Blackout changes the subsequent boss.
+std::string raidGoal(const State& s,int road) {
+    switch(raidKind(s,road)) {
+    case RaidKind::Survival: {
+        const int ticks=s.grid.raid && s.room==road+1?s.grid.raidTicks:raidDuration;
+        return format("Survive %ds near the pad",(ticks+59)/60);
+    }
+    case RaidKind::Bounty:return "Hunt the captain";
+    case RaidKind::Sweep:return overdriveUi::vault(s,road)?"Kill Static elite + guards":"Clear all guards";
+    }
+    return {};
+}
+std::string raidPrize(const State& s,int road) {
+    return format(overdriveUi::vault(s,road)?"+%u RENOWN  +2 SCRAP":"+%u RENOWN",raidReward(s.depth,s.difficulty));
+}
 std::string replaceLabel(const State& s) {
     const auto lost=displacedDrive(s.grid,s.seed);
     return lost==Drive::None?"":std::string("Replaces ")+driveSpec(lost).name;
@@ -255,6 +271,7 @@ void preview(const Canvas& c,const State& s,float x,float y) {
     const int road=s.room;
     if(road<0 || road>=RoomCount-1)return;
     const bool treasure=overdriveUi::vault(s,road);
+    const bool blackout=blackoutRoad(s,road);
     const auto d=routeDrive(s,road);
     const auto& spec=driveSpec(d);
     const auto lost=displacedDrive(s.grid,s.seed);
@@ -263,23 +280,21 @@ void preview(const Canvas& c,const State& s,float x,float y) {
     c.fadeH(x,y,553,89,tint(jade,.13f),tint(jade,0));
     c.box(x,y,4,89,jade);
     mark(c,d,x+41,y+44,46,jade);
-    c.tag(format(treasure?"VAULT RAID %c":"OPTIONAL RAID %c",'A'+road),x+80,y+19,21,jade,.8f);
-    c.tag(format(treasure?"+%u RENOWN   +2 BONUS SCRAP":"+%u RENOWN",raidReward(s.depth,s.difficulty)),
-          x+535,y+19,21,amber,.5f,1,treasure?284.f:197.f);
+    c.tag(format(blackout?"BLACKOUT RAID %c":treasure?"VAULT RAID %c":"OPTIONAL RAID %c",'A'+road),
+          x+80,y+19,21,blackout?relay:jade,.8f);
+    c.tag(raidPrize(s,road),x+535,y+19,21,amber,.5f,1,266);
     c.text(capitals(spec.name),x+80,y+45,26,ivory,.6f,0,false,196);
     const auto slot=lost!=Drive::None?capitals(replaceLabel(s)):
         format("TEAM SLOT %d OF 2",rack[0]==Drive::None?1:2);
     c.tag(slot,x+535,y+45,20,lost!=Drive::None?copper:silver,.4f,1,245);
     c.text(spec.effect,x+80,y+70,22,ivory,0,0,false,456);
 
-    const bool blackout=blackoutRoad(s,road);
     const auto hazard=blackout?relay:copper;
     c.fadeH(x+559,y,435,89,tint(hazard,.11f),tint(hazard,0));
     c.box(x+559,y+7,2,75,tint(hazard,.65f));
-    c.tag(blackout?"BLACKOUT":treasure?"VAULT GUARD":"COST",x+584,y+19,21,hazard,.8f);
-    c.tag(cost(s),x+969,y+19,21,heatInterval(s.difficulty)?copper:jade,.5f,1,205);
-    const char* opening=blackout?"Guards join. Boss blocks 50% of damage.":treasure?
-        "Defeat the Static elite and its guards.":road<RoomCount-2 && heatInterval(s.difficulty)?
+    c.text(raidGoal(s,road),x+584,y+19,24,blackout?relay:jade,.2f,0,false,268);
+    c.tag(cost(s),x+969,y+19,21,heatInterval(s.difficulty)?copper:jade,.5f,1,105);
+    const char* opening=blackout?"Guards join. Boss blocks 50% of damage.":road<RoomCount-2 && heatInterval(s.difficulty)?
         "Guards return in a larger first wave.":guards(road);
     c.text(opening,x+584,y+45,23,ivory,0,0,false,390);
     const auto risk=blackout?format(beamCircuit(s)?"Bait its beam through both rings. +%u R.":"Dash both rings. Win for +%u Renown.",
@@ -361,36 +376,36 @@ void offer(const Canvas& c,const State& s,UseHint hint) {
     const int road=s.room-1;
     const bool earned=status(s,road)==Site::Taken;
     const bool treasure=overdriveUi::vault(s,road);
+    const bool blackout=blackoutRoad(s,road);
     const auto d=routeDrive(s,road);
     const auto& spec=driveSpec(d);
-    const float x=c.w*.5f-240;
-    const auto tone=earned?mint:jade;
-    c.shard(x,18,480,71,12,tint(ink,.92f));
+    // Stay inside the ally-plate exclusion and above the crew's route calls.
+    constexpr float width=548;
+    const float x=(c.w-width)*.5f,left=x+68,right=x+width-24;
+    const auto tone=earned?mint:blackout?relay:jade;
+    c.shard(x,18,width,71,12,tint(ink,.92f));
     c.box(x,18,4,71,tone);
-    mark(c,d,x+37,53,41,tone);
-    const auto lost=replaceLabel(s);
-    if(hint.remote && !hint.showHold()) {
-        c.tag(format(treasure?"P%d STARTING VAULT %c":"P%d STARTING RAID %c",hint.remote,'A'+road),x+72,41,21,tone,.5f);
-        c.text(lost.empty()?spec.name:spec.name+std::string("   /   ")+lost,x+72,68,22,ivory,0,0,false,383);
-        progress(c,x+4,84,460,s,0);
+    mark(c,d,x+35,53,41,tone);
+    const auto title=earned?"INSTALLED":format(blackout?"BLACKOUT %c":treasure?"VAULT %c":"RAID %c",'A'+road);
+    c.tag(title+"  /  "+capitals(spec.name),left,earned?41.f:31.f,21,tone,.5f,0,treasure?223.f:300.f);
+    c.tag(raidPrize(s,road),right,earned?41.f:31.f,20,amber,.3f,1,treasure?223.f:144.f);
+    if(earned) {
+        const auto detail=blackout?format(beamCircuit(s)?"Bait beams through both rings for +%u Renown":
+            "Blackout   /   Dash both rings for +%u Renown",blackoutReward(s.depth,s.difficulty)):std::string(guards(road));
+        c.text(detail,left,68,22,blackout?relay:ivory,0,0,false,right-left);
         return;
     }
-    const auto title=earned?"INSTALLED   /   "+capitals(spec.name):
-        format(treasure?"VAULT %c  /  ":"RAID %c   /   ",'A'+road)+capitals(spec.name);
-    c.tag(title,x+72,41,21,tone,.5f,0,233);
-    const auto price=earned?format("+%u RENOWN",raidReward(s.depth,s.difficulty)):
-        heatInterval(s.difficulty) && heatLevel(s)<maxHeat?"COST  +1 TRACE":cost(s);
-    c.tag(price,x+454,41,20,earned?amber:heatInterval(s.difficulty)?copper:silver,.3f,1,139);
-    auto detail=earned || lost.empty()?std::string(guards(road)):
-        lost+"   /   "+(road==RoomCount-2?"Guards join boss":"Guards return");
-    if(treasure)detail="+2 bonus scrap   /   "+(lost.empty()?std::string("Static elite"):lost);
-    const bool blackout=blackoutRoad(s,road);
-    if(blackout) {
-        if(earned)detail=format(beamCircuit(s)?"Bait beams through both rings for +%u Renown":"Blackout   /   Dash both rings for +%u Renown",
-                                blackoutReward(s.depth,s.difficulty));
-        else detail=(lost.empty()?"Blackout":lost)+"   /   50% boss shield";
+    auto goal=raidGoal(s,road);
+    if(hint.remote && !hint.showHold()) {
+        goal=format("P%d starting  /  ",hint.remote)+goal;
+        progress(c,x+4,84,width-20,s,0);
     }
-    c.text(detail,x+72,68,22,blackout?relay:ivory,0,0,false,383);
+    c.text(goal,left,52,23,ivory,0,0,false,351);
+    c.tag(cost(s),right,52,20,heatInterval(s.difficulty)?copper:silver,.3f,1,94);
+    const auto lost=replaceLabel(s);
+    std::string warning=blackout?"Boss blocks 50%  /  Guards join":guards(road);
+    if(!lost.empty())warning+="  /  "+lost;
+    c.text(warning,left,73,20,blackout?relay:silver,0,0,false,right-left);
 }
 // Sample the same event stream as the sound and particle systems, before
 // a guest restores its snapshot or another simulation step clears a hit.
@@ -503,26 +518,37 @@ void terminal(const Canvas& c,Vector2 a,int road,Site site,bool treasure=false) 
     } else if(active)DrawRing(c.xy(a.x,a.y),(r+3)*c.s,(r+5)*c.s,0,360,28,tint(color,.65f));
 }
 void legend(const Canvas& c,const State& s,float x,float y) {
-    c.line(x-236,y,x-189,y,3,amber);
-    c.diamond(x-212,y,11,amber);
-    c.tag("DIRECT",x-176,y,20,ivory,.5f);
-    dashed(c,{x-66,y},{x-17,y},jade,true);
-    c.tag("BLACKSITE",x-5,y,20,jade,.5f);
+    c.line(x-289,y,x-252,y,3,amber);
+    c.diamond(x-270,y,11,amber);
+    c.tag("DIRECT",x-241,y,20,ivory,.5f);
+    dashed(c,{x-159,y},{x-119,y},jade,true);
+    c.tag("BLACKSITE",x-108,y,20,jade,.5f);
+    c.tag(format("+%u RENOWN",raidReward(s.depth,s.difficulty)),x+114,y,19,amber,.2f,1,124);
     c.tag(heatInterval(s.difficulty) && heatLevel(s)<maxHeat?"+1 TRACE ON CLEAR":cost(s),
-          x+292,y,20,heatInterval(s.difficulty)?copper:jade,.3f,1,174);
+          x+289,y,19,heatInterval(s.difficulty)?copper:jade,.2f,1,158);
 }
 void table(const Canvas& c,const UiFrame& f,float x,float y,bool pad) {
     overdriveUi::surveyAction(c,f,pad);
     const auto& s=f.world;
     const auto hint=interaction(f);
     const float left=x-289,right=x+289;
-    auto row=[&](Drive d,Color tone,std::string_view label,bool treasure=false) {
+    auto row=[&](Drive d,Color tone,std::string_view label,int road=-1) {
         const auto& spec=driveSpec(d);
         mark(c,d,left+63,y+10,36,tone);
-        c.text(capitals(spec.name),left+95,y,23,tone,.6f,0,false,193);
-        c.tag(label,right,y,19,tone,.7f,1,279);
-        if(treasure)c.tag("+2 SCRAP",left+95,y+24,20,amber,.3f,0,91);
-        c.text(spec.effect,left+(treasure?198:95),y+24,22,ivory,0,0,false,treasure?375.f:478.f);
+        c.text(capitals(spec.name),left+92,y,23,tone,.4f,0,false,122);
+        // Keep the action and the input hint in separate columns. A hold
+        // starts the raid, while a Survival clock runs inside it.
+        const bool treasure=overdriveUi::vault(s,road),blackout=blackoutRoad(s,road);
+        if(road>=0) {
+            const float statusWidth=std::min(170.f,c.measure(label,19,.2f,true));
+            c.text(raidGoal(s,road),left+226,y,21,blackout?relay:jade,0,0,false,340-statusWidth);
+        }
+        c.tag(label,right,y,19,tone,.2f,1,170);
+        const char* modifier=treasure?"Vault / +2 scrap":blackout?"Blackout / 50% boss shield":"";
+        const float badge=treasure?134.f:blackout?177.f:0.f;
+        const float effectWidth=right-(left+92)-(badge>0?badge+8:0);
+        c.text(spec.effect,left+92,y+24,22,ivory,0,0,false,effectWidth);
+        if(badge>0)c.text(modifier,right,y+24,20,blackout?relay:amber,0,1,false,badge);
         y+=57;
     };
     for(int i=0;i<RoomCount-1;++i) {
@@ -536,14 +562,14 @@ void table(const Canvas& c,const UiFrame& f,float x,float y,bool pad) {
         if(site==Site::Open) {
             const int required=terminalHoldTicks(s);
             if(hint.showHold())state=hint.remote?format("HOLD %s TO HELP P%d",pad?"B":"E",hint.remote):
-                format("HOLD %s %.1fs TO RAID",pad?"B":"E",required*TickDt);
+                format("HOLD %s %.1fs",pad?"B":"E",required*TickDt);
             else if(hint.stop)state="STOP ON THE PAD";
             else if(hint.remote)state=format("P%d STARTING RAID",hint.remote);
             else if(displacedDrive(s.grid,s.seed)!=Drive::None)state=capitals(replaceLabel(s));
             if(s.grid.hold)c.box(left+95,y+41,479*fraction(s.grid.hold,float(required)),3,jade);
         }
-        if(treasure)state="VAULT / "+state;
-        row(routeDrive(s,i),siteInk(site),state,treasure);
+        const bool showGoal=site==Site::Ahead || site==Site::Open || site==Site::Raid;
+        row(routeDrive(s,i),siteInk(site),state,showGoal?i:-1);
     }
     if(hasDrive(s,s.grid.legacy)) {
         c.icon(Mark::Check,left+14,y+10,21,amber);

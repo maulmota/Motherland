@@ -87,6 +87,18 @@ inline Input travel(const State& s,const Map& map,int slot,std::uint8_t siteMask
 }
 
 using Sight=std::array<bool,MaxEnemies>;
+// A visible captain ends the raid. Lose the preference behind cover or
+// outside the crew's normal sight range, never the ability to fight back.
+inline int visibleCaptain(const State& s,const Map& map,const Player& p) {
+    if(!s.grid.raid || !s.grid.raidTarget)return -1;
+    for(int i=0;i<s.enemyCount;++i) {
+        const auto& e=s.enemies[i];
+        if(e.id==s.grid.raidTarget && e.hp>0 && e.action!=EnemyAction::Dead &&
+           dist(p.pos,e.pos)<=16.f+e.radius && map.clearSegment(p.pos,e.pos))return i;
+    }
+    return -1;
+}
+
 inline bool priority(const Enemy& e) {
     return e.kind==EnemyKind::Boss || (e.kind==EnemyKind::Elite && e.hp>=80.f);
 }
@@ -433,6 +445,8 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
     // Another seat may have started the raid, regardless of our route.
     const bool raid=s.grid.raid && s.room>0;
     const Room& arena=raid ? map.sites[s.room-1] : map.rooms[s.room];
+    const bool survival=raid && raidKind(s,s.room-1)==RaidKind::Survival;
+    const int captain=visibleCaptain(s,map,p);
 
     // Nearby melee takes precedence. Interrupt a shooter lining up a burst
     // or a beam when it is almost as close. Use a route for hidden enemies.
@@ -441,11 +455,12 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
     Sight visible{};
     for(int i=0;i<s.enemyCount;++i) {
         const auto& e=s.enemies[i];
-        if(e.hp<=0)continue;
+        if(e.hp<=0 || (captain>=0 && i!=captain))continue;
         const float d=dist(e.pos,p.pos)-e.radius;
+        if(survival && d>p.reach && dist(e.pos,arena.center)>raidReach(arena))continue;
         visible[i]=map.clearSegment(p.pos,e.pos);
         if(!visible[i]) {
-            if(d<detour){hidden=i;detour=d;}
+            if(!survival && d<detour){hidden=i;detour=d;}
             continue;
         }
         if(d<5.f)++pack;
@@ -552,6 +567,18 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
                 in.move=to;
             }
             if(foe.pattern==2)in.move=-to;
+        }
+    }
+
+    // Leave room for delayed steering at the edge of the hold. When the
+    // clock stops, break off even an in-range attack to run back inside.
+    if(survival) {
+        const bool paused=!raidOccupied(s,map);
+        const float step=in.dash ? diverDashDistance(p.diver) : 1.5f;
+        if(paused || dist(p.pos+capped(in.move)*step,arena.center)>raidReach(arena)) {
+            in.move=approach(map.pathWaypoint(p.pos,arena.center)-p.pos);
+            in.dash=false;
+            if(paused)in.attack=in.cast=in.ultimate=false;
         }
     }
 

@@ -819,14 +819,18 @@ struct Sim::Impl {
         auto& m=motor[slot];
         if(!living(p) || m.pending.allowance)return;
         if(p.invuln>0){perfect(slot,from);return;}
-        if(p.diver==Diver::Rook && ((p.action==Action::Attack && p.phase<diverAttackEnd(p.diver,p.combo))
-                                || (p.action==Action::Cast && p.phase<diverCastPhase(p.diver))))
-            damage*=.70f;
         // A lone diver has to survive all of the extra attacks without a
         // rescue. Keep ground hazards and bargain costs at full strength.
         if(avoidable && poweredArena() && s.depth<=4 && party==1)damage*=.78f;
         damage*=districtDamage(s.depth,s.difficulty)*(p.risk==0?1.25f:1.f);
         if(afflicted(p,Affix::Rupture))damage*=1.30f;
+        if(p.diver==Diver::Rook && ((p.action==Action::Attack && p.phase<diverAttackEnd(p.diver,p.combo))
+                                || (p.action==Action::Cast && p.phase<diverCastPhase(p.diver)))) {
+            // On the hard tiers the shield takes the full impact. Swing
+            // armour still saves 30% of the damage that reaches Rook.
+            const float protectedPart=directorTier()>=2 ? std::max(0.f,damage-p.shield) : damage;
+            damage-=.30f*protectedPart;
+        }
         // Freeze the hit at the collision tick. Only a server-accepted dash
         // within a bounded one-way flight can cancel it. Continuous ground
         // damage, self-inflicted risks and uncancellable swings never wait.
@@ -992,8 +996,13 @@ struct Sim::Impl {
             }
         }
         const bool elite = e.kind==EnemyKind::Elite;
-        if (elite || dice.pick(8)==0) drop(PickupKind::Heal,e.pos);
-        else if (dice.pick(6)==0) drop(PickupKind::Energy,e.pos);
+        // Even an elite is a chance, not a guaranteed refill. Charge the
+        // wave on drop so collecting it cannot restart the loot budget.
+        const int roll=dice.pick(difficultyTuning(s.difficulty).waves.healOdds);
+        if (roll<(elite ? 3 : 1) && director.healsDropped<healDropLimit(s.difficulty,people())) {
+            drop(PickupKind::Heal,e.pos);
+            ++director.healsDropped;
+        } else if (dice.pick(6)==0) drop(PickupKind::Energy,e.pos);
     }
 
     void stagger(int i, float duration) {
@@ -1267,6 +1276,7 @@ struct Sim::Impl {
         s.enemyCount = kept;
         const int lead = firstLiving();
         if(lead<0){defeat();return;}
+        if(updateRaidObjective())return;
         updateDirector();
         if (s.remaining==0 && !reinforcementsPending()) {
             if (nextWave<=0) {

@@ -6,11 +6,11 @@ Players can mix Vesper, Rook and Sable or bring the same diver with different ki
 
 ## Start a run
 
-The **0.6.2** desktop plays with the **0.6.1** dedicated server using **Manual / LAN or Server**. For a normal internet invitation use [Host Co-op](Internet.md) instead.
+The **0.6.3** desktop plays with the **0.6.3** dedicated server using **Manual / LAN or Server**. For a normal internet invitation use [Host Co-op](https://github.com/maulmota/Motherland/blob/v0.6.3/docs/Internet.md) instead.
 
 Use a trusted private network and send the invite privately. Invites and reconnect tickets travel in plain text.
 
-Extract the matching Windows x64, Apple Silicon or Linux x86-64 archive on a machine your party can reach. Download the [0.6.1 server](https://github.com/maulmota/Motherland/releases/tag/v0.6.1) for your system. The console should show compatibility code `a89063bb`. The example below waits for four people in The Salt Divide.
+Extract the matching Windows x64, Apple Silicon or Linux x86-64 archive on a machine your party can reach. Download the [0.6.3 server](https://github.com/maulmota/Motherland/releases/tag/v0.6.3) for your system. The console should show compatibility code `ef885504`. The example below waits for four people in The Salt Divide.
 
 ```sh
 ./motherland_server --listen --seed 24017 --party 4 --difficulty onslaught

@@ -64,6 +64,8 @@
         for(auto& u:use)if(u==Use::Terminal)u=Use::Spent;
         raidSeat=i;
         g.raid=true;
+        g.raidTicks=raidKind(s,s.room-1)==RaidKind::Survival ? raidDuration : 0;
+        g.raidTarget=0;
         s.wave=0;
         // An inherited mine on the road should never ambush the new garrison.
         s.hazardCount=0;
@@ -96,6 +98,8 @@
         s.enemyCount=s.remaining=s.reinforcements=s.hazardCount=0;
         s.call={};
         s.grid.raid=false;
+        s.grid.raidTicks=0;
+        s.grid.raidTarget=0;
         s.wave=0;
         raidSeat=-1;
         nextWave=0;

@@ -6,17 +6,25 @@ The city was ordered to shut down. Years later, it’s still growing back.
 
 Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
 
-**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.2/Motherland-0.6.2-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.2/Motherland-0.6.2-macOS-arm64.zip)**
+**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.3/Motherland-0.6.3-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.3/Motherland-0.6.3-macOS-arm64.zip)**
 
-[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.2)
+[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.3)
 
-## Overdrive 0.6.2 · Internet invites
+## Overdrive 0.6.3 · Last Stand
+
+**Try seed 24017.** After the first fight, take the green road to **A** and hold **E** or gamepad **B** on the terminal. Stay inside the ring for 30 seconds. Every ten seconds the packs get bigger and arrive faster. If the last human leaves the ring, the clock pauses until someone returns.
+
+![Rook holds the pad during a Survival raid](design/visuals/063-survival.png)
+
+On **B**, go straight for the captain with the gold nameplate. In a **Sweep**, clear every guard. You can see your objective, reward and Trace cost before you commit. The gold road skips the raid.
+
+**Push Deeper** previews the next wave and enemy damage. Cataclysm starts at 54–57 enemies in the first solo wave and adds 17 per clear until the regular wave cap. Healing drops are scarce. Standard and above share a limit of one medpack per solo wave, even during the whole Survival timer. [Difficulty and recovery guide](docs/How-to-play.txt) · [Bounty screenshot](design/visuals/063-bounty.png) · [Next district preview](design/visuals/063-deeper.png)
 
 **Play over the internet.** One of you chooses **Host Co-op → pick a diver → Host Setup → Start Host → Copy Invite**. Send that line privately. Your friend chooses **Join Co-op → pick a diver → Join Setup → Paste Invite**. Your PC or Mac runs the game. No VPN, port forwarding or separate server is required. [See both screens](docs/Internet.md).
 
 Two friends can bring two AI teammates, and a late arrival can take over a companion's seat. In combat, press **G** to mark a target for your crew. If a diver goes down, cover the rescue with their drone.
 
-Try seed **24009** for a convoy job. Break the carrier and grab its cargo within three seconds. Win a street job to power your reactor, then hunt four new tyrants on the way to the Arcology. [Start a co-op run](#bring-friends) · [Read the release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.2)
+Try seed **24009** for a convoy job. Break the carrier and grab its cargo within three seconds. Win a street job to power your reactor, then hunt four new tyrants on the way to the Arcology. [Start a co-op run](#bring-friends) · [Read the release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.3)
 
 ## Play your first run
 
@@ -25,7 +33,7 @@ Download the ZIP for your computer. The **Source code** links on the release pag
 | Platform | Start here |
 | --- | --- |
 | **Windows x64** | Extract the entire folder. Open **motherland.exe** with the **assets** folder beside it. You’ll need a graphics driver with OpenGL 3.3. The executable is unsigned. |
-| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.6.2/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
+| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.6.3/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
 
 Choose **Solo Run → Rook → Standard**. Press **G** in the gallery to bring an AI ally or cycle through crew sizes. Use **F** to swap a single partner. Enter **24022** for an expedition through Brineworks, or leave the seed empty for a surprise. Start with a hammer swing from close range. That builds a shield, and a broken shield knocks back the enemies around you.
 
@@ -64,7 +72,7 @@ After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into
 
 ## Bring friends
 
-Use the same **0.6.2** download. Choose **AI Crew 2** on the host to fill a two-person run with two companions. Wait until your friend arrives, then resume and move to start the fight.
+Use the same **0.6.3** download. Choose **AI Crew 2** on the host to fill a two-person run with two companions. Wait until your friend arrives, then resume and move to start the fight.
 
 The host runs the simulation. The game uses an encrypted peer connection and automatically switches to an encrypted relay when it cannot establish a direct path. The [public relay pool](https://docs.iroh.computer/relays/rate-limiting) is rate-limited and intended for playtests. Send the invite only to people you trust.
 

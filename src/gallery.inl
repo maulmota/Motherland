@@ -214,7 +214,8 @@ struct Gallery {
             c.text(difficultyName(Difficulty(i)),rect.x+rect.width*.5f,rect.y+27,25,active||hot?amber:ivory,
                    .15f,.5f,false,rect.width-10);
         }
-        c.text(difficultyDescription(difficulty),x,y+665,23,silver,0,0,false,484);
+        c.text("Wave 1    "+openingRange(1,difficulty,1+bots,bots)+format(" foes    /    %d%% enemy damage",attackPercent(1,difficulty)),
+               x,y+665,23,silver,0,0,false,484);
         if(bots==1) {
             const auto r=partnerArea(g);
             const bool hover=!editing && !pad && CheckCollisionPointRec(c.mouse(),r);

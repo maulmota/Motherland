@@ -106,6 +106,7 @@ void checkGrid(const State& view, const State& sent) {
     const auto& b = sent.grid;
     CHECK(a.ticks == b.ticks && a.taken == b.taken && a.legacy == b.legacy);
     CHECK(a.raid == b.raid && a.hold == b.hold && a.operatorSlot == b.operatorSlot);
+    CHECK(a.raidTicks==b.raidTicks && a.raidTarget==b.raidTarget);
     CHECK(a.rallyTicks == b.rallyTicks && a.traceTicks == b.traceTicks && a.relays == b.relays);
     CHECK(a.calls == b.calls);
     CHECK(a.choiceTicks == b.choiceTicks && heatLevel(view) == heatLevel(sent));
@@ -701,6 +702,35 @@ void snapshotFlags() {
             CHECK(p.combo == i && p.tune == batch % 4 && p.castingUltimate == (batch >= 4));
         }
     }
+    // A joiner must see live countdown/target, including progress and
+    // the first subsequent frame without either optional field.
+    state.seed=state.runSeed=24017;
+    state.depth=1;
+    state.room=1;
+    state.grid={};
+    state.grid.raid=true;
+    state.grid.raidTicks=raidDuration;
+    auto raidSnapshot=[&] {
+        state.tick+=3;
+        host.publish(state);
+        State view{};
+        WAIT(guest.receive(view));
+        CHECK(view.tick==state.tick && view.room==state.room);
+        checkGrid(view,state);
+    };
+    CHECK(raidKind(state,0)==RaidKind::Survival);
+    raidSnapshot();
+    state.grid.raidTicks-=3;
+    raidSnapshot();
+    state.room=2;
+    state.grid.raidTicks=0;
+    state.enemies[1].kind=EnemyKind::Elite;
+    state.grid.raidTarget=state.enemies[1].id;
+    CHECK(raidKind(state,1)==RaidKind::Bounty);
+    raidSnapshot();
+    state.grid={};
+    state.phase=RunPhase::Travel;
+    raidSnapshot();
     // Solo is determined by active players, even for a sparse seat assignment.
     state.players = {};
     state.players[guest.slot()].active = true;
@@ -821,7 +851,7 @@ void relayPriority() {
 }
 
 void failedSnapshot() {
-    for (int bad = 0; bad < 138; ++bad) {
+    for (int bad = 0; bad < 144; ++bad) {
         Net host, guest;
         CHECK(host.host(0, {}, true));
         auto pump = [&] { host.poll(); guest.poll(); };
@@ -1001,6 +1031,16 @@ void failedSnapshot() {
         if (bad == 135) state.players[0].linkTicks = 255;
         if (bad == 136) state.players[0].scrap = 128; // Would alias a link.
         if (bad == 137) state.players[0].scrap = 255;
+        if (bad >= 138) {
+            state.seed=state.runSeed=24017;
+            state.depth=1;
+            state.room=1;
+            state.grid.raid=bad!=138 && bad!=139;
+            if (bad==138 || bad==140 || bad==141) state.grid.raidTicks=raidDuration;
+            if (bad==139 || bad==140 || bad==142) state.grid.raidTarget=42;
+            if (bad==141) state.room=2; // Bounty cannot carry time.
+            if (bad==143) state.grid.raidTicks=raidDuration+1;
+        }
         if (state.grid.hold || state.grid.operatorSlot) state.phase = RunPhase::Travel;
         host.publish(state);
         CHECK(!host.connected() && host.stats().encodeFailures == 1 && host.stats().snapshotsSent == 0);

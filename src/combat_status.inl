@@ -127,7 +127,9 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int 
         if(std::abs(x-c.w*.5f)<314 && y<(street && s.call.phase!=CallPhase::Quiet?218.f:
             bossFight(s)?181.f:overdriveUi::centerBusy(s)?146.f:106.f))continue;
         if(x>417 && x<954 && y>c.h-176)continue;
-        bool badge=a!=Affix::None && e.kind==EnemyKind::Elite && used<int(shown.size());
+        // A bounty carries its affix in the captain plate above its health.
+        const bool captain=s.grid.raidTarget && s.grid.raidTarget==e.id;
+        bool badge=!captain && a!=Affix::None && e.kind==EnemyKind::Elite && used<int(shown.size());
         for(int j=0;j<used && badge;++j)
             if(std::abs(x-shown[j].x)<120.f && std::abs(y-shown[j].y)<37.f)badge=false;
         if(badge) {
@@ -138,7 +140,7 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int 
             c.tag(affixName(a),x-26,y-18,18,hue,.6f,0,76);
         }
         if(locked){
-            const float yy=s.call.marks(e.id)?y-53:badge?y-43:y-13;
+            const float yy=s.call.marks(e.id) || captain?y-53:badge?y-43:y-13;
             for(int j=0;j<4;++j) {
                 const float xx=x+(j-1.5f)*14;
                 c.diamond(xx,yy,11,ink);

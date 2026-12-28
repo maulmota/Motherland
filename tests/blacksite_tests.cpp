@@ -129,7 +129,8 @@ void deploymentAndRewards() {
         assert(!s.grid.hold && !s.grid.operatorSlot && !s.grid.taken);
         assert(cues(s,Reaction::RaidStart)==1 && s.enemyCount>0);
         const int budget=s.remaining+s.reinforcements;
-        for(int t=0;s.grid.raid && t<480;++t) {
+        const int limit=s.grid.raidTicks?raidDuration:480;
+        for(int t=0;s.grid.raid && t<limit;++t) {
             for(int i=0;i<s.enemyCount;++i) {
                 auto& e=s.enemies[i];
                 if(e.hp<=0)continue;
@@ -173,7 +174,8 @@ void vacantRaid() {
             assert(ally.hp==0 && ally.action==Action::Down && ally.invuln==0);
             assert(ally.renown==37);
         }
-        for(int i=0;s.grid.raid && i<480;++i){
+        const int limit=s.grid.raidTicks?raidDuration:480;
+        for(int i=0;s.grid.raid && i<limit;++i){
             for(int j=0;j<s.enemyCount;++j){
                 auto& e=s.enemies[j];
                 if(e.hp<=0)continue;

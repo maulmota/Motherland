@@ -2,8 +2,8 @@
     // consumes a ticket and a dead body fading out cannot eat the next group.
     enum class Crew { Outlaws, Crossfire, Kennel, Convoy, Salvage, Breach };
     struct Director {
-        int room{}, wave{}, base{}, rosterSize{}, group{}, ticks{}, limit{}, failures{};
-        int elites{}, callerGroup{-1}, heat{};
+        int room{}, wave{}, base{}, budget{}, group{}, ticks{}, limit{}, failures{};
+        int elites{}, callerGroup{-1}, heat{}, healsDropped{};
         // One short catch-up window after a genuine hit streak per wave.
         bool respite{};
         bool forfeit{}, escortSent{};
@@ -116,11 +116,11 @@
 
     int directorTier() const { return validDifficulty(s.difficulty) ? int(s.difficulty) : 1; }
 
-    int waveBudget(int players) const {
-        const int extra=std::max(0,players-1);
-        const int weight=2*extra-std::min(botCount(),extra);
-        return std::min(248,director.base+director.base*weight/8);
+    int waveBudget() const {
+        return partyWave(director.base,s.difficulty,party,botCount(),s.grid.raid);
     }
+
+#include "raids.inl"
 
     // Each stolen device belongs to a different faction. Learn who guards
     // one by recognising its silhouette, before making a route commitment.
@@ -223,7 +223,7 @@
         s.reinforcements+=call.strength;
         // The existing placement and admission rules also govern backup.
         // Even a lone escapee can summon a new pack after the queue emptied.
-        director.limit=std::min(116,director.limit+call.strength);
+        director.limit=std::min(maxLiveWave,director.limit+call.strength);
         director.ticks=1;
     }
 
@@ -238,6 +238,8 @@
             return {vanguard[index]};
         }
         if (d.group==0 && index<2 && (s.grid.raid || returningGuards())) {
+            if (!index && s.grid.raid && raidKind(s,s.room-1)==RaidKind::Bounty)
+                return {K::Elite};
             const auto detail=securityDetail();
             return {index==0 ? detail.keeper : detail.escort};
         }
@@ -257,6 +259,14 @@
             case Crew::Salvage:  return {index==1 ? K::Drone : index==2 ? K::Hexer : K::Hound};
             case Crew::Breach:   return {index==0 ? K::Brute : index==1 ? K::Hexer : K::Raider};
             }
+        }
+        // Alternate flanking infantry and a heavy that punishes standing
+        // still. Keep the first formation and small raid decks readable.
+        if (d.group && !s.grid.raid) {
+            if (directorTier()>=2 && index==6 && (d.group%2 || party>1))
+                return {d.crew==Crew::Convoy ? K::Gunner : d.crew==Crew::Kennel ? K::Spitter : K::Raider};
+            if (directorTier()==3 && index==9 && d.group%2==0)
+                return {d.crew==Crew::Breach ? K::Warden : K::Breaker};
         }
         const int roll = d.schedule.pick(100);
         if (d.crew==Crew::Kennel || roll<63) return {K::Hound,true};
@@ -295,7 +305,7 @@
 
     void sendGroup() {
         auto& d = director;
-        const int budget = waveBudget(d.rosterSize);
+        const auto& tuning=difficultyTuning(s.difficulty).waves;
         const int space = std::min(MaxEnemies-s.enemyCount,d.limit-s.remaining);
         // Wait for a real opening instead of spawning a lone specialist on
         // every kill. Dead actors still occupy array slots during their fade.
@@ -303,12 +313,13 @@
         const bool gate = d.group==0 && s.room==0 && s.wave==1;
         d.crew = gate ? Crew::Outlaws : nextCrew();
         if (d.group>0) d.angle += d.turn*d.schedule.range(1.0f,2.5f);
-        const int batch = d.group==0 ? std::min(42,6+budget/4)
-                                    : std::min(28,4+budget/9+d.schedule.pick(4));
+        const int batch = d.group==0 ? std::min(42,6+d.budget/4+tuning.groupBonus)
+                                    : std::min(28,4+d.budget/9+d.schedule.pick(4)+tuning.groupBonus);
         // Fold a small tail into the group instead of stranding one enemy.
         const int desired = d.group==0 ? std::min(batch,s.reinforcements-4)
                                      : s.reinforcements-batch<4 ? s.reinforcements : batch;
-        const int count = std::min(space,s.grid.raid?std::min(s.reinforcements,6):desired);
+        const int raidBatch=s.grid.raidTicks ? s.reinforcements : std::min(s.reinforcements,6);
+        const int count = std::min(space,s.grid.raid ? raidBatch : desired);
         int sent = 0;
         for (int i=0; i<count; ++i) {
             const Entry entry = streetEntry(i,arrival(i));
@@ -316,6 +327,7 @@
             const float delay = 0.078f*float(i%6)+(i>5 ? 0.14f : 0.0f);
             if (!placeEnemy(entry.kind,rallyPoint(i),scatter,delay,entry.small,gate)) break;
             armVault(i,s.enemies[s.enemyCount-1]);
+            armCaptain(i,s.enemies[s.enemyCount-1]);
             if (entry.kind==EnemyKind::Elite && d.elites>0) --d.elites;
             if(d.group==d.callerGroup && i==2)deployCaller(s.enemies[s.enemyCount-1]);
             --s.reinforcements;
@@ -333,10 +345,15 @@
         }
         d.failures=0;
         ++d.group;
+        if(s.grid.raidTicks) {
+            d.ticks=survivalPulse().interval+d.schedule.pick(10);
+            queuePulse();
+            return;
+        }
         // The cadence deliberately varies even if the party kites forever.
         // Between 0.8 s at peak pressure and 4.4 s for an early Story group.
         const int depth = int(std::min(s.depth-1u,30u));
-        d.ticks = std::max(48,192-36*directorTier()-6*depth-5*s.room+d.schedule.pick(73));
+        d.ticks = std::max(48,tuning.interval-6*depth-5*s.room+d.schedule.pick(tuning.jitter));
         if (d.crew==Crew::Kennel) d.ticks=std::max(48,d.ticks*3/4);
         if (s.grid.raid)d.ticks=std::min(108,d.ticks);
         d.ticks=std::max(48,d.ticks-d.heat*5);
@@ -364,12 +381,13 @@
         if (!reinforcementsPending()) return;
         auto& d = director;
         // The local seat is constructed before the host knows its roster.
-        // Raise the current wave budget once per new high-water mark. A
-        // reconnect cannot buy the same extra group again.
-        if (party>d.rosterSize) {
-            s.reinforcements += waveBudget(party)-waveBudget(d.rosterSize);
-            d.rosterSize=party;
-            d.limit=std::min(s.grid.raid?15:116,std::max(d.limit,waveBudget(party)));
+        // Track the largest paid budget, not just occupied seats. A human
+        // can take over a bot slot, then reconnect without buying it twice.
+        const int requested=waveBudget();
+        if (requested>d.budget) {
+            s.reinforcements+=requested-d.budget;
+            d.budget=requested;
+            d.limit=std::min(s.grid.raid?maxLiveRaid:maxLiveWave,std::max(d.limit,requested));
         }
         // A fast kill earns an immediate new tell, never an empty wait.
         if (--d.ticks<=0 || (s.remaining==0 && !d.failures)) sendGroup();
@@ -386,7 +404,6 @@
         auto& d = director;
         d.room=s.room;
         d.wave=s.wave;
-        d.rosterSize=std::max(1,party);
         d.heat=heatLevel(s);
         const std::uint32_t waveKey = s.seed ^ (s.grid.raid?0x7243a591u:0u) ^ (s.depth*0x27d4eb2du)
                                     ^ (std::uint32_t(4*s.room+s.wave)*0xd6e8feb9u);
@@ -395,16 +412,21 @@
         d.traits = Dice{waveKey^0x79c22ab9u};
         s.reinforcements = 0;
         if (s.grid.raid) {
-            // No further waves or radio debt. The last road still has a full
-            // security crew before the independent boss fight.
+            // Survival replaces its queue after every pulse. A Bounty
+            // ends on the captain. Only a Sweep requires every last guard.
             s.waveTotal=1;
-            d.base=7+2*directorTier()+s.room+d.heat+int(std::min(s.depth-1u,8u));
-            d.limit=std::min(15,waveBudget(d.rosterSize));
+            const int tier=directorTier();
+            const int depth=int(std::min(s.depth-1u,12u));
+            d.base=7+2*tier+s.room+d.heat+std::min(depth,8);
+            if(tier>=2)d.base+=(tier-1)*(3+depth/2);
+            d.budget=waveBudget();
+            d.limit=std::min(maxLiveRaid,d.budget);
             const auto along=map.rooms[s.room].center-s.objective;
             d.angle=yaw(along)+d.schedule.range(-.55f,.55f);
             d.turn=d.schedule.pick(2)?1.f:-1.f;
             d.elites=directorTier()>0 && (s.room>=3 || d.heat>=2 || directorTier()>=2) ? 1:0;
-            s.reinforcements=waveBudget(d.rosterSize);
+            s.reinforcements=d.budget;
+            if(s.grid.raidTicks)queuePulse();
             sendGroup();
             return;
         }
@@ -422,9 +444,7 @@
             // larger queue trades the intermission for extra pressure.
             s.waveTotal = s.room==0 ? 2 : bonus ? 3 : (s.room==2 && draw>=68 ? 1 : 2);
         }
-        constexpr int opening[]{10,14,22,30};
-        constexpr int gained[]{2,5,8,11};
-        d.base = opening[tier]+(2+tier)*s.room+2*(s.wave-1)+gained[tier]*depth+d.schedule.pick(4);
+        d.base = baseWave(s.depth,s.difficulty)+(2+tier)*s.room+2*(s.wave-1)+d.schedule.pick(waveSpread+1);
         if (s.waveTotal==1) d.base += d.base*3/4;
         // Add a fifth to the opening crew before heat and the normal party
         // scaling. Story gets the returning detail at its original size.
@@ -432,15 +452,16 @@
         // Fixed at the start of this wave. Heat increases body count and
         // shifts the mix without speeding up already-telegraphed attacks.
         if(s.room>0)d.base+=d.heat*traceWaveBonus(s.difficulty);
-        d.limit = std::min(116,waveBudget(d.rosterSize));
+        d.budget=waveBudget();
+        d.limit=std::min(maxLiveWave,d.budget);
         d.angle = d.schedule.range(-pi,pi);
         d.turn = d.schedule.pick(2) ? 1.0f : -1.0f;
         const bool last = s.wave==s.waveTotal;
         const bool champion = (last && s.room>=1) || (s.room>0 && tier>=2)
-                           || (tier==3 && last) || depth>=2;
+                           || tier==3 || (tier==2 && last) || depth>=2;
         d.elites = champion ? 1+std::min(3,(tier+depth+s.room/2)/6) : 0;
         if(s.room>0 && last && d.heat>=eliteTrace)d.elites=std::min(d.elites+1,4);
-        s.reinforcements = waveBudget(d.rosterSize);
+        s.reinforcements = d.budget;
         scheduleCall();
         sendGroup();
         beginStreet();
