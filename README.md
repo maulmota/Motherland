@@ -6,25 +6,27 @@ The city was ordered to shut down. Years later, it’s still growing back.
 
 Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
 
-**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.3/Motherland-0.6.3-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.3/Motherland-0.6.3-macOS-arm64.zip)**
+**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.4/Motherland-0.6.4-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.4/Motherland-0.6.4-macOS-arm64.zip)**
 
-[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.3)
+[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.4)
 
-## Overdrive 0.6.3 · Last Stand
+## 0.6.4 · Breaking Point
 
-**Try seed 24017.** After the first fight, take the green road to **A** and hold **E** or gamepad **B** on the terminal. Stay inside the ring for 30 seconds. Every ten seconds the packs get bigger and arrive faster. If the last human leaves the ring, the clock pauses until someone returns.
+**Rook, seed 24017, difficulty 5.** In the first solo wave of **INSANE**, 162–171 attackers arrive in groups. Make it to sector 05 and three guardians share the arena. Kill the last one to clear it. For a gentler first run, try **Standard**.
 
-![Rook holds the pad during a Survival raid](design/visuals/063-survival.png)
+![Rook fights the three guardians of the Choir of Rust on INSANE](design/visuals/064-guardians.png)
 
-On **B**, go straight for the captain with the gold nameplate. In a **Sweep**, clear every guard. You can see your objective, reward and Trace cost before you commit. The gold road skips the raid.
+**Keep every imprint.** Push deeper with your full build. Repeat a card to rank it up with smaller gains. There are 30 cards, 88 ranks and 15 links. Try **Rivet + Slipguard** to turn a perfect dodge into a shortcut to the fourth hit. [See every pair and cap](docs/Imprints.md).
 
-**Push Deeper** previews the next wave and enemy damage. Cataclysm starts at 54–57 enemies in the first solo wave and adds 17 per clear until the regular wave cap. Healing drops are scarce. Standard and above share a limit of one medpack per solo wave, even during the whole Survival timer. [Difficulty and recovery guide](docs/How-to-play.txt) · [Bounty screenshot](design/visuals/063-bounty.png) · [Next district preview](design/visuals/063-deeper.png)
+**Press N on the main menu** for all 11 versions of the [changelog](CHANGELOG.md). **F8** on the title or pause screen turns on [private run history](docs/RunHistory.md). It starts off on new profiles and saves only to your device.
+
+**Try a raid.** On seed 24017, take the green road to A after the first fight and hold **E** or controller **B** at the terminal. Keep one human in the ring for 30 seconds. On B, hunt the captain with the gold nameplate. The gold road skips the raid. [Survival](design/visuals/063-survival.png) · [Bounty](design/visuals/063-bounty.png)
 
 **Play over the internet.** One of you chooses **Host Co-op → pick a diver → Host Setup → Start Host → Copy Invite**. Send that line privately. Your friend chooses **Join Co-op → pick a diver → Join Setup → Paste Invite**. Your PC or Mac runs the game. No VPN, port forwarding or separate server is required. [See both screens](docs/Internet.md).
 
 Two friends can bring two AI teammates, and a late arrival can take over a companion's seat. In combat, press **G** to mark a target for your crew. If a diver goes down, cover the rescue with their drone.
 
-Try seed **24009** for a convoy job. Break the carrier and grab its cargo within three seconds. Win a street job to power your reactor, then hunt four new tyrants on the way to the Arcology. [Start a co-op run](#bring-friends) · [Read the release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.3)
+Try seed **24009** for a convoy job. Break the carrier and grab its cargo within three seconds. Win a street job to power your reactor, then hunt four new tyrants on the way to the Arcology. [Start a co-op run](#bring-friends) · [Read the release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.4)
 
 ## Play your first run
 
@@ -33,7 +35,7 @@ Download the ZIP for your computer. The **Source code** links on the release pag
 | Platform | Start here |
 | --- | --- |
 | **Windows x64** | Extract the entire folder. Open **motherland.exe** with the **assets** folder beside it. You’ll need a graphics driver with OpenGL 3.3. The executable is unsigned. |
-| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.6.3/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
+| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.6.4/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
 
 Choose **Solo Run → Rook → Standard**. Press **G** in the gallery to bring an AI ally or cycle through crew sizes. Use **F** to swap a single partner. Enter **24022** for an expedition through Brineworks, or leave the seed empty for a surprise. Start with a hammer swing from close range. That builds a shield, and a broken shield knocks back the enemies around you.
 
@@ -50,7 +52,7 @@ Choose **Solo Run → Rook → Standard**. Press **G** in the gallery to bring a
 | Mark an enemy or call a route | G | Left stick click |
 | Salvage or revive / check the map | E / hold Tab | B / hold View |
 
-[Full controls and field guide](docs/How-to-play.txt) · [Overrun imprint guide](docs/Imprints.md)
+[Full controls and field guide](docs/How-to-play.txt) · [Imprints and Redline](docs/Imprints.md)
 
 ## Pick a diver
 
@@ -64,7 +66,7 @@ Each diver keeps **Renown** from the sectors you clear, even after a wipe. A ful
 
 Take a side road for an optional raid, or push straight to the boss. Choose an imprint after each of the first four fights. Pair **Slipmine** with **Ghost Blade** and a dash leaves a mine at each end. Toggle **Redline** to take one penalty for the rest of the district and earn 50% more Renown on later clears there.
 
-After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into [another district](design/visuals/04-crossed.webp). Carry up to eight personal imprints. In district four, follow the D raid, destroy both relays and beat the guardian to open the Arcology siege.
+After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into [another district](design/visuals/04-crossed.webp). All your imprint ranks and links stay with you. In district four, follow the D raid, destroy both relays and beat the guardian to open the Arcology siege.
 
 | [![The Obelisk divides a deck with turning beams](design/visuals/04-obelisk.webp)](design/visuals/04-obelisk.webp) | [![The Harvester charges across the waterworks](design/visuals/04-harvester.webp)](design/visuals/04-harvester.webp) | [![The Glass Widow marks a line of poison pools](design/visuals/04-glass-widow.webp)](design/visuals/04-glass-widow.webp) |
 | --- | --- | --- |
@@ -72,7 +74,7 @@ After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into
 
 ## Bring friends
 
-Use the same **0.6.3** download. Choose **AI Crew 2** on the host to fill a two-person run with two companions. Wait until your friend arrives, then resume and move to start the fight.
+Use the same **0.6.4** download. Choose **AI Crew 2** on the host to fill a two-person run with two companions. Wait until your friend arrives, then resume and move to start the fight.
 
 The host runs the simulation. The game uses an encrypted peer connection and automatically switches to an encrypted relay when it cannot establish a direct path. The [public relay pool](https://docs.iroh.computer/relays/rate-limiting) is rate-limited and intended for playtests. Send the invite only to people you trust.
 
@@ -100,4 +102,4 @@ Launch `installed/motherland.exe` on Windows or `./installed/motherland` on macO
 
 </details>
 
-If something breaks, [open an issue](https://github.com/maulmota/Motherland/issues/new) with your platform, diver, difficulty, district and seed. Leave out private invites and network addresses.
+If something breaks, [open an issue](https://github.com/maulmota/Motherland/issues/new) with your platform, diver, difficulty, district and seed. Leave out private invites, network addresses and personal run files.

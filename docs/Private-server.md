@@ -1,16 +1,16 @@
 # Hosting a private run
 
+Use matching **0.6.4** clients and hosts with compatibility code `c3deead7`. Choose Manual / LAN or Server for a dedicated session. The fifth difficulty, **INSANE**, triples Cataclysm's wave budgets and opens the boss arena against three guardians. Kill all three to clear it.
+
+The dedicated host has no local player. It never creates personal run history. Each human player controls their own client reports with **F8** in the title or pause menu.
+
 A standalone Motherland server runs the district and combat without graphics, audio or a player character. Up to four players connect through **Join Co-op**. Any one of them can leave without closing the game for the others. For a simpler two-device session, one player can choose **Host Co-op** and the other can join directly.
 
 Players can mix Vesper, Rook and Sable or bring the same diver with different kits. Each desktop saves its own diver’s Renown and loadout. The server tracks the current expedition, with no account database or permanent save.
 
 ## Start a run
 
-The **0.6.3** desktop plays with the **0.6.3** dedicated server using **Manual / LAN or Server**. For a normal internet invitation use [Host Co-op](https://github.com/maulmota/Motherland/blob/v0.6.3/docs/Internet.md) instead.
-
-Use a trusted private network and send the invite privately. Invites and reconnect tickets travel in plain text.
-
-Extract the matching Windows x64, Apple Silicon or Linux x86-64 archive on a machine your party can reach. Download the [0.6.3 server](https://github.com/maulmota/Motherland/releases/tag/v0.6.3) for your system. The console should show compatibility code `ef885504`. The example below waits for four people in The Salt Divide.
+Extract the matching Windows x64, Apple Silicon or Linux x86-64 archive on a machine your party can reach. Use a server from the same release as your client. Check the eight hexadecimal digits in build.json against the release notes. The console prints the same code at startup and can omit leading zeroes. The example below waits for four people in The Salt Divide.
 
 ```sh
 ./motherland_server --listen --seed 24017 --party 4 --difficulty onslaught
@@ -41,7 +41,7 @@ Aim at a target and press **G** or click the left stick to concentrate fire. Tap
 ## Continue or leave
 
 - **District Clear** is an intermission. Any connected player can select **Push Deeper** for the whole party. Coordinate first. After a Blackout, wait four seconds. Any connected player can then choose **Assault Motherland** for a five-sector siege or continue the regular circuit. The first accepted choice takes the party through together. The usual deadline is 90 seconds. An eligible return ticket can extend the screen up to 155 seconds from victory. A clean exit by everyone closes the server.
-- The next district opens in a safe lobby. Only one player is required from here on, even if some teammates left. Wait for everyone to load, then move to start combat. Connected players keep their kits, weapon mods, reactors, scrap, circuit, ultimate meter, earned Renown and up to eight imprints. A full rack retires its oldest unlinked imprint before the next hand. If every imprint is paired, the oldest goes. Only the last drive captured in the previous district carries over. Health refills, Trace resets and Redline expires.
+- The next district opens in a safe lobby. Only one player is required from here on, even if some teammates left. Wait for everyone to load, then move to start combat. Connected players keep their kits, weapon mods, reactors, scrap, circuit, ultimate meter, earned Renown and all imprint ranks. The 30 imprints hold 88 ranks between them. Only the last drive captured in the previous district carries over. Health refills, Trace resets and Redline expires.
 - A defeat ends the expedition. Results remain for up to 90 seconds or until the last person leaves. Launch the server again for a new run. Ctrl+C stops it at any time.
 - If the connection drops, keep the game open. It tries to recover the seat once. On a dedicated victory screen, choose **Rejoin Party** if offered. A vacant seat can cross one district boundary during this outage. Return to the same host, port and key within 60 seconds and before 3,600 simulation ticks have elapsed. A new occupant, another crossing or a restart ends the reservation. Missed fights do not pay out.
 - When everyone disconnects during play, simulation stops and the server waits up to 65 seconds for a return. An empty lobby expires after 15 minutes. The overall process limit still applies in all phases.
@@ -56,7 +56,7 @@ Use a trusted private network or an existing VPN shared by the players. For frie
 
 | Option | Effect |
 | --- | --- |
-| `--difficulty NAME` | Choose `story`, `standard` (default), `onslaught` or `cataclysm`. This choice covers every district and joining player. |
+| `--difficulty NAME` | Choose `story`, `standard` (default), `onslaught`, `cataclysm` or `insane`. This choice covers every district and joining player. |
 | `--seed N` | Set the 32-bit run seed. Try 24017 for The Salt Divide, 24018 for Brineworks, 24019 for Glass Reach or 24020 for Iron Wake. Omit to roll a new route. |
 | `--port N` | Override UDP 42963. Zero asks the operating system for a free port. |
 | `--party 1` through `--party 4` | Set the minimum human count for the opening lobby only. The default is one. |
@@ -77,3 +77,5 @@ cmake --install build-host --config Release --prefix host-out
 ```
 
 The server build omits raylib and all game assets. The headless test suites cover maps, simulation, transport, guest presentation, server lifecycle, pilots, progression, new enemies, skills and district transitions. A full desktop build also provides the `motherland_server` target. Matching rules and transport sources generate the same compatibility number across platforms.
+
+## Packaging from a source checkout

@@ -233,14 +233,16 @@ static void exercise(Session& s, Options& opts){
 #include "profile_flow.inl"
 #include "recovery_flow.inl"
 #include "crew_flow.inl"
+#include "stack_flow.inl"
+#include "history_flow.inl"
 
-static bool crewFlowRequested(){
+static bool flowRequested(const char* name){
 #ifdef _MSC_VER
     char flag[8]{};
     std::size_t size=0;
-    return getenv_s(&size,flag,sizeof(flag),"ML_CREW_FLOW")==0 && std::string_view(flag)=="1";
+    return getenv_s(&size,flag,sizeof(flag),name)==0 && std::string_view(flag)=="1";
 #else
-    const auto* flag=std::getenv("ML_CREW_FLOW");
+    const auto* flag=std::getenv(name);
     return flag && std::string_view(flag)=="1";
 #endif
 }
@@ -257,7 +259,9 @@ int main(int argc,char** argv){
         InitWindow(1280,720,"Motherland test");
         SetExitKey(KEY_NULL);
         if(!IsWindowReady())throw std::runtime_error("Hidden desktop context unavailable");
-        if(crewFlowRequested())crewFlow(options);
+        if(flowRequested("ML_HISTORY_FLOW"))historyFlow(options);
+        else if(flowRequested("ML_STACK_FLOW"))stackFlow(options);
+        else if(flowRequested("ML_CREW_FLOW"))crewFlow(options);
         else if(recoveryFlowRequested())recoveryFlow(options);
         else if(options.menu)profileFlow(options);
         else {

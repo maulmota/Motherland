@@ -204,11 +204,12 @@ void scatter() {
     CHECK(screened.s.kills==1 && next.hp==1000 && screened.p.charge==1);
 
     Trial boosted(Diver::Sable,true);
-    boosted.p.reach += .9f;
+    boosted.p.bonusRanks[unsigned(Boon::Longwave)] = 3;
+    boosted.p.reach += .95f;
     boosted.p.boons = bit(Boon::Longwave)|bit(Boon::Teeth);
     boosted.add({7.5f,0});
     boosted.run(4,{.attack=true});
-    CHECK(near(boosted.last(EventKind::Hit).value,15.f*1.25f));
+    CHECK(near(boosted.last(EventKind::Hit).value,15.f*1.09f));
 
     Trial wrapped(Diver::Sable,true);
     const Vec2 target = dir(-pi+.15f);
@@ -229,9 +230,9 @@ void scatter() {
     counter.tick({.dash=true});
     counter.run(9);
     counter.run(4,{.attack=true});
-    CHECK(near(counter.last(EventKind::Hit).value,45.f*1.25f*1.65f));
+    CHECK(near(counter.last(EventKind::Hit).value,45.f*1.09f*1.25f));
     counter.run(18,{.attack=true});
-    CHECK(near(counter.last(EventKind::Hit).value,45.f*1.25f));
+    CHECK(near(counter.last(EventKind::Hit).value,45.f*1.09f));
 }
 
 void motion() {
@@ -248,7 +249,7 @@ void motion() {
         t.p.boons = bit(Boon::Slipstream);
         t.tick({.move={0,2},.aim=pi,.dash=true});
         CHECK(near(t.p.yaw,pi/2) && near(t.p.duration,diverDashTime(d)));
-        CHECK(near(t.p.dashCd,diverDashCd(d)*1.35f*.65f));
+        CHECK(near(t.p.dashCd,diverDashCd(d)*1.35f*.88f));
         for (int i=0; i<20 && t.p.action==Action::Dash; ++i) t.tick({.move={-1,0}});
         CHECK(t.p.action==Action::Idle && near(t.p.pos,start+Vec2{0,diverDashDistance(d)}));
         const Vec2 stop = t.p.pos;
@@ -269,7 +270,7 @@ void motion() {
         Enemy& e = t.add({2,0});
         t.tick({.dash=true});
         t.run(12);
-        CHECK(near(e.hp,1000-(alt ? 26.f : 0.f)-(ghost ? 33.f : 0.f)));
+        CHECK(near(e.hp,1000-(alt ? 26.f : 0.f)-(ghost ? 14.f : 0.f)));
         CHECK(t.count(EventKind::Hit)==int(alt || ghost));
     }
     for (Selection kit : builds) {
@@ -321,7 +322,7 @@ void powerAndMeter() {
         power.p.boons = bit(Boon::HeatSink)|bit(Boon::HighVoltage);
         power.p.charge = cells;
         power.tick({.cast=true});
-        CHECK(near(power.p.energy,60) && near(power.p.castCd,.7f*diverCastCd(d)));
+        CHECK(near(power.p.energy,60) && near(power.p.castCd,.9f*diverCastCd(d)));
         CHECK(power.p.charge==cells && power.p.action==Action::Cast);
         CHECK(!power.p.castingUltimate);
         for (int n=0; n<23; ++n) {
@@ -329,7 +330,7 @@ void powerAndMeter() {
             CHECK(!power.p.castingUltimate);
         }
         const float base = d==Diver::Vesper ? 69.f : d==Diver::Rook ? 183.f : 153.f;
-        CHECK(near(power.last(EventKind::Hit).value,base*1.45f));
+        CHECK(near(power.last(EventKind::Hit).value,base*1.14f));
         CHECK(power.p.ultimate>0 && power.p.charge==0 && power.count(EventKind::Ultimate)==0);
         // The original charged power remains available with every weapon.
         if (d==Diver::Vesper) {
@@ -371,6 +372,51 @@ void powerAndMeter() {
         held.tick();
         held.run(25,{.ultimate=true});
         CHECK(held.count(EventKind::Ultimate)==2);
+    }
+}
+
+void rankedSkills() {
+    // Check cumulative values through real attacks, independently of the
+    // curves used by the HUD. A fifth Sawtooth never grants five bonuses.
+    constexpr float teeth[]{1.09f,1.16f,1.21f,1.25f,1.28f};
+    constexpr float counter[]{1.25f,1.40f,1.50f};
+    constexpr float movement[]{1.08f,1.13f,1.16f};
+    constexpr float speed[]{1.06f,1.10f,1.12f};
+    constexpr float dash[]{.88f,.79f,.72f};
+    constexpr float ghost[]{14.f,23.f,30.f};
+    constexpr float power[]{1.14f,1.25f,1.33f,1.39f};
+    constexpr float cooldown[]{.90f,.82f,.76f};
+    for (int i=0; i<5; ++i) {
+        const int n=std::min(i,2);
+        Trial t(Diver::Sable);
+        t.p.boons=bit(Boon::Teeth)|bit(Boon::Counterpulse)|bit(Boon::Adrenaline)
+                |bit(Boon::Slipstream)|bit(Boon::GhostBlade);
+        t.p.bonusRanks[unsigned(Boon::Teeth)]=std::uint8_t(i);
+        for (auto b : {Boon::Counterpulse,Boon::Adrenaline,Boon::Slipstream,Boon::GhostBlade})
+            t.p.bonusRanks[unsigned(b)]=std::uint8_t(n);
+        t.add({2,0}); t.add({9,0});
+        t.tick({.move={1,0}});
+        CHECK(near(t.p.vel.x,diverWalk(t.p.diver)*movement[n]*locomotion::steer({},{1,0}).x));
+        t.tick({.dash=true});
+        CHECK(near(t.p.dashCd,diverDashCd(t.p.diver)*dash[n]));
+        t.run(9);
+        CHECK(near(t.s.enemies[0].hp,1000.f-ghost[n]));
+        t.tick({.attack=true});
+        CHECK(near(t.p.duration,diverAttackTime(t.p.diver,0)/speed[n]));
+        t.run(4);
+        CHECK(near(t.last(EventKind::Hit).value,28.f*teeth[i]*counter[n]));
+    }
+    for (int i=0; i<4; ++i) for (auto d : divers) {
+        Trial t(d);
+        t.add({3,0});
+        t.p.boons=bit(Boon::HighVoltage)|bit(Boon::HeatSink);
+        t.p.bonusRanks[unsigned(Boon::HighVoltage)]=std::uint8_t(i);
+        t.p.bonusRanks[unsigned(Boon::HeatSink)]=std::uint8_t(std::min(i,2));
+        t.tick({.cast=true});
+        CHECK(near(t.p.castCd,diverCastCd(d)*cooldown[std::min(i,2)]));
+        t.run(23);
+        const float base=d==Diver::Vesper ? 69.f : d==Diver::Rook ? 90.f : 78.f;
+        CHECK(near(t.last(EventKind::Hit).value,base*power[i]));
     }
 }
 
@@ -646,7 +692,7 @@ void parties() {
         if (d==Diver::Sable) CHECK(t.count(EventKind::Rail)==3*MaxPlayers);
         if (d==Diver::Rook) CHECK(t.count(EventKind::Quake)==MaxPlayers);
         const float direct = d==Diver::Vesper ? 41.6f : d==Diver::Rook ? 69.6f : 78.f;
-        const float shock = .43f*(d==Diver::Sable ? 49.f : direct);
+        const float shock = .22f*(d==Diver::Sable ? 49.f : direct);
         const float cadence = d==Diver::Vesper ? 74.f : 0.f;
         if(cadence>0)CHECK(t.count(EventKind::Trigger)==MaxPlayers);
         for (const Enemy& e : t.s.enemies) CHECK(near(e.hp,1000-4*(direct+shock+cadence)));
@@ -673,6 +719,7 @@ int main() {
     scatter();
     motion();
     powerAndMeter();
+    rankedSkills();
     priority();
     interruptions();
     mixedSeats();

@@ -32,6 +32,11 @@ struct Scene {
         s.enemyCount=s.remaining=s.reinforcements=s.hazardCount=s.pickupCount=0;
         p.invuln=0;
     }
+    void equip(Boon b,int rank){
+        assert(rank>=1 && rank<=boonCap(b));
+        p.boons|=bit(b);
+        p.bonusRanks[unsigned(b)]=std::uint8_t(rank-1);
+    }
     Enemy& add(Vec2 offset,float hp=1200,EnemyKind k=EnemyKind::Elite){
         Enemy& e=s.enemies[s.enemyCount++];
         ++s.remaining;
@@ -127,18 +132,18 @@ void triggers(){
     echo.p.boons=bit(Boon::Echo);
     auto& target=echo.add({6,0});
     for(int n=0;n<3;++n){target.pos=echo.map.spawn+Vec2{6,0};echo.press(Action::Attack);}
-    assert(echo.cue(Reaction::Echo)==1 && near(target.hp,1200-28-28-49*1.45f));
+    assert(echo.cue(Reaction::Echo)==1 && near(target.hp,1200-28-28-49*1.20f));
     Scene shield;
     shield.p.boons=bit(Boon::FluxShield)|bit(Boon::GravityWell);
     shield.p.risk=3;
-    auto& far=shield.add({2,5},1400,EnemyKind::Hound);
-    auto& heavy=shield.add({2,-5},1400,EnemyKind::Brute);
+    auto& far=shield.add({2,3.9f},1400,EnemyKind::Hound);
+    auto& heavy=shield.add({2,-3.9f},1400,EnemyKind::Brute);
     shield.press(Action::Cast);
-    assert(shield.p.shield==18 && shield.p.hp==92 && shield.cue(Reaction::GravityWell)==1);
-    assert(far.pos.z<shield.map.spawn.z+3 && near(heavy.pos.z,shield.map.spawn.z-5));
+    assert(shield.p.shield==7 && shield.p.hp==92 && shield.cue(Reaction::GravityWell)==1);
+    assert(far.pos.z<shield.map.spawn.z+3 && near(heavy.pos.z,shield.map.spawn.z-3.9f));
     shield.p.energy=100;shield.p.castCd=0;shield.p.hp=4;
     shield.press(Action::Cast);
-    assert(shield.p.hp==1 && shield.p.shield==36);
+    assert(shield.p.hp==1 && shield.p.shield==14);
 
     Scene purge;
     purge.sim.setRoster(3);
@@ -150,32 +155,134 @@ void triggers(){
     auto& mined=purge.add({0,1.7f});
     purge.press(Action::Dash);
     assert(purge.cue(Reaction::Purge)==1 && purge.cue(Reaction::Slipmine)==1 && purge.cue(Reaction::Backfire)==1);
-    assert(purge.p.energy>=47 && purge.p.energy<50);
+    assert(purge.p.energy>=20 && purge.p.energy<21);
     for(float t:purge.p.afflictions)assert(!t);
     purge.run(31);
-    assert(mined.hp==1148 && ally.hp==ally.maxHp);
+    assert(mined.hp==1176 && ally.hp==ally.maxHp);
     purge.p.pos=purge.map.spawn;purge.run(22);
     assert(purge.p.hp==84 && ally.hp==ally.maxHp);
 
     Scene chain;
     chain.p.kills=4;chain.p.boons=bit(Boon::Detonator);
     chain.add({2,0},1);
-    for(int i=0;i<5;++i)chain.add({4.95f,.08f*i},55);
+    for(int i=0;i<5;++i)chain.add({4.95f,.08f*i},27);
     chain.add({7.9f,0},500);
     Input attack{};attack.attack=true;attack.element=2;
     chain.step(attack);chain.run(25);
     assert(chain.cue(Reaction::Detonator)==2 && chain.p.kills==10 && chain.s.kills==6);
-    assert(chain.s.enemies[chain.s.enemyCount-1].hp==435);
+    assert(chain.s.enemies[chain.s.enemyCount-1].hp==472);
 
     for(bool boss:{false,true}){
         Scene finish(Diver::Sable);
         finish.p.boons=bit(Boon::Execute);
         auto& victim=finish.add({5,0},1000,boss?EnemyKind::Boss:EnemyKind::Elite);
-        victim.hp=160;
+        victim.hp=80;
         finish.press(Action::Attack);
         assert(finish.cue(Reaction::Execute)==int(!boss) && (victim.hp>0)==boss);
     }
 }
+void rankedReactions(){
+    constexpr float echo[]{.20f,.31f,.38f},shock[]{.22f,.33f,.40f};
+    constexpr float shield[]{7,11,14},mine[]{24,39,49},blast[]{28,44,55};
+    constexpr float spread[]{2.3f,3.2f,3.8f},leech[]{1.25f,1.45f,1.60f},circuit[]{1.10f,1.17f,1.22f};
+    for(int i=0;i<3;++i){
+        Scene finisher(Diver::Sable);
+        finisher.equip(Boon::Echo,i+1);finisher.equip(Boon::Aftershock,i+1);
+        finisher.p.combo=1;finisher.p.chain=.25f;finisher.p.procMask=4;
+        auto& target=finisher.add({6,0});
+        finisher.press(Action::Attack);
+        assert(finisher.cue(Reaction::Echo)==1 && near(target.hp,1200-49*(1+echo[i]+shock[i])));
+
+        Scene barrier;
+        barrier.equip(Boon::FluxShield,i+1);barrier.equip(Boon::GravityWell,i+1);
+        auto& inside=barrier.add({2,3.9f+i},1000,EnemyKind::Hound);
+        auto& outside=barrier.add({2,-4.1f-i},1000,EnemyKind::Hound);
+        barrier.press(Action::Cast);
+        assert(barrier.p.shield==shield[i] && inside.pos.z<barrier.map.spawn.z+3);
+        assert(near(outside.pos.z,barrier.map.spawn.z-4.1f-i));
+
+        Scene trap;
+        trap.equip(Boon::Slipmine,i+1);
+        auto& byMine=trap.add({0,1.7f});
+        trap.press(Action::Dash);trap.run(31);
+        assert(near(byMine.hp,1200-mine[i]));
+
+        Scene bomb(Diver::Sable);
+        bomb.equip(Boon::Brushfire,i+1);bomb.equip(Boon::Detonator,i+1);
+        bomb.p.kills=4;bomb.add({5,0},1);
+        auto& byBlast=bomb.add({5,3.4f});
+        bomb.step({.attack=true,.element=1});bomb.run(4);
+        assert(near(byBlast.hp,1200-blast[i]) && (byBlast.burning>0)==(i>0));
+        assert(std::any_of(bomb.log.begin(),bomb.log.end(),[&](const auto& e){
+            return e.kind==EventKind::Blast && near(e.value,spread[i]);
+        }));
+
+        Scene blood(Diver::Sable);
+        blood.equip(Boon::BloodRoot,i+1);blood.equip(Boon::OpenCircuit,i+1);
+        blood.p.hp=30;
+        auto& cursed=blood.add({6,0});cursed.corrupted=2;
+        blood.step({.attack=true,.element=2});blood.run(4);
+        assert(near(blood.p.hp,30+1.45f*leech[i]) && near(cursed.hp,1200-28*1.16f*circuit[i]));
+
+        Scene arcs(Diver::Sable);
+        arcs.equip(Boon::LightningRod,i+1);
+        for(int j=0;j<7;++j)arcs.add({5,1.5f*j});
+        arcs.press(Action::Attack);
+        assert(std::count_if(arcs.log.begin(),arcs.log.end(),[](const auto& e){
+            return e.kind==EventKind::Chain;
+        })==3+i);
+    }
+    for(int rank:{1,2}){
+        Scene harvest(Diver::Sable);
+        harvest.equip(Boon::Reclaim,rank);harvest.equip(Boon::Execute,rank);
+        harvest.p.hp=30;harvest.p.combo=1;harvest.p.chain=.25f;
+        harvest.add({5,0},1000).hp=rank==1?105.f:135.f;
+        harvest.add({7,0},1);harvest.add({-9,0});
+        harvest.press(Action::Attack);
+        assert(harvest.cue(Reaction::Execute)==1 && harvest.p.kills==2 && harvest.p.hp==30+rank);
+        harvest.run(45);harvest.add({5,0},1);harvest.press(Action::Attack);
+        assert(harvest.p.kills==3 && harvest.p.hp==30+2*rank);
+    }
+}
+
+void stackingLimits(){
+    for(float initial:{29.f,45.f}){
+        Scene rook(Diver::Rook);
+        rook.equip(Boon::FluxShield,3);rook.p.shield=initial;
+        rook.add({2,0});rook.press(Action::Cast);
+        assert(rook.p.shield==std::max(initial,32.f) && rook.p.trait==100);
+        rook.press(Action::Attack);
+        assert(rook.p.shield==std::max(initial,32.f));
+    }
+    // The rail leaves the target alive. Echo finishes it and must never
+    // grant the cooldown reduction reserved for direct weapon kills.
+    Scene bonus(Diver::Sable);
+    bonus.p.boons=bit(Boon::Teeth)|bit(Boon::Adrenaline)|bit(Boon::Echo);
+    bonus.p.procMask=4;bonus.p.dashCd=bonus.p.castCd=3;
+    bonus.add({5,0},33);bonus.add({-8,0});
+    bonus.press(Action::Attack);
+    assert(bonus.p.kills==1 && bonus.cue(Reaction::Echo)==1);
+    assert(near(bonus.p.dashCd,3-bonus.s.tick*TickDt) && bonus.p.dashCd==bonus.p.castCd);
+
+    // The spent Lifeline bit survives a real ally revival and an Echo
+    // counter wrap. Only starting the next district grants a new rescue.
+    Scene ward;
+    ward.sim.setRoster(3);
+    auto& ally=ward.s.players[1];
+    ally.pos=ward.map.spawn;ally.invuln=20;
+    ward.p.boons=bit(Boon::Lifeline)|bit(Boon::Echo);ward.p.procMask=4;
+    ward.p.hp=1;ward.attacker(Affix::Snare);ward.contact();
+    assert(ward.p.procMask==5 && near(ward.p.hp,ward.p.maxHp*.25f));
+    ward.press(Action::Attack);
+    assert(ward.p.procMask==1);
+    ward.p.hp=1;ward.p.invuln=0;ward.contact();
+    assert(ward.p.action==Action::Down);
+    for(int tick=0;tick<100 && ward.p.action==Action::Down;++tick)ward.step();
+    assert(ward.p.hp>0 && ward.p.procMask==1);
+    ward.p.hp=1;ward.p.invuln=0;ward.contact();
+    assert(ward.p.action==Action::Down && ward.cue(Reaction::Lifeline)==1);
+}
+
 void pairs(){
     // Every pairing works from either side and never spends any extra bits.
     unsigned seen=0;
@@ -192,7 +299,7 @@ void pairs(){
     early.p.boons=bit(Boon::Teeth)|bit(Boon::Adrenaline);
     early.p.castCd=early.p.dashCd=3;
     early.press(Action::Attack);
-    assert(early.p.kills==1 && near(early.p.castCd,3-.15f-early.s.tick*TickDt));
+    assert(early.p.kills==1 && near(early.p.castCd,3-.08f-early.s.tick*TickDt));
     assert(early.p.dashCd==early.p.castCd);
     Scene arc(Diver::Sable);
     arc.p.boons=bit(Boon::Longwave)|bit(Boon::LightningRod);
@@ -204,24 +311,19 @@ void pairs(){
     pulse.p.boons=bit(Boon::Aftershock)|bit(Boon::HighVoltage);
     auto& behind=pulse.add({-3,0});
     pulse.press(Action::Cast);
-    assert(near(behind.hp,1200-85*.43f));
+    assert(near(behind.hp,1200-85*.22f));
     Scene dash;
     dash.p.boons=bit(Boon::GhostBlade)|bit(Boon::Slipmine)|bit(Boon::Purge)|bit(Boon::BloodRoot);
     dash.p.afflictions[1]=2;dash.p.hp=40;
     dash.add({-6,0});
     dash.press(Action::Dash);
-    assert(dash.s.hazardCount==2 && dash.cue(Reaction::Slipmine)==2 && dash.p.hp==52);
+    assert(dash.s.hazardCount==2 && dash.cue(Reaction::Slipmine)==2 && dash.p.hp==45);
     assert(dist(dash.s.hazards[0].pos,dash.s.hazards[1].pos)>3.f);
-    Scene perfect;
-    perfect.p.boons=bit(Boon::Feedback)|bit(Boon::Slipstream);
-    perfect.attacker(Affix::Static);
-    while(perfect.s.hazards[0].phase<.93f)perfect.step();
-    perfect.press(Action::Dash);
-    assert(perfect.cue(Reaction::Feedback)==1 && perfect.p.dashCd==0);
     Scene armour;
     armour.p.boons=bit(Boon::HeatSink)|bit(Boon::FluxShield);
     armour.p.castCd=7;armour.p.shield=9;armour.attacker(Affix::None);
-    armour.contact();assert(armour.p.shield==0 && armour.p.castCd==0);
+    armour.contact();
+    assert(armour.p.shield==0 && near(armour.p.castCd,(7-armour.s.tick*TickDt)*.5f));
     Scene rescue;
     rescue.p.boons=bit(Boon::Carapace)|bit(Boon::Lifeline);
     rescue.p.hp=1;rescue.attacker(Affix::Snare);rescue.contact();
@@ -230,7 +332,7 @@ void pairs(){
     gravity.p.boons=bit(Boon::OpenCircuit)|bit(Boon::GravityWell);
     auto& hound=gravity.add({2,4},1000,EnemyKind::Hound);
     gravity.press(Action::Cast);
-    assert(hound.corrupted>0 && hound.hp<910);
+    assert(hound.corrupted>0 && near(hound.hp,1000-69*1.16f*1.10f));
     Scene bomb;
     bomb.p.boons=bit(Boon::Brushfire)|bit(Boon::Detonator);
     bomb.p.kills=4;bomb.add({2,0},1);bomb.add({-7,0});
@@ -243,7 +345,7 @@ void pairs(){
     assert(echo.cue(Reaction::Echo)==1);
     Scene finish(Diver::Sable);
     finish.p.boons=bit(Boon::Execute)|bit(Boon::Reclaim);
-    finish.add({6,0},1000).hp=160;
+    finish.add({6,0},1000).hp=80;
     // A dense previous sector has filled the budget, including a cache.
     finish.s.pickupCount=MaxPickups;
     for(int i=0;i<MaxPickups;++i)finish.s.pickups[i]={unsigned(i+100),i?PickupKind::Heal:PickupKind::Cache,{10,10}};
@@ -271,18 +373,27 @@ void afflictions(){
             }
         }
     }
-    Scene feedback;
-    feedback.p.boons=bit(Boon::Feedback);
-    feedback.attacker(Affix::Rupture);
-    while(feedback.s.hazards[0].phase<.935f)feedback.step();
-    feedback.p.castCd=3;
-    feedback.press(Action::Dash);
-    assert(feedback.cue(Reaction::Feedback)==1 && !afflicted(feedback.p,Affix::Rupture));
-    assert(feedback.p.hp==100 && feedback.p.ultimate==15 && !feedback.p.castCd);
+    for(bool pair:{false,true})for(int rank:{1,2}){
+        Scene feedback;
+        feedback.p.boons=bit(Boon::Feedback)|(pair?bit(Boon::Slipstream):0);
+        feedback.p.bonusRanks[unsigned(Boon::Feedback)]=std::uint8_t(rank-1);
+        feedback.attacker(Affix::Rupture);
+        while(feedback.s.hazards[0].phase<.935f)feedback.step();
+        feedback.p.castCd=3;
+        const auto start=feedback.s.tick;
+        feedback.step({.dash=true});
+        while(feedback.p.action==Action::Dash && !feedback.cue(Reaction::Feedback))feedback.step();
+        assert(feedback.cue(Reaction::Feedback)==1 && !afflicted(feedback.p,Affix::Rupture));
+        assert(feedback.p.hp==100 && feedback.p.ultimate==(rank==1?7.f:10.f));
+        const auto ticks=feedback.s.tick-start;
+        const float dash=diverDashCd(feedback.p.diver)*(pair?.88f:1.f);
+        assert(near(feedback.p.castCd,(3.f-ticks*TickDt-1.2f)*.5f));
+        assert(near(feedback.p.dashCd,(dash-(ticks-1)*TickDt-.42f)*(pair?.5f:1.f)));
+    }
     Scene ward;
     ward.p.boons=bit(Boon::Lifeline);
     ward.p.hp=1;ward.attacker(Affix::Snare);
-    ward.contact();assert(near(ward.p.hp,35) && ward.p.procMask==1 && !afflicted(ward.p,Affix::Snare));
+    ward.contact();assert(near(ward.p.hp,25) && ward.p.procMask==1 && !afflicted(ward.p,Affix::Snare));
     ward.p.hp=1;ward.contact();assert(ward.p.hp==0 && ward.cue(Reaction::Lifeline)==1);
     Scene hex;
     hex.attacker(Affix::None,EnemyKind::Hexer);
@@ -337,8 +448,9 @@ void recovery(){
     assert(rejoin.p.hp==100 && !afflicted(rejoin.p,Affix::Rupture));
 }
 void elitePatterns() {
+    for(auto d:{Difficulty::Cataclysm,Difficulty::Insane})
     for(Affix a:{Affix::Snare,Affix::Siphon,Affix::Static,Affix::Rupture}) {
-        Scene t(Diver::Rook,false,Difficulty::Cataclysm);
+        Scene t(Diver::Rook,false,d);
         t.attacker(a);
         const auto count=[&](HazardKind kind){
             return int(std::count_if(t.s.hazards.begin(),t.s.hazards.begin()+t.s.hazardCount,
@@ -406,7 +518,7 @@ void repeatBoundary() {
     }
 }
 void continuity(){
-    for(Difficulty d:{Difficulty::Story,Difficulty::Standard,Difficulty::Onslaught,Difficulty::Cataclysm}){
+    for(Difficulty d:{Difficulty::Story,Difficulty::Standard,Difficulty::Onslaught,Difficulty::Cataclysm,Difficulty::Insane}){
         Scene t(Diver::Vesper,false,d);
         assert(t.s.difficulty==d);
         t.p.boons=bit(Boon::Lifeline)|bit(Boon::Echo);
@@ -421,6 +533,7 @@ void continuity(){
 }
 }
 int main(){
-    identities();triggers();pairs();afflictions();recovery();elitePatterns();simultaneousUltimates();repeatBoundary();continuity();
+    identities();triggers();rankedReactions();stackingLimits();pairs();afflictions();
+    recovery();elitePatterns();simultaneousUltimates();repeatBoundary();continuity();
     std::puts("Hero identities, reactions, affliction timings, contracts, survival, crossings passed.");
 }

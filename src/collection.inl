@@ -1,8 +1,8 @@
 // A read-only record for the equipped primary. Row order is the bit order
 // persisted by ExpeditionRecords, including when a kit borrows other skills.
 struct PairCollection {
-    static constexpr int count=int(std::size(imprintPairs)),rows=count/2;
-    static_assert(count==12);
+    static constexpr int count=int(std::size(imprintPairs)),rows=(count+1)/2;
+    static_assert(count==15);
     bool open{};
     int focus{};
     static unsigned cleared(const UiFrame& f,Diver d,bool alternate) {
@@ -10,7 +10,7 @@ struct PairCollection {
     }
     static Rectangle shortcut(const Canvas& c) {
         const GalleryLayout g(c);
-        return {g.x+313,g.y+53,259,50};
+        return {g.x+74,g.y+676,333,58};
     }
     static Rectangle back(const Canvas& c) {
         const GalleryLayout g(c);
@@ -18,7 +18,7 @@ struct PairCollection {
     }
     static Rectangle card(const Canvas& c,int i) {
         const GalleryLayout g(c);
-        return {g.x+74+(i/rows)*738,g.y+166+(i%rows)*95,714,87};
+        return {g.x+74+(i/rows)*432,g.y+178+(i%rows)*70,417,64};
     }
     bool update(const Canvas& c,const Controls& k,bool toggle) {
         auto tap=[&](Rectangle area){return k.click && CheckCollisionPointRec(c.mouse(),area);};
@@ -34,9 +34,11 @@ struct PairCollection {
         }
         // A held stick should settle in its column, never bounce between them.
         if(const int side=k.dx?k.dx:keyHeld(KEY_D)-keyHeld(KEY_A))
-            focus=focus%rows+(side>0?rows:0);
-        else if(const int step=k.dy?k.dy:keyHeld(KEY_S)-keyHeld(KEY_W))
-            focus=focus/rows*rows+(focus+rows+step)%rows;
+            focus=std::min(count-1,focus%rows+(side>0?rows:0));
+        else if(const int step=k.dy?k.dy:keyHeld(KEY_S)-keyHeld(KEY_W)) {
+            const int start=focus/rows*rows, size=std::min(rows,count-start);
+            focus=start+(focus-start+size+step)%size;
+        }
         else if(k.tab) {
             const bool reverse=IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
             focus=(focus+count+(reverse?-1:1))%count;
@@ -65,59 +67,61 @@ struct PairCollection {
         const auto accent=kit(d).accent;
         bg.draw(c,false,true);
         c.box(0,0,c.w,c.h,tint(ink,.83f));
-        c.icon(Mark::Seal,x+22,y+81,47,amber);
-        c.text("IMPRINT PAIRS",x+63,y+81,52,ivory,.6f);
-        c.key(pad?"D-PAD":"WASD",x+430,y+81,amber);
-        c.tag("INSPECT",x+481,y+81,21,silver,1.2f);
-        c.text("Clear a Blackout with both imprints installed. Each primary has its own record.",x,y+130,26,silver);
-        kitMark(c,d,alternate,0,right-481,y+89,62,accent);
-        c.tag(capitals(diverName(d)),right-430,y+70,24,accent,2);
-        c.text(kitFor(d,alternate).primary,right-430,y+111,33,ivory);
-        c.line(right-148,y+53,right-148,y+134,1,tint(silver,.39f));
-        c.text(format("%d / %d",std::popcount(mask),count),right,y+79,40,imprint::mint,.4f,1);
-        c.tag("CLEARED",right,y+122,21,silver,1.6f,1);
+        c.text("Imprint pairs",x,y+84,57,ivory);
+        c.text("Clear a Blackout with both imprints to record a pair.",x,y+136,26,silver);
+        kitMark(c,d,alternate,0,right-484,y+94,55,accent);
+        c.tag(capitals(diverName(d)),right-439,y+75,21,accent,1.6f);
+        c.text(kitFor(d,alternate).primary,right-439,y+112,30,ivory);
+        c.text(format("%d / %d",std::popcount(mask),count),right,y+81,37,imprint::mint,.3f,1);
+        c.tag("CLEARED",right,y+119,20,silver,1,1);
 
-        auto emblem=[&](Boon b,float cx,float cy,float size) {
-            if(IsRenderTextureValid(atlas.sheet))
-                atlas.stamp(c,ImprintAtlas::region(int(b)),cx,cy,size,WHITE);
-            else imprint::emblem(c,b,cx,cy,size,imprint::prints[int(b)].pigment);
-        };
+        // Keep the index quiet. Only the inspected pair expands to show
+        // both individual effects and the bonus they unlock together.
         for(int i=0;i<count;++i) {
             const auto r=card(c,i);
             const auto& pair=imprintPairs[i];
             const bool won=(mask&(1u<<i))!=0,hot=i==focus;
             const float cy=r.y+r.height*.5f;
             const Color tone=hot?amber:won?imprint::mint:silver;
-            c.box(r.x,r.y,r.width,r.height,tint(ink,.59f));
-            c.fadeH(r.x,r.y,r.width,r.height,tint(tone,hot?.22f:won?.13f:.085f),tint(tone,hot?.11f:.032f));
-            if(hot)c.box(r.x,r.y,5,r.height,amber);
-            emblem(pair.effect,r.x+41,cy,57);
-            emblem(pair.partner,r.x+100,cy,57);
-            const float left=r.x+147;
-            c.text(format("%s  +  %s",boonName(pair.effect),boonName(pair.partner)),
-                   left,cy-15,29,hot?amber:ivory,.15f,0,false,496);
-            c.text(pair.benefit,left,cy+19,25,won?ivory:silver,0,0,false,505);
-            const float seal=r.x+r.width-33;
-            c.diamond(seal,cy,26,won?imprint::mint:tint(silver,.58f));
-            if(won)c.icon(Mark::Check,seal,cy,22,ink);
-            else c.diamond(seal,cy,20,ink);
+            c.fadeH(r.x,r.y,r.width,r.height,tint(tone,hot?.20f:.048f),tint(tone,hot?.105f:.017f));
+            if(hot)c.box(r.x,r.y,4,r.height,amber);
+            imprint::seal(c,&atlas,pair.effect,r.x+41,cy,46);
+            imprint::seal(c,&atlas,pair.partner,r.x+87,cy,46);
+            c.text(boonName(pair.effect),r.x+130,cy-15,26,hot?amber:ivory,.1f,0,false,235);
+            c.text(boonName(pair.partner),r.x+130,cy+16,26,hot?amber:silver,.1f,0,false,235);
+            if(won)c.icon(Mark::Check,r.x+r.width-34,cy,25,imprint::mint);
         }
-        c.line(x,y+746,right,y+746,1,tint(silver,.35f));
-        const auto close=back(c);
-        const bool hover=!pad && CheckCollisionPointRec(c.mouse(),close);
-        c.shard(close.x,close.y,close.width,close.height,21,tint(hover?amber:silver,hover?.25f:.1f));
-        c.key(pad?"B":"ESC",x+42,y+801,hover?amber:ivory);
-        c.text("BACK",x+86,y+801,27,hover?amber:ivory,1.1f);
-        // Focus reveals the individual effects without hiding the pair bonus.
+
+        Player profile{};
+        profile.diver=d;profile.alternate=alternate;
         const auto& choice=imprintPairs[focus];
+        const float at=x+910;
+        const bool won=(mask&(1u<<focus))!=0;
         for(int j=0;j<2;++j) {
             const Boon b=j?choice.partner:choice.effect;
-            const float start=x+229+j*624;
-            emblem(b,start+26,y+800,56);
-            c.text(boonName(b),start+69,y+785,25,imprint::prints[int(b)].pigment,.3f);
-            const auto effect=(b==Boon::Longwave && d==Diver::Rook)
-                ?"Sweep +0.9 m. Slam radius +0.45 m.":boonDescription(b);
-            c.text(effect,start+69,y+820,24,ivory,.1f,0,false,510);
+            const float top=y+241+j*162;
+            const Color hue=imprint::prints[int(b)].pigment;
+            const auto light=c.xy(at+57,top+12);
+            DrawCircleGradient(int(light.x),int(light.y),78*c.s,tint(hue,.20f),tint(hue,0));
+            imprint::seal(c,&atlas,b,at+57,top+12,106);
+            c.text(boonName(b),at+142,top-23,37,hue,0,0,false,395);
+            c.text(imprint::installedEffect(b,profile),at+142,top+11,25,ivory,.15f,0,false,392);
+            c.tag(format("RANK CAP    %d",boonCap(b)),at+142,top+45,21,silver,.8f);
+            c.paragraph(boonDescription(b),at+142,top+75,395,21,silver);
         }
+        c.line(at,y+515,right,y+515,1,tint(silver,.24f));
+        c.tag("LINK BONUS",at,y+565,23,amber,1.5f);
+        if(won)c.tag("CLEARED",right,y+565,21,imprint::mint,1,1);
+        c.paragraph(choice.benefit,at,y+624,518,34,ivory);
+        c.line(x,y+746,right,y+746,1,tint(silver,.27f));
+        const auto close=back(c);
+        const bool hover=!pad && CheckCollisionPointRec(c.mouse(),close);
+        c.shard(close.x,close.y,close.width,close.height,19,tint(silver,hover?.19f:.08f));
+        c.key(pad?"B":"ESC",x+42,y+801,ivory);
+        c.text("Back",x+86,y+801,29,ivory);
+        c.tag(pad?"D-PAD   INSPECT":"WASD   INSPECT",x+237,y+801,21,silver,1);
+        const auto& stats=profileFor(f);
+        c.tag("BEST DEPTH  "+std::to_string(stats.bestDepth(d))+"     CLEARS  "+std::to_string(stats.clears(d)),
+              right,y+801,21,silver,.7f,1,540);
     }
 };

@@ -49,7 +49,7 @@ constexpr int EdgeCopies = 6;
 constexpr auto CueLifetime = 450ms;
 constexpr U32 CueTicks = static_cast<U32>(CueLifetime.count() * 60 / 1000);
 constexpr int AllSlots = (1 << MaxPlayers) - 1;
-static_assert(MaxPlayers == 4 && boonCount <= 32);
+static_assert(MaxPlayers == 4 && boonCount < 32);
 enum Channel : Byte { Control, Realtime, Impulse, ChannelCount };
 enum class Message : Byte { Hello, Welcome, Command, Snapshot, PackedSnapshot, Slice };
 enum Reason : U32 { Lost, Closed, Incompatible, BadKey, Full, Invalid, TimedOut, Overloaded, BadState, StillConnected, SeatExpired };
@@ -337,6 +337,45 @@ struct Wire {
             position(p.pin);
         }
     }
+    // The presence mask supplies the order. Each owned boon contributes
+    // one digit in its own radix (the cap). Start another byte only when
+    // the next digit would exceed 256 combinations. No length prefix.
+    void boons(Player& p, bool stacked) {
+        static_assert([] {
+            for (int i = 0; i < boonCount; ++i)
+                if (boonCap(static_cast<Boon>(i)) < 1 || boonCap(static_cast<Boon>(i)) > 5) return false;
+            return true;
+        }());
+        word(p.boons);
+        if (p.boons >> boonCount) { ok = false; return; }
+        if (reading) p.bonusRanks = {};
+        if (!stacked) return;
+        U32 remaining = p.boons;
+        bool any = false;
+        while (remaining) {
+            U32 code = reading ? raw(0, 1) : 0;
+            U32 place = 1;
+            while (remaining) {
+                const int i = std::countr_zero(remaining);
+                const U32 cap = boonCap(static_cast<Boon>(i));
+                if (place * cap > 256) break;
+                remaining &= remaining - 1;
+                auto& extra = p.bonusRanks[i];
+                if (reading) {
+                    extra = static_cast<Byte>(code % cap);
+                    code /= cap;
+                } else {
+                    if (extra >= cap) { ok = false; return; }
+                    code += extra * place;
+                }
+                place *= cap;
+                any |= extra != 0;
+            }
+            if (!reading) raw(code, 1);
+            else if (code) { ok = false; return; } // Nonzero unused digits.
+        }
+        if (!any) ok = false; // Empty stacks must omit the extension.
+    }
     void player(Player& p) {
         // Codes 0, 1 and 2 mean stock, first and second for this diver.
         // Bit two adds the other mod. Code 7 alone is the empty seat.
@@ -355,20 +394,25 @@ struct Wire {
         if (!p.active) return;
         // Keep the weapon, meter, variant and card state in one byte.
         // Validate before masking so an invalid host value never aliases a real kit.
-        bool preview = !p.choosing && p.retired != Boon::Count;
+        bool stacked = false;
         if (reading) {
             const auto kit = raw(0, 1);
             p.diver = static_cast<Diver>(kit & 3u);
             p.charge = static_cast<Byte>((kit >> 2) & 3u);
             p.alternate = (kit & 16u) != 0;
             p.redrawn = (kit & 32u) != 0;
-            preview = (kit & 64u) != 0;
+            stacked = (kit & 64u) != 0;
             p.choosing = (kit & 128u) != 0;
-            if (!validDiver(p.diver) || (preview && p.choosing)) ok = false;
+            if (!validDiver(p.diver)) ok = false;
         } else {
             if (!validDiver(p.diver) || p.charge > 3 || p.risk < -1 || p.risk > 5) { ok = false; return; }
+            for (int i = 0; i < boonCount; ++i) {
+                if (!p.bonusRanks[i]) continue;
+                if (!(p.boons & (1u << i))) { ok = false; return; }
+                stacked = true;
+            }
             raw(static_cast<U32>(p.diver) | (U32(p.charge) << 2) | (U32(p.alternate) << 4) |
-                (U32(p.redrawn) << 5) | (U32(preview) << 6) | (U32(p.choosing) << 7), 1);
+                (U32(p.redrawn) << 5) | (U32(stacked) << 6) | (U32(p.choosing) << 7), 1);
         }
         number(p.ultimate); // Rounding to 100 early would light the ready prompt before release.
         if (p.ultimate < 0 || p.ultimate > 100) ok = false;
@@ -414,15 +458,8 @@ struct Wire {
         fixed(p.phase, 16384.0f); fixed(p.duration, 1024.0f); fixed(p.chain, 1024.0f);
         fixed(p.dashCd); fixed(p.castCd); fixed(p.invuln); fixed(p.hurt); fixed(p.revive);
         for (auto& choice : p.choices) range(choice, 0, boonCount - 1);
-        // A full rack reuses the offer's one-byte slot for the next expiry.
-        // It can never cost more than a pending hand, even with four seats.
-        if(p.choosing || preview)kind(p.retired, Boon::Count);
-        else if(reading)p.retired=Boon::Count;
         counter(p.level); counter(p.kills); fixed(p.reach);
-        word(p.boons);
-        const int installed = std::popcount(p.boons);
-        if ((p.boons >> boonCount) || installed > imprintCapacity || preview != (installed == imprintCapacity)) ok = false;
-        if (preview && (p.retired >= Boon::Count || !(p.boons & (1u << unsigned(p.retired))))) ok = false;
+        boons(p, stacked);
         if (p.maxHp <= 0 || p.maxEnergy <= 0 || p.reach < 0 || p.reach > 32) ok = false;
     }
     void enemy(Enemy& e) {
@@ -704,12 +741,12 @@ struct Wire {
     void state(State& s, const EnemyFrame* base, Byte roster) {
         word(s.seed); word(s.runSeed); id(s.depth); word(s.tick); kind(s.phase, RunPhase::Defeat);
         if (!s.depth) ok = false;
-        kind(s.difficulty, Difficulty::Cataclysm); kind(s.bossForm, BossForm::Obelisk);
+        kind(s.difficulty, Difficulty::Insane); kind(s.bossForm, BossForm::Obelisk);
         range(s.waveTotal, 0, 255); range(s.reinforcements, 0, 65535);
         kind(s.call.phase, CallPhase::Answered);
         if (s.call.phase != CallPhase::Quiet) {
             id(s.call.target); range(s.call.ticks, 1, BanditCall::duration);
-            range(s.call.strength, 1, 36);
+            range(s.call.strength, 1, 36 * waveMultiplier(s.difficulty));
             if (!s.call.target) ok = false;
         } else s.call = {};
         range(s.room, 0, RoomCount - 1); range(s.wave, 0, 255);

@@ -13,7 +13,7 @@ namespace ml {
 class Career;
 class ExpeditionRecords;
 enum class UiScreen { Title, Host, Join, Playing, Pause, Gallery };
-enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed, Rejoin, RetryInternet };
+enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed, Rejoin, RetryInternet, RunHistory };
 
 // Use the same world anchor for the health strip and floating impact amount.
 constexpr float healthBarY(EnemyKind kind){
@@ -58,6 +58,7 @@ struct UiFrame {
     std::string_view internetInvite{}; // Host only. For copying, never for display.
     std::string_view internetStatus{};
     bool internetFailed{};
+    bool runHistory{};              // Personal run stats on this device.
 };
 
 struct UiCommand {

@@ -67,31 +67,21 @@ struct Gallery {
         const auto t=float(std::clamp((GetTime()-switchedAt)/.130,0.,1.));
         return 1-t*t*(3-2*t);
     }
-    static std::string powerName(Diver d) {
-        std::string name=kit(d).power;
-        for(auto& ch:name)if(ch>='A' && ch<='Z')ch+='a'-'A';
-        if(d==Diver::Vesper)return "Elemental "+name;
-        name[0]+='A'-'a';
-        return name;
-    }
     GalleryPortraits portraits;
     struct Brief {
-        const char *role,*mechanic,*strength,*effect,*tradeoff,*move,*technique;
+        const char *role,*mechanic,*strength,*effect,*tradeoff;
     };
     static constexpr Brief brief(Diver d) {
         switch(d) {
-            case Diver::Rook:return {"BRAWLER","BASTION","Build guard by fighting up close.",
-                                     "When your shield breaks, fire a counterblast.",
-                                     "Slow to close on ranged enemies.",
-                                     "BRACE","Cancel a Brute's slam. Use charged Rupture inside its warning circle."};
-            case Diver::Sable:return {"SNIPER","LOCK-ON","Mark a priority target with repeated hits.",
+            case Diver::Rook:return {"BRAWLER","BASTION","Fight up close to build guard.",
+                                     "A broken shield fires a counterblast.",
+                                     "Struggles to close long distances."};
+            case Diver::Sable:return {"SNIPER","LOCK-ON","Focus fire to mark a target.",
                                       "The fourth hit detonates the mark.",
-                                      "Your mark fades after 2.15 s.",
-                                      "SIDESTEP","After two hits, strafe 1.5 m. Take one shot at a new target and keep your mark."};
-            default:return {"SKIRMISHER","CADENCE","Cleave through groups to build tempo.",
-                            "At full tempo, your third cut sends out a shockwave.",
-                            "A lone target builds no Cadence.",
-                            "UNHOOK","Hit a Warden's shield. Switch elements on the second cut to stop its bash."};
+                                      "Marks fade after 2.15 s."};
+            default:return {"SKIRMISHER","CADENCE","Cut through groups to build tempo.",
+                            "At full tempo, your third hit fires a shockwave.",
+                            "Single targets give no tempo."};
         }
     }
     static constexpr Diver step(Diver d,int delta) {return Diver((int(d)+3+delta)%3);}
@@ -99,8 +89,7 @@ struct Gallery {
         if(count!=bots)otherCompanion=false;
         bots=count;
     }
-    // Below the idle hammer, alongside the AI crew count.
-    static Rectangle partnerArea(const GalleryLayout& g) {return {g.x+816,g.y+664,208,70};}
+    static Rectangle partnerArea(const GalleryLayout& g) {return {g.x+1042,g.y+666,484,65};}
     Diver partner(Diver current)const {return step(current,otherCompanion?2:1);}
     const char* allyTip(Diver current)const {
         if(bots!=1)return "AI allies can fight and revive you.";
@@ -145,13 +134,13 @@ struct Gallery {
             otherCompanion=!otherCompanion;
             return true;
         }
-        for(int i=0;i<4;++i) {
+        for(int i=0;i<difficultyCount;++i) {
             if(IsKeyPressed(KEY_ONE+i)||IsKeyPressed(KEY_KP_1+i)||tapped(g.level(i))) {
                 difficulty=Difficulty(i);
                 return true;
             }
         }
-        if(k.y){difficulty=Difficulty((int(difficulty)+1)%4);return true;}
+        if(k.y){difficulty=Difficulty((int(difficulty)+1)%difficultyCount);return true;}
         if(!seed.empty())return false;
         dir=IsKeyPressed(KEY_RIGHT_BRACKET)-IsKeyPressed(KEY_LEFT_BRACKET);
         if(pad && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_LEFT_THUMB))dir=1;
@@ -193,48 +182,40 @@ struct Gallery {
     void runSettings(const Canvas& c,const GalleryLayout& g,Diver current,bool pad,bool editing,const std::string& seed)const {
         const float x=g.x+1042,y=g.y;
         if(mode==Item::Join) {
-            c.icon(Mark::Host,x+18,y+580,34,amber);
-            c.tag("HOST SETTINGS",x+51,y+580,23,amber,2);
-            c.paragraph("The host chooses the district, seed, difficulty and AI crew.",x,y+626,458,27,ivory);
+            c.icon(Mark::Host,x+19,y+465,37,amber);
+            c.tag("HOST SETTINGS",x+57,y+465,23,amber,1.4f);
+            c.paragraph("Your host sets the district, difficulty and AI crew.",x,y+517,442,29,ivory);
             return;
         }
-        c.tag("DIFFICULTY",x,y+556,22,silver,1.4f);
-        c.key(pad?"Y":"1-4",x+186,y+556,amber);
-        c.tag(format("%u%% RENOWN",renownPercent(1,difficulty)),x+484,y+556,21,amber,.6f,1);
-        for(int i=0;i<4;++i) {
-            const auto rect=g.level(i);
-            bool active=i==int(difficulty),hot=!editing && !pad && CheckCollisionPointRec(c.mouse(),rect);
-            c.box(rect.x,rect.y,rect.width,rect.height,active?amber:tint(silver,hot?.26f:.11f));
-            if(active) {
-                // A two-pixel outline at 960x540. Keep the filled amber
-                // treatment for the action that will actually start a run.
-                constexpr float edge=3.4f;
-                c.box(rect.x+edge,rect.y+edge,rect.width-2*edge,rect.height-2*edge,Color{37,30,17,255});
-            }
-            c.text(difficultyName(Difficulty(i)),rect.x+rect.width*.5f,rect.y+27,25,active||hot?amber:ivory,
-                   .15f,.5f,false,rect.width-10);
-        }
-        c.text("Wave 1    "+openingRange(1,difficulty,1+bots,bots)+format(" foes    /    %d%% enemy damage",attackPercent(1,difficulty)),
-               x,y+665,23,silver,0,0,false,484);
+        auto segment=[&](Rectangle r,bool active,const std::string& text){
+            const bool hot=!editing && !pad && CheckCollisionPointRec(c.mouse(),r);
+            c.box(r.x,r.y,r.width,r.height,tint(active?amber:silver,active?.15f:hot?.14f:.065f));
+            if(active)c.box(r.x,r.y+r.height-4,r.width,4,amber);
+            c.text(text,r.x+r.width*.5f,r.y+r.height*.5f,25,active?amber:hot?ivory:silver,.15f,.5f,false,r.width-10);
+        };
+        c.tag("DIFFICULTY",x,y+443,22,silver,1.2f);
+        c.key(pad?"Y":"1-5",x+183,y+443,amber);
+        c.tag(format("%u%% RENOWN",renownPercent(1,difficulty)),x+484,y+443,21,silver,.6f,1);
+        for(int i=0;i<difficultyCount;++i)segment(g.level(i),i==int(difficulty),difficultyName(Difficulty(i)));
+        const bool insane=difficulty==Difficulty::Insane;
+        c.text("Wave 1   "+openingRange(1,difficulty,1+bots,bots)+format(" foes   /   %d%% damage",attackPercent(1,difficulty)),
+               x,y+559,24,silver,0,0,false,insane?333.f:484.f);
+        if(insane)c.tag("3 BOSSES",x+484,y+559,23,life,1,1,136);
+        c.tag("AI CREW",x,y+627,22,silver,1.2f);
+        c.key(pad?"VIEW":"G",x+143,y+627,amber);
+        for(int i=0;i<MaxPlayers;++i)segment(g.crew(i),i==bots,std::to_string(i));
         if(bots==1) {
             const auto r=partnerArea(g);
             const bool hover=!editing && !pad && CheckCollisionPointRec(c.mouse(),r);
-            c.shard(r.x,r.y,r.width,r.height,13,tint(ink,.91f));
-            c.shard(r.x,r.y,r.width,r.height,13,tint(hover?amber:aqua,hover?.23f:.14f));
-            aiVisor(c,r.x+27,r.y+19,aqua);
-            c.text("AI "+capitals(diverName(partner(current))),r.x+54,r.y+19,26,ivory,.6f,0,false,136);
-            c.key(pad?"RT":"F",r.x+27,r.y+49,amber);
-            c.tag("SWAP ALLY",r.x+54,r.y+49,21,hover?ivory:amber,.7f,0,127);
-        }
-        c.tag("AI CREW",x,y+711,22,bots?aqua:silver,1.4f);
-        c.key(pad?"VIEW":"G",x+144,y+711,amber);
-        for(int i=0;i<MaxPlayers;++i) {
-            const auto box=g.crew(i);
-            const bool active=i==bots, hover=!pad && !editing && CheckCollisionPointRec(c.mouse(),box);
-            const auto tone=active?aqua:hover?amber:silver;
-            c.box(box.x,box.y,box.width,box.height,tint(tone,active?.18f:hover?.21f:.08f));
-            if(active)c.box(box.x,box.y+box.height-3,box.width,3,tone);
-            c.tag(std::to_string(i),box.x+box.width*.5f,box.y+22,25,active||hover?tone:ivory,.1f,.5f);
+            c.box(r.x,r.y,r.width,r.height,tint(aqua,hover?.15f:.055f));
+            c.text(allyTip(current),r.x+12,r.y+19,23,ivory,0,0,false,349);
+            c.text("Best times off with AI.",r.x+12,r.y+47,21,silver);
+            c.key(pad?"RT":"F",r.x+384,r.y+33,aqua);
+            c.text("Swap",r.x+407,r.y+33,25,hover?ivory:aqua);
+        } else if(bots>1) {
+            aiVisor(c,x+15,y+697,aqua);
+            c.text(allyTip(current),x+45,y+682,25,ivory);
+            c.text("Best times off with AI.",x+45,y+713,23,silver);
         }
         const auto r=g.district();
         bool fixed=!seed.empty(),hot=!fixed && !editing && !pad && CheckCollisionPointRec(c.mouse(),r);
@@ -253,13 +234,6 @@ struct Gallery {
         const float x=g.x+74,y=g.y;
         c.icon(Mark::Seal,x+21,y+78,47,amber);
         c.tag(mode==Item::Solo?"SOLO RUN":mode==Item::Host?"HOST CO-OP":"JOIN CO-OP",x+60,y+78,24,amber,2.6f);
-        if(mode!=Item::Join) {
-            c.fadeH(g.x+592,y+45,432,66,tint(ink,.89f),tint(ink,.46f));
-            if(bots==1)c.icon(kit(partner(current)).weapon,g.x+614,y+65,26,kit(partner(current)).accent);
-            else aiVisor(c,g.x+614,y+65,aqua);
-            c.text(allyTip(current),g.x+639,y+65,23,ivory,.1f,0,false,378);
-            c.text("Best times require 0 AI allies.",g.x+639,y+93,22,bots?amber:aqua,.2f,0,false,378);
-        }
         c.text("SELECT DIVER",x,y+153,48,ivory,.4f);
         for(int side:{-1,1}) {
             const auto r=g.cycle(side);
@@ -293,14 +267,12 @@ struct Gallery {
         }
         const auto& stats=profileFor(f);
         const auto tone=kit(current).accent;
-        drawInsignia(c,current,stats.rank(current),x+30,y+643,62);
-        c.text(capitals(stats.title(current)),x+79,y+631,26,ivory,.6f,0,false,248);
-        c.tag(format("RANK %d",int(stats.rank(current))),x+79,y+661,20,tone,1.5f);
-        c.box(x,y+689,333,4,tint(silver,.23f));
-        c.box(x,y+689,333*rankProgress(stats,current),4,tone);
-        c.tag("RENOWN",x,y+714,20,silver,1.1f);
-        c.tag(std::to_string(stats.earned(current))+" / "+std::to_string(stats.nextGoal(current)),
-              x+333,y+714,20,ivory,.2f,1,220);
+        drawInsignia(c,current,stats.rank(current),x+21,y+629,42);
+        c.tag("RANK "+std::to_string(stats.rank(current)),x+57,y+625,20,tone,1,0,107);
+        c.text(std::to_string(stats.earned(current))+" / "+std::to_string(stats.nextGoal(current))+" Renown",
+               x+333,y+625,22,silver,.1f,1,false,183);
+        c.box(x+57,y+645,276,4,tint(silver,.21f));
+        c.box(x+57,y+645,276*rankProgress(stats,current),4,tone);
     }
     static void loadout(const Canvas& c,const GalleryLayout& g,const UiFrame& f,Diver d,
                         const LoadoutPanel& panel,bool pad,bool editing) {
@@ -308,45 +280,25 @@ struct Gallery {
         const float x=r.x,y=g.y,w=r.width;
         const auto accent=kit(d).accent;
         const auto notes=brief(d);
-        c.tag(notes.mechanic,x,y+78,24,accent,3);
-        c.icon(Mark::Heart,x+w-112,y+78,25,life);
-        c.tag(format("%.0f HP",diverHp(d)),x+w,y+78,23,ivory,.6f,1);
-        c.text(capitals(diverName(d)),x,y+147,94,ivory,1.4f);
-        const float longest=std::max(c.measure(notes.strength,26),c.measure(notes.effect,26));
-        const float size=26*std::min(1.f,w/longest);
-        c.text(notes.strength,x,y+213,size,ivory);
-        c.text(notes.effect,x,y+243,size,ivory);
-        c.text(notes.tradeoff,x,y+279,24,amber,.1f,0,false,w);
+        c.tag(notes.mechanic,x,y+73,22,accent,2.6f);
+        c.icon(Mark::Heart,x+w-112,y+73,25,life);
+        c.tag(format("%.0f HP",diverHp(d)),x+w,y+73,23,ivory,.6f,1);
+        c.text(capitals(diverName(d)),x,y+141,88,ivory,1);
+        c.text(notes.strength,x,y+203,27,ivory,0,0,false,w);
+        c.text(notes.effect,x,y+234,27,ivory,0,0,false,w);
+        c.text(notes.tradeoff,x,y+271,24,silver,.1f,0,false,w);
         const bool hover=!pad && !editing && CheckCollisionPointRec(c.mouse(),r);
-        c.line(x,r.y,x+w,r.y,1,tint(silver,.42f));
-        c.line(x,r.y+r.height,x+w,r.y+r.height,1,tint(silver,.42f));
-        if(hover)c.box(r.x,r.y,r.width,r.height,tint(accent,.08f));
         const bool alt=panel.alternate(f,d);
-        const auto tune=panel.tuning(f,d);
-        c.tag(capitals(kitFor(d,alt).name)+(tune?"  +":""),x,y+335,23,accent,2);
-        c.key(pad?"RS":"T",x+w-159,y+335,amber);
-        c.tag("LOADOUT",x+w-119,y+335,22,hover?ivory:amber,1.3f);
-        c.icon(Mark::Edit,x+w-12,y+335,24,amber);
-
-        // The right-click cast stays with the diver when kit slots are mixed.
-        const bool dash=alt!=bool(tune&1),ult=alt!=bool(tune&2);
-        const auto power=powerName(d);
-        struct Slot {const char *label,*binding,*name;int mark;bool variant;};
-        const Slot slots[]{
-            {"PRIMARY", pad?"RT":"LMB",    kitFor(d,alt).primary,   0,alt},
-            {"POWER",   pad?"LT":"RMB",    power.c_str(),          -1,false},
-            {"MOBILITY",pad?"A":"SPACE",   kitFor(d,dash).mobility, 1,dash},
-            {"ULTIMATE",pad?"DOWN":"R",    kitFor(d,ult).ultimate,  2,ult}
-        };
-        float pos=y+378;
-        for(auto& slot:slots) {
-            if(slot.mark<0)c.icon(kit(d).cast,x+18,pos,34,accent);
-            else kitMark(c,d,slot.variant,slot.mark,x+18,pos,35,accent);
-            c.tag(slot.label,x+52,pos,20,silver,1.1f);
-            c.key(slot.binding,x+199,pos,silver);
-            c.text(slot.name,x+w-3,pos,27,ivory,.2f,1,false,234);
-            pos+=39;
-        }
+        const auto data=kitFor(d,alt);
+        c.fadeH(x,r.y,w,r.height,tint(accent,hover?.24f:.14f),tint(accent,hover?.12f:.045f));
+        c.box(x,r.y,3,r.height,accent);
+        kitMark(c,d,alt,0,x+44,r.y+45,47,accent);
+        c.text(data.name,x+86,r.y+31,31,ivory,.3f);
+        c.text(data.primary,x+86,r.y+63,23,silver,.1f,0,false,212);
+        c.key(pad?"RS":"T",x+w-150,r.y+46,amber);
+        c.text("Loadout",x+w-119,r.y+46,26,hover?ivory:amber);
+        c.line(x+w-29,r.y+39,x+w-22,r.y+46,2,amber);
+        c.line(x+w-22,r.y+46,x+w-29,r.y+53,2,amber);
     }
     void draw(const Canvas& c,const UiFrame& f,Diver d,const LoadoutPanel& panel,const Backdrop& bg,
               bool pad,bool editing,const std::string& seed) {
@@ -382,16 +334,6 @@ struct Gallery {
         roster(c,g,f,d,pad,editing);
         collection.hint(c,f,d,alt,pad,editing);
         loadout(c,g,f,d,panel,pad,editing);
-        // The technique sits in the shadow under the current weapon, clear
-        // of the selectable kit and the launch controls at minimum width.
-        const auto tip=brief(d);
-        const float left=g.x+457,top=g.y+632;
-        c.fadeV(left-19,top-32,550,140,tint(ink,0),tint(ink,.77f));
-        c.line(left,top,left+27,top,3,tone);
-        c.tag(tip.move,left+40,top,22,tone,2);
-        const bool swap=mode!=Item::Join && bots==1;
-        const float tipWidth=swap?partnerArea(g).x-left-18:d==Diver::Rook?388.f:526.f;
-        c.paragraph(tip.technique,left,top+41,tipWidth,23,ivory);
         runSettings(c,g,d,pad,editing,seed);
     }
 };

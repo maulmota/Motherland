@@ -1,8 +1,13 @@
-MOTHERLAND    /    OVERDRIVE    /    0.6.3
+MOTHERLAND    /    OVERDRIVE    /    0.6.4
 
 This playtest contains flashing lights and quick camera movement.
 On Windows x64, extract the whole folder and open motherland.exe.
 Keep assets and licenses beside it. Use a desktop driver with OpenGL 3.3.
+
+WHAT CHANGED
+Choose Changelog on the main menu or press N. The installed version
+opens first. Pick a row, use the arrows or scroll. Home returns to
+the latest entry. Escape or controller B takes you back.
 
 YOUR FIRST DISTRICT
 Choose Solo Run and pick a diver. Set AI Crew to 1 with G, View or a
@@ -12,7 +17,7 @@ Try Vesper on Story to learn the fights. Choose Standard for the Trace
 clock. Leave Seed empty for a fresh route. The first fight waits until
 you move, attack, dash or use a power.
 
-Clear four sectors and defeat the boss in sector 05. After each of the
+Clear four sectors and beat the boss fight in sector 05. After each of the
 first four clears, pick an imprint. Then follow the gold signal for the
 next sector or take the green lettered path for an optional raid. Hold
 Tab or View to compare the routes. Reading the map leaves combat running.
@@ -90,6 +95,17 @@ as fast. Tap it at a cache to replenish the crew and reset dash and power
 cooldowns. A nearby rescue takes priority. Release the button before
 starting another interaction.
 
+YOUR PERSONAL RUN HISTORY
+Press F8 or click Run History on the title or pause screen. The setting
+stays on this device. Turn it on before starting a run for a complete
+record. It starts off on fresh installations. Turning it off stops new
+records and leaves earlier reports in place.
+
+Your local RunHistory folder holds your fights, choices, healing, team
+size, latency and outcomes. It has no invite keys, addresses or names.
+No upload. Friends choose for themselves. Only your own hero gets a
+detailed record. Automated pilots and benchmarks stay out.
+
 STREET JOBS
 Watch the extra objective in sector 02 or 03. Win a reactor level and
 one scrap per diver. A missed job never blocks the road. Hold Tab or
@@ -101,6 +117,19 @@ View for the markers. Try these seeds for the first district.
   24001  Lost vault   Fill the ring. Raid the next site for a Keeper.
   24017  Outbreak     Dash through both spores before time runs out.
   24007  Hunter       Kill the mark or face a stronger hunter later.
+
+REACTOR
+No button needed. Win a street job or buy a level at the fourth hand.
+While you fight, every fourth personal kill can light up a nearby pack.
+A real spark starts a 2.5 s cooldown. You can bank three kills during
+that time. Kill another enemy when ready. The counter resets between
+encounters. Your level lasts until the run ends.
+
+  1  Spark          Arc to two different foes, up to 7 m per jump.
+  2  Fireburst      Also ignite up to three foes around the last hit.
+  3  Gravity Rift   Pull in light enemies and add two more arcs.
+
+Try killing an escort beside the boss. Four hits alone won't trigger it.
 
 WEAPON MODS AND BLACK MARKET
 On your first hand, toggle your free weapon mod with Q or LB and then
@@ -114,8 +143,10 @@ install a card. Any kit can use either mod. The mod lasts for the run.
           Bank Shot      Fire shot three into a group near a second foe.
 
 Collect scrap from sector clears, raids and jobs. The trader appears
-on the fourth hand. Q/LB goes back. E/RB goes forward. Install
-an imprint to confirm. Keep Scrap is free. Your balance travels with you.
+on the fourth hand. Q/LB and E/RB cycle through available deals.
+Use Space, the right stick button or Browse to see all prices. Pick an
+offer with a click, Enter or A. Esc or B cancels the preview. You only
+pay when you install an imprint. Keep Scrap saves it for later.
 
   3 scrap   Reactor      Every fourth kill can send arcs through a pack.
                          Add Fireburst, then Gravity Rift at higher tiers.
@@ -129,11 +160,22 @@ IMPRINTS AND REDLINE
 Each diver takes one of three personal upgrades. The highlighted card
 names its partner. Link Ready means installing it activates the bonus.
 Press 1, 2 or 3, click a card, or select with the D-pad and press A.
+Open Run details with I or View for your gear and the next route.
 Hold Tab or View during play to check installed cards and links.
+
+Every card stays with you when you push deeper. Repeats add ranks with
+smaller gains. The preview shows your next total. Find all 30 imprints,
+15 links and 88 ranks. When too few upgrades remain, spare choices give
+5 Renown each. A few builds to try:
+
+  Rivet + Slipguard     Perfect dodge to prime the next Rivet strike.
+  Shrapnel + Isolation  Your shrapnel hits a second foe for half damage.
+  Backlash + Capacitor  Pick up a cell to ready your next counterblast.
 
 F or controller X redraws all three cards free once per district. With
 two or more humans the clock runs for 30 seconds. A redraw keeps that
-clock running. At timeout the host installs the current first card safely.
+clock running, as do Run details and the market. At timeout the host
+installs the first card without buying a deal or adding a new penalty.
 
 For extra Renown, arm Redline with R or controller Y. Read each card's
 penalty. Number keys now highlight only. Confirm with Enter, A or a click,
@@ -144,23 +186,19 @@ bonuses keep their regular values. Brownout, the penalty that stops
 passive energy recovery, ends when you leave the district.
 
 OPTIONAL RAIDS
-Read the drive, cost and direct route under your cards. To raid, follow
+See the drive, cost and direct route in Run details. To raid, follow
 the letter A, B, C or D. Stop on the terminal pad and hold E or B until
 the fight starts. Solo takes up to 0.5 s. With two or more humans,
 one operator takes 1.5 s and two together take 0.5 s. If you move off, release and try again.
 
 CHECK THE RAID OBJECTIVE
-The map and route offer show what to do before you commit.
-  Survival   Stay inside the dashed ring for 30 seconds of combat.
-             Packs grow and arrive faster at 10 and 20 seconds.
-             Any living human teammate can hold the ring. The clock
-             pauses when everyone leaves. Return to resume it.
-  Bounty     Kill the captain marked in gold. Its escorts retreat.
-  Sweep      Clear every guard, including reinforcements.
-
-Enter seed 24017 for Survival on A and Bounty on B in district one.
-A Vault replaces an ordinary objective. On every fourth district,
-a raid on D can still trigger Blackout, whichever objective you get.
+  Survival   Fight inside the ring for 30 seconds. A living human must
+             be inside for time to count. Waves grow at 10 and 20 s.
+  Bounty     Kill the gold captain to send the escorts running.
+  Sweep      Eliminate every guard and reinforcement.
+On seed 24017, try Survival on A and Bounty on B in district one.
+A Vault replaces an ordinary objective. Every fourth district, D can
+still trigger Blackout, whichever objective you get.
 
 At an open fork in co-op, tap G or click the left stick to call the raid.
 Tap again to call the direct road, then once more to clear your call.
@@ -221,7 +259,7 @@ From district three, watch for a new ruler before the boss fight.
   The Mimic          The last direct attacker decides what it copies.
 
 SET UP A ROUTE
-Solo players and hosts choose a difficulty with 1 to 4, a click or
+Solo players and hosts choose a difficulty with 1 to 5, a click or
 controller Y. The totals below cover five clears in the first district
 before bonuses. Each raid pays the extra amount shown to every diver.
 
@@ -230,6 +268,7 @@ before bonuses. Each raid pays the extra amount shown to every diver.
   2  Standard        100           10             50 s
   3  Onslaught       134           14             40 s
   4  Cataclysm       174           18             32 s
+  5  INSANE          274           28             32 s
 
 With Seed empty, use [ and ] or click the district strip to choose your
 starting area. Enter 24017 for The Salt Divide, 24018 for Brineworks,
@@ -237,41 +276,38 @@ starting area. Enter 24017 for The Salt Divide, 24018 for Brineworks,
 24022 for the Harvester or 24023 for the Glass Widow.
 
 WAVES, DAMAGE AND RECOVERY
-The ranges include enemies still on the way. Damage is relative to
-an ordinary Standard hit in district one. After four clears, the
-two hardest modes keep raising damage at a slower rate.
-
                  SOLO WAVE 1   MORE PER CLEAR   DAMAGE   POINTS PER CLEAR
   Story             10-13             2           65%      +7
   Standard          18-21             7          100%     +12
   Onslaught         34-37            12          160%     +24 then +16
   Cataclysm         54-57            17          230%     +34 then +20
+  INSANE           162-171           51          230%     +34 then +20
 
-The regular wave budget tops out at 248, with up to 116 enemies
-active at once. A radio call can bring more. Damage stops growing
-after 100 clears. Each clear adds 18% of the tier's starting enemy
-health and 20% of its base Renown, before rounding.
+The wave includes enemies still on their way. Damage is relative to
+Standard in district one. The base increase tapers after four clears.
+Extra toughness starts in district 4, then extra damage from district 7,
+to keep pace with your build. The previous district sets the pressure.
+Choosing a defensive card never makes an enemy hit harder.
 
-A green medpack restores up to 15 HP. Elites can drop one, but the
-drop is no longer guaranteed. Standard and above share a limit of
-one per wave, including the entire 30-second Survival raid. Story
-allows two. Three or four human players add one to the team limit.
-AI crew do not add extra packs. Use caches and healing skills wisely.
+INSANE triples Cataclysm's scheduled enemies. Up to 116 can be alive
+on a street. New groups keep joining as spaces open. All three bosses
+must die for the district to clear. Rewards pay once.
+
+Green medpacks restore up to 15 HP. Standard and above share one per
+wave at most, including the entire Survival raid. Story allows two.
+Three or four human players add one to that limit. AI allies add none.
 
 PUSH DEEPER
 After victory, Push Deeper changes the district, layout and boss. Enemies
 get stronger and rewards grow. Health refills. Keep your kit, circuit,
-ultimate meter, expedition Renown and up to eight personal imprints.
-At eight, the oldest unlinked imprint expires before the next hand. If
-all eight are paired, the oldest goes. See NEXT OUT on the map. Choosing
-a RESTORE LINK card puts the broken pair back together.
-A redraw uses the same slot. Redline and Trace reset. Only the last drive
+ultimate meter, reactor, weapon mods, scrap, expedition Renown and all
+your imprint ranks. Redline, redraw and Trace reset. Only the last drive
 stolen in this district travels with the crew. Skip all raids and you
 start the next district with an empty drive rack.
 
 A wipe ends the expedition. Each diver keeps earned Renown locally.
 At 100, unlock that diver's second kit. Press T or click the right stick
-in the gallery to open Loadout. Highlight a kit with Up/Down and press
+in the gallery to open Loadout. Pick a tab to preview the kit and press
 Enter or A to equip. Reaper steals life, Furnace spreads fire and Ambush
 fires a spread. At 250 Renown swap mobility with Q or controller X.
 At 500 swap the ultimate with E or controller Y. Each kit remembers its
@@ -284,7 +320,7 @@ diver, difficulty and crew size. A timed attempt starts in district one
 and needs the same crew size through district four with no AI allies.
 
 PLAY WITH FRIENDS
-Use matching Overdrive 0.6.3 desktop builds. Up to four people can play.
+Use matching Overdrive 0.6.4 desktop builds. Up to four people can play.
 
 Host: Choose Host Co-op, pick a diver and difficulty, then choose Host
 Setup and Start Host. Copy Invite appears in the lobby when ready.

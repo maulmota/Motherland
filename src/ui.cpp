@@ -96,13 +96,6 @@ enum class Mark {
     Reclaim, Counterpulse, Adrenaline, Count
 };
 static_assert(static_cast<int>(Mark::Count)<=40); // 10 x 4 atlas below the wordmark.
-// The original fallback strip predates the expanded ImprintAtlas.
-Mark sigil(Boon b) {
-    constexpr int count=static_cast<int>(Mark::Count)-static_cast<int>(Mark::Teeth);
-    const int index=static_cast<int>(b);
-    return index>=0 && index<count?static_cast<Mark>(static_cast<int>(Mark::Teeth)+index):Mark::Teeth;
-}
-
 // The menu and every in-run prompt use the same vocabulary. Numbers and
 // weapon names come directly from the simulation's diver definitions.
 struct Kit {
@@ -528,7 +521,7 @@ View viewOf(UiScreen screen,const UiFrame& f) {
 
 enum class Item { None, Solo, Host, Join, Quit, Seed, HostPort, HostKey, Address, Port, JoinKey, Create,
                   Connect, PasteInvite, Back, Resume, Retry, Menu, Copy, Boon0, Boon1, Boon2, Sound, Screen, Proceed, Assault, Launch, Rejoin, Returning,
-                  Manual, Internet, Preparing, RetryInternet, RetryInvite };
+                  Manual, Internet, Preparing, RetryInternet, RetryInvite, RunHistory, Changelog };
 bool field(Item id) { return id>=Item::Seed && id<=Item::JoinKey; }
 bool portField(Item id) { return id==Item::Port || id==Item::HostPort; }
 bool numeric(Item id) { return id==Item::Seed || portField(id); }
@@ -565,9 +558,13 @@ struct GalleryLayout {
     float x,y;
     explicit GalleryLayout(const Canvas& c):x(c.w*.5f-800),y(c.mid-450){}
     Rectangle diver(int i)const {return {x+74,y+217+126*i,333,114};}
-    Rectangle kit()const {return {x+1042,y+306,484,220};}
-    Rectangle level(int i)const {return {x+1042+122*i,y+587,118,55};}
-    Rectangle crew(int i)const {return {x+1234+74*i,y+688,70,46};}
+    Rectangle kit()const {return {x+1042,y+304,484,91};}
+    Rectangle level(int i)const {
+        constexpr float edges[]{0,70,173,284,401,488};
+        static_assert(std::size(edges)==difficultyCount+1);
+        return {x+1042+edges[i],y+475,edges[i+1]-edges[i]-4,55};
+    }
+    Rectangle crew(int i)const {return {x+1234+74*i,y+600,70,54};}
     Rectangle district()const {return {x+422,y+767,319,69};}
     Rectangle seed()const {return {x+750,y+767,278,69};}
     Rectangle cycle(int side)const {return {x+360+side*24,y+130,45,46};}
@@ -579,10 +576,18 @@ struct GalleryLayout {
         return {x+318,y+137,744,541};
     }
 };
-float tradeShift(const UiFrame& f) {
-    const auto* p=player(f);
-    return p && p->mutation!=Mutation::None && f.world.room==3?134.f:0.f;
-}
+// Every sector keeps the same three targets. Optional purchases and the
+// route preview must never move an imprint out from under the pointer.
+struct HandLayout {
+    float x,y;
+    explicit HandLayout(const Canvas& c):x(c.w*.5f-645),y(c.mid-450){}
+    Rectangle card(int i)const {return {x+438*i,y+168,414,403};}
+    Rectangle redraw()const {return {x+752,y+58,229,75};}
+    Rectangle risk()const {return {x+999,y+58,291,75};}
+    Rectangle strip()const {return {x,y+665,1290,82};}
+    Rectangle details()const {return {x,y+780,256,72};}
+    Rectangle confirm()const {return {x+825,y+780,465,72};}
+};
 Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mode=Item::Solo,bool manual=false) {
     Rows rows;
     float x=c.left,y=c.mid;
@@ -605,7 +610,8 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
             btn(Item::Solo,-29,"SOLO RUN",Mark::Strike);
             btn(Item::Host,36,"HOST CO-OP",Mark::Host);
             btn(Item::Join,101,"JOIN CO-OP",Mark::Join);
-            btn(Item::Quit,166,"QUIT",Mark::Exit);
+            btn(Item::Changelog,166,"CHANGELOG",Mark::Paste);
+            btn(Item::Quit,231,"QUIT",Mark::Exit);
             break;
         case View::Gallery: {
             GalleryLayout g(c);
@@ -699,15 +705,20 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
             btn(Item::Menu,hostOrSolo?156.f:91.f,"MAIN MENU",Mark::Home);
             break;
         case View::Choice:
-            for(int i=0;i<3;++i) rows.add(choice(i),c.w*.5f+tradeShift(f)+(i-1)*438-207,y-277,414,454);
+            for(int i=0;i<3;++i) {
+                const auto r=HandLayout(c).card(i);
+                rows.add(choice(i),r.x,r.y,r.width,r.height);
+            }
             break;
         default: break;
     }
     rows.nav=rows.n;
     if(v==View::Pause || v==View::Title) {
-        float footer=(v==View::Title && c.w>c.h*2.0f)?x:c.w-482;
+        const bool left=v==View::Title && c.w>c.h*2.0f;
+        const float footer=left?x:c.w-482;
         rows.add(Item::Sound,footer,c.h-80,173,55,f.muted?"UNMUTE":"MUTE");
         rows.add(Item::Screen,footer+188,c.h-80,249,55,f.fullscreen?"WINDOWED":"FULLSCREEN");
+        rows.add(Item::RunHistory,left?footer+452:footer-329,c.h-80,314,55,f.runHistory?"ON":"OFF");
     }
     return rows;
 }
@@ -767,9 +778,9 @@ struct Navigation {
            IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_A) ||
            IsKeyPressed(KEY_S) || IsKeyPressed(KEY_D) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_SPACE) ||
            IsKeyPressed(KEY_T) || IsKeyPressed(KEY_R) || IsKeyPressed(KEY_F) || IsKeyPressed(KEY_E) ||
-           IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_G) ||
+           IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_G) || IsKeyPressed(KEY_I) ||
            IsKeyPressed(KEY_LEFT_BRACKET) || IsKeyPressed(KEY_RIGHT_BRACKET) ||
-           IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_FOUR)) usePad=false;
+           IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_FOUR) || IsKeyPressed(KEY_FIVE)) usePad=false;
         k.gamepad=usePad;
         return k;
     }
@@ -1227,11 +1238,12 @@ struct Backdrop {
 #include "insignia.inl"
 #include "kit_marks.inl"
 #include "loadouts.inl"
+#include "changelog.inl"
 
 void title(const Canvas& c) {
     float x=c.left,y=c.mid;
     c.icon(Mark::Seal,x+26,y-231,57,amber);
-    c.tag("OVERDRIVE   /   0.6.3",x+72,y-230,23,ivory,4);
+    c.tag(format("OVERDRIVE   /   %s",updates[0].version),x+72,y-230,23,ivory,4);
     c.logo(x+2,y-170,801,tint(ink,.6f));
     c.logo(x,y-174,801,ivory);
 }
@@ -1255,13 +1267,22 @@ void button(const Canvas& c,const Row& row,bool hot) {
         c.line(arrow,y-7,arrow+7,y,2.5f,ink);
         c.line(arrow,y+7,arrow+7,y,2.5f,ink);
     }
+    if(row.id==Item::Changelog){
+        c.tag(updates[0].version,x+271,y,20,hot?ink:amber,.5f,.5f);
+    }
     const bool assault=row.id==Item::Assault;
     if(assault && !hot) {
         c.shard(r.x,r.y,r.width-22,r.height,24,tint(amber,.13f));
         c.box(r.x,r.y,4,r.height,amber);
     }
     Color fg=hot?ink:assault?amber:ivory;
-    c.icon(row.mark,x+31,y,29,hot?ink:assault?amber:silver);
+    if(row.id==Item::Changelog){
+        const auto color=hot?ink:silver;
+        for(float offset:{-9.f,0.f,9.f}){
+            c.diamond(x+20,y+offset,4,color);
+            c.box(x+27,y+offset-1.3f,offset==9.f?13.f:19.f,2.6f,color);
+        }
+    }else c.icon(row.mark,x+31,y,29,hot?ink:assault?amber:silver);
     c.text(row.caption,x+66,y,31,fg,1.5f,0,false,assault?r.width-157:0);
 }
 void fieldRow(const Canvas& c,const Row& row,bool hot,SessionForm& form,const Editor& editor,View v) {
@@ -1286,10 +1307,21 @@ void fieldRow(const Canvas& c,const Row& row,bool hot,SessionForm& form,const Ed
     }
     c.icon(Mark::Edit,x+r.width-23,cy,18,hot?amber:dim);
 }
-void settings(const Canvas& c,const Row& row,bool hot,bool pad) {
-    bool audio=row.id==Item::Sound;
-    float x=row.r.x+27,y=row.r.y+row.r.height/2;
-    Color fg=hot?amber:ivory;
+void settings(const Canvas& c,const Row& row,bool hot,bool pad,const UiFrame& f) {
+    const float x=row.r.x+27,y=row.r.y+row.r.height/2;
+    const Color fg=hot?amber:ivory;
+    if(row.id==Item::RunHistory) {
+        const Color status=f.runHistory?aqua:silver;
+        const auto r=row.r;
+        c.box(r.x,r.y,r.width,r.height,tint(ink,hot?.82f:.57f));
+        c.key("F8",x,y,fg);
+        c.tag("RUN HISTORY",x+30,y-11,20,fg,1.3f);
+        c.box(x+194,y-22,56,22,tint(status,.17f));
+        c.tag(row.caption,x+222,y-11,19,status,.8f,.5f);
+        c.text("Stats stay on this device",x+30,y+13,21,silver,0,0,false,240);
+        return;
+    }
+    const bool audio=row.id==Item::Sound;
     c.key(audio?(pad?"X":"M"):(pad?"Y":"F11"),x,y,fg);
     c.tag(row.caption,x+(audio?25:35),y,20,fg,1.3f);
 }
@@ -1433,7 +1465,7 @@ void results(const Canvas& c,const UiFrame& f,View view) {
                           "Assault Motherland. Win the siege for +%u Renown.",arcologyReward),
                    x,y+49,23,silver,.2f,0,false,609);
         }else{
-            c.text(format("Carry up to %d imprints. Unlinked imprints expire first.",imprintCapacity),
+            c.text("Keep every imprint and rank. Repeats upgrade your gear.",
                    x,y+19,23,silver,.2f,0,false,609);
             c.text("Restore full health. Reset Trace and Redline.",x,y+49,23,silver,.2f,0,false,609);
         }
@@ -1643,6 +1675,30 @@ std::string guardianOpening(const State& s,const Enemy& e) {
 void guardianBar(Canvas c,const State& s,const Enemy& e) {
     const float x=c.w*.5f;
     const auto name=overdriveUi::bossTitle(s);
+    if(s.difficulty==Difficulty::Insane) {
+        // The array is compacted when bodies fade. Sort by stable spawn ID
+        // so the three gauges do not swap places while all are alive.
+        std::array<const Enemy*,3> live{};
+        int n=0;
+        for(int i=0;i<s.enemyCount && n<3;++i) {
+            const auto& b=s.enemies[i];
+            if(b.kind!=EnemyKind::Boss || b.hp<=0)continue;
+            int j=n++;
+            while(j>0 && live[j-1]->id>b.id){live[j]=live[j-1];--j;}
+            live[j]=&b;
+        }
+        c.text(name,x-73,44,31,ivory,1.8f,.5f,false,353);
+        c.shard(x+118,26,134,36,10,life);
+        c.tag(format("%d / 3 LIVE",n),x+185,44,22,ink,.7f,.5f,119);
+        for(int j=0;j<3;++j) {
+            const auto* b=live[j];
+            const bool open=b && guardianVulnerable(s,*b);
+            const float left=x-253+172*j;
+            bar(c,left,71,162,10,b?fraction(b->hp,b->maxHp):0.f,open?amber:life);
+            if(open)c.diamond(left+81,76,13,ivory);
+        }
+        return;
+    }
     const auto opening=guardianOpening(s,e);
     if(opening.empty()) {
         c.text(name,x,44,33,ivory,3.8f,.5f,false,505);
@@ -1719,7 +1775,7 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         const auto& e=s.enemies[i];
         if(e.hp<=0 || e.action==EnemyAction::Dead) continue;
         bool boss=e.kind==EnemyKind::Boss;
-        if(boss) {
+        if(boss && !bossBar) {
             bossBar=true;
             guardianBar(c,s,e);
         }
@@ -1757,6 +1813,12 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
             c.icon(Mark::Host,obj.x,obj.y-25,28,amber);
             c.diamond(obj.x,obj.y-7,9,amber);
             bar(c,obj.x-44,obj.y,88,6,fraction(e.hp,e.maxHp),amber);
+            continue;
+        }
+        if(boss && s.difficulty==Difficulty::Insane) {
+            const bool open=guardianVulnerable(s,e);
+            bar(c,obj.x-55,obj.y,110,7,fraction(e.hp,e.maxHp),open?amber:life);
+            if(open)c.tag(guardianOpening(s,e),obj.x,obj.y-16,19,amber,.4f,.5f,126);
             continue;
         }
         if(boss || (!elite && e.hp>=e.maxHp && e.hurt<=0)) continue;
@@ -2017,9 +2079,9 @@ void loadout(const Canvas& c,const UiFrame& f,const Player& p,bool pad,float tra
     }
     ability(c,start+270,y-11,info.weapon,ivory,pad?"RT":"LMB",info.attack,0,1,0,&p);
     ability(c,start+372,y-11,info.cast,color,pad?"LT":"RMB",info.power,p.castCd,
-            diverCastCd(p.diver)*(has(p,Boon::HeatSink)?.7f:1.f),p.energy<cost?cost:0);
+            powerCooldown(p),p.energy<cost?cost:0);
     ability(c,start+474,y-11,Mark::Dash,ivory,pad?"A":"SPACE",capitals(kitFor(p.diver,p.altMobility()).mobility),p.dashCd,
-            diverDashCd(p.diver)*(has(p,Boon::Slipstream)?.65f:1.f)*(p.risk==1?1.35f:1.f),0,&p);
+            dashCooldown(p),0,&p);
     const float ultX=start+590,ultY=y-11;
     const bool ready=p.ultimate>=100.f;
     const Color tone=ready?amber:dim;
@@ -2181,6 +2243,7 @@ struct Ui::Impl {
     }
     std::optional<Draft> hand;
     std::uint8_t deal{};
+    dealUi::Extras extras;
     bool redline{},redrawing{};
     std::array<float,3> cardLift{};
     double armedAt{-1};
@@ -2191,6 +2254,7 @@ struct Ui::Impl {
     gridUi::GuestHold guestHold;
     gridUi::DriveLights driveLights;
     Navigation navigation;
+    Changelog changelog;
     SessionForm form;
     Editor editor;
     bool manual{};
@@ -2211,6 +2275,7 @@ struct Ui::Impl {
         messageUntil=GetTime()+4.4;
     }
     void resetCards() {
+        extras={};
         redline=false;cardLift={};armedAt=-1;
         focus=0;hover=-1;
     }
@@ -2226,6 +2291,7 @@ struct Ui::Impl {
         resetCards();
         loadouts.open=false;
         gallery.collection.open=false;
+        changelog={};
         focus=row;
         hover=-1;
         editor={};
@@ -2347,6 +2413,19 @@ struct Ui::Impl {
         if(copiedUntil && !inviteReady(f)) copiedUntil=0;
         auto k=navigation.poll();
         double now=GetTime();
+        if(v==View::Title){
+            if(changelog.open){
+                changelog.update(c,k);
+                return out;
+            }
+            if(k.click && now<changelog.blockClickUntil)return out;
+            if(IsKeyPressed(KEY_N) && !controlHeld()){
+                navigation.usePad=false;
+                messageUntil=0;
+                changelog.show();
+                return out;
+            }
+        }
         if(v==View::Choice && hand!=draft(f)) {
             // A redraw changes the cards, not the separate weapon selection.
             if(!hand || hand->seed!=f.world.seed || hand->depth!=f.world.depth ||
@@ -2392,6 +2471,16 @@ struct Ui::Impl {
         bool settingsEnabled=v==View::Title || v==View::Pause;
         if(IsKeyPressed(KEY_F11) || (settingsEnabled && k.y)) { out.action=UiAction::Fullscreen; return out; }
         if(IsKeyPressed(KEY_M) || (settingsEnabled && k.x)) { out.action=UiAction::Mute; return out; }
+        if(settingsEnabled && IsKeyPressed(KEY_F8)) { out.action=UiAction::RunHistory; return out; }
+        if(v==View::Choice && extras.page!=dealUi::Page::Cards && (!k.pause || k.cancel)){
+            // A modal owns the entire input frame, including the event
+            // that closes it. Esc goes back to the hand before pausing.
+            extras.update(c,f,k,deal);
+            // An offer row can sit directly over an imprint. Absorb a
+            // double-click on that row so it cannot make a purchase.
+            if(k.click && extras.page==dealUi::Page::Cards)extras.clickAfter=now+.20;
+            return out;
+        }
         if((v==View::Play || v==View::Waiting || v==View::Choice) && k.pause) {
             go(screen,UiScreen::Pause,f);
             return out;
@@ -2406,10 +2495,10 @@ struct Ui::Impl {
         if(k.cancel) {
             if(v==View::Join || v==View::Host || v==View::Gallery) back(screen,f);
             else if(result(v) || v==View::Connecting) out.action=UiAction::Title;
-            else if(v==View::Title) focus=3; // Quit always takes an explicit confirmation.
+            else if(v==View::Title) focus=rows.find(Item::Quit); // Quit always takes an explicit confirmation.
             return out;
         }
-        if(!rows.nav || (v==View::Choice && redrawing)) return out;
+        if(!rows.nav || (v==View::Choice && (redrawing || (k.click && now<extras.clickAfter))))return out;
         int m=rows.hit(c.mouse());
         if(k.moved || k.click) {
             hover=m;
@@ -2441,7 +2530,10 @@ struct Ui::Impl {
             redline=!redline;armedAt=now;
             return out;
         }
-        if(v==View::Choice && dealUi::update(c,f,k,deal))return out;
+        if(v==View::Choice) {
+            if(extras.update(c,f,k,deal))return out;
+            if(k.click && CheckCollisionPointRec(c.mouse(),HandLayout(c).confirm()))selected=focus;
+        }
         if(selected<0 || selected>=rows.n) return out;
         if(selected<rows.nav) focus=selected;
         auto item=rows.list[selected].id;
@@ -2474,6 +2566,7 @@ struct Ui::Impl {
                     out.otherCompanion=out.bots==1 && gallery.otherCompanion;
                 }
                 break;
+            case Item::Changelog:messageUntil=0;changelog.show();break;
             case Item::Quit: out.action=UiAction::Quit; break;
             case Item::Back: back(screen,f); break;
             case Item::Resume: go(screen,UiScreen::Playing,f); break;
@@ -2526,6 +2619,7 @@ struct Ui::Impl {
                 break;
             case Item::Sound: out.action=UiAction::Mute; break;
             case Item::Screen: out.action=UiAction::Fullscreen; break;
+            case Item::RunHistory: out.action=UiAction::RunHistory; break;
             default: break;
         }
         return out;
@@ -2544,6 +2638,7 @@ struct Ui::Impl {
         switch(v) {
             case View::Title:
                 backdrop.draw(c,false);
+                if(changelog.open){changelog.draw(c,pad);return;}
                 title(c);
                 break;
             case View::Gallery:
@@ -2631,17 +2726,7 @@ struct Ui::Impl {
                     auto current=player(f);
                     if(current && current->boons) {
                         c.tag(imprint::installedCount(*current),x,y+168,21,amber,1.4f);
-                        int slot=0;
-                        for(int i=0;i<boonCount && slot<imprintCapacity;++i) {
-                            auto b=static_cast<Boon>(i);
-                            if(!has(*current,b)) continue;
-                            float left=x+slot%2*225,top=y+207+slot/2*40;
-                            if(IsRenderTextureValid(imprintAtlas.sheet))
-                                imprintAtlas.stamp(c,ImprintAtlas::region(int(b)),left+14,top,32,WHITE);
-                            else c.icon(sigil(b),left+14,top,26,amber);
-                            c.text(boonName(b),left+39,top,23,ivory,.3f,0,false,177);
-                            ++slot;
-                        }
+                        imprint::rackGrid(c,imprintAtlas,*current,{x,y+193,510,150});
                     } else {
                         c.tag("COMBAT NOTES",x,y+168,21,amber,1.4f);
                         auto info=kit(localDiver(f));
@@ -2649,8 +2734,6 @@ struct Ui::Impl {
                                     x,y+214,505,24,ivory);
                     }
                 }
-                if(const auto* current=player(f); current && !lobby)
-                    imprint::expiryNotice(c,*current,x,y+385,redrawing);
                 surveyPanel(c,f,map,pad,true);
                 break;
             }
@@ -2672,8 +2755,10 @@ struct Ui::Impl {
                 }
                 break;
             case View::Choice:
-                imprintScreen(c,f,pad,armed,&imprintAtlas,sameHand?focus:0,
-                              f.motion?float((GetTime()-armedAt)/.26):1.f,pending,sameHand?deal:0);
+                imprintScreen(c,f,pad,armed,imprintAtlas,sameHand?focus:0,
+                              f.motion?float((GetTime()-armedAt)/.26):1.f,pending,sameHand?deal:0,
+                              sameHand?extras:dealUi::Extras{});
+                if(sameHand && extras.page!=dealUi::Page::Cards)return;
                 break;
             case View::Victory: case View::Defeat:
                 c.shade(v==View::Defeat);
@@ -2686,12 +2771,12 @@ struct Ui::Impl {
             bool hot=i==(v==previous?focus:0);
             if(field(r.id)) fieldRow(c,r,hot,form,editor,v);
             else if(v==View::Gallery) gallery.button(c,r,hot,pad);
-            else if(i>=rows.nav) settings(c,r,i==hover,pad);
+            else if(i>=rows.nav) settings(c,r,i==hover,pad,f);
             else if(v==View::Choice){
                 auto& offset=cardLift[choiceOf(r.id)];
                 const float step=std::clamp(GetFrameTime(),0.f,.05f)/.13f;
                 offset=f.motion ? std::clamp(offset+(hot?step:-step),0.f,1.f) : 0.f;
-                boonChoice(c,f,r,hot && !pending,pad,armed,&imprintAtlas,offset*offset*(3.f-2.f*offset),pending);
+                boonChoice(c,f,r,hot && !pending,armed,imprintAtlas,offset*offset*(3.f-2.f*offset),pending);
             }
             else if(r.inviteButton) inviteAction(c,r,hot,pad,r.id==Item::Copy && GetTime()<copiedUntil,f.motion);
             else if(r.id==Item::Copy || r.id==Item::PasteInvite) clipboardControl(c,r,hot,f);

@@ -78,14 +78,14 @@ void checkState(const Map& m, const State& s) {
         CHECK(p.combo>=0 && p.combo<=2 && p.phase>=0 && p.phase<=1);
         CHECK(p.chain>=0 && p.chain<0.35f);
         CHECK(p.dashCd>=0 && p.castCd>=0 && p.invuln>=0);
-        CHECK(p.level==1+std::popcount(p.boons));
+        CHECK(p.level==1+boonTotal(p));
         CHECK(p.revive>=0 && p.revive<=1);
         CHECK((p.hp<=0)==(p.action==Action::Down));
         if (p.choosing) {
             CHECK(s.phase==Choice);
             for (int j=0; j<3; ++j) {
                 const Boon b = p.choices[j];
-                CHECK(b<Boon::Count && (p.boons & (1u<<unsigned(b)))==0);
+                CHECK(b<Boon::Count && !boonMaxed(p,b));
                 CHECK(*boonName(b) && *boonDescription(b));
                 for (int k=0; k<j; ++k) CHECK(p.choices[k]!=b);
             }
@@ -369,7 +369,7 @@ void diverImprints() {
             CHECK(close(p.invuln,diverDashTime(d)+.06f) && p.dashCd==diverDashCd(d));
             for (int t=1; t<16; ++t) sim.step({});
             CHECK(p.action==Action::Idle && close(p.pos.x,m.spawn.x+diverDashDistance(d)));
-            CHECK(target.hp==1000-(hammer ? 14 : 0)-(ghost ? 33 : 0) && p.charge==0);
+            CHECK(target.hp==1000-(hammer ? 14 : 0)-(ghost ? 14 : 0) && p.charge==0);
             checkState(m,s);
         }
         for (int elem=0; elem<3; ++elem) {
@@ -383,9 +383,9 @@ void diverImprints() {
             input[0].element=std::int8_t(elem);
             input[0].cast=true;
             sim.step(input);
-            CHECK(close(p.castCd,diverCastCd(d)*.7f));
+            CHECK(close(p.castCd,diverCastCd(d)*.90f));
             for (int t=1; t<30 && p.charge; ++t) sim.step({});
-            CHECK(p.charge==0 && close(target.hp,1000-(hammer ? 183.f : 153.f)*1.45f));
+            CHECK(p.charge==0 && close(target.hp,1000-(hammer ? 183.f : 153.f)*1.14f));
             CHECK(s.hazardCount==(hammer && elem!=0 ? 1 : 0));
             if (elem==1) CHECK(target.burning>0);
             if (elem==2) CHECK(target.corrupted>0 && p.hp>p.maxHp-10);

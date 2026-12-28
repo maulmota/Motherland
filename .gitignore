@@ -18,3 +18,7 @@ __pycache__/
 career.dat*
 play.cfg*
 /src/internet/target/
+run-history.cfg*
+RunHistory/
+run-*-d*.json
+expeditions.dat*

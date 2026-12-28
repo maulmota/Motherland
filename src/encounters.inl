@@ -4,6 +4,7 @@
     struct Director {
         int room{}, wave{}, base{}, budget{}, group{}, ticks{}, limit{}, failures{};
         int elites{}, callerGroup{-1}, heat{}, healsDropped{};
+        int pulseSize{}, pulseSent{}, pulseStart{};
         // One short catch-up window after a genuine hit streak per wave.
         bool respite{};
         bool forfeit{}, escortSent{};
@@ -114,7 +115,9 @@
         placeEnemy(kind,center,radius,delay,small,false);
     }
 
-    int directorTier() const { return validDifficulty(s.difficulty) ? int(s.difficulty) : 1; }
+    int directorTier() const {
+        return validDifficulty(s.difficulty) ? std::min(3,int(s.difficulty)) : 1;
+    }
 
     int waveBudget() const {
         return partyWave(director.base,s.difficulty,party,botCount(),s.grid.raid);
@@ -192,7 +195,7 @@
 
     void deployCaller(Enemy& e) {
         const int bonus=std::min(36,6+4*directorTier()+int(std::min(s.depth-1u,18u)));
-        s.call={CallPhase::Calling,e.id,BanditCall::duration,bonus};
+        s.call={CallPhase::Calling,e.id,BanditCall::duration,bonus*waveMultiplier(s.difficulty)};
         e.hp=e.maxHp*=1.55f;
         director.callerGroup=-1;
     }
@@ -268,7 +271,9 @@
             if (directorTier()==3 && index==9 && d.group%2==0)
                 return {d.crew==Crew::Breach ? K::Warden : K::Breaker};
         }
-        const int roll = d.schedule.pick(100);
+        // Extra Survival infantry must not advance the Cataclysm clock.
+        const bool wing=s.grid.raidTicks && index>=d.pulseSize;
+        const int roll = (wing ? d.traits : d.schedule).pick(100);
         if (d.crew==Crew::Kennel || roll<63) return {K::Hound,true};
         return {roll<85 ? K::Raider : K::Hound};
     }
@@ -306,25 +311,34 @@
     void sendGroup() {
         auto& d = director;
         const auto& tuning=difficultyTuning(s.difficulty).waves;
+        const bool insane=s.difficulty==Difficulty::Insane;
+        const int retry=insane ? 6 : 12;
         const int space = std::min(MaxEnemies-s.enemyCount,d.limit-s.remaining);
         // Wait for a real opening instead of spawning a lone specialist on
         // every kill. Dead actors still occupy array slots during their fade.
-        if (space<std::min(s.grid.raid?3:6,s.reinforcements)) { d.ticks=12; return; }
+        if (space<std::min(s.grid.raid?3:6,s.reinforcements)) { d.ticks=retry; return; }
         const bool gate = d.group==0 && s.room==0 && s.wave==1;
-        d.crew = gate ? Crew::Outlaws : nextCrew();
-        if (d.group>0) d.angle += d.turn*d.schedule.range(1.0f,2.5f);
-        const int batch = d.group==0 ? std::min(42,6+d.budget/4+tuning.groupBonus)
-                                    : std::min(28,4+d.budget/9+d.schedule.pick(4)+tuning.groupBonus);
+        if (!d.pulseSent) {
+            d.crew = gate ? Crew::Outlaws : nextCrew();
+            if (d.group>0) d.angle += d.turn*d.schedule.range(1.0f,2.5f);
+        }
+        const int batch = d.pulseSent ? s.reinforcements :
+                          d.group==0 ? std::min(insane?48:42,6+d.budget/4+tuning.groupBonus)
+                                     : std::min(insane?36:28,4+d.budget/9+d.schedule.pick(4)+tuning.groupBonus);
         // Fold a small tail into the group instead of stranding one enemy.
         const int desired = d.group==0 ? std::min(batch,s.reinforcements-4)
                                      : s.reinforcements-batch<4 ? s.reinforcements : batch;
-        const int raidBatch=s.grid.raidTicks ? s.reinforcements : std::min(s.reinforcements,6);
-        const int count = std::min(space,s.grid.raid ? raidBatch : desired);
+        const int raidBatch=s.grid.raidTicks ? s.reinforcements : std::min(s.reinforcements,insane?8:6);
+        // Avoid stranding the final few open slots below the minimum
+        // group size when the queue extends well beyond the live limit.
+        const int streetBatch=insane && space-desired<6 ? std::min(space,s.reinforcements) : desired;
+        const int count = std::min(space,s.grid.raid ? raidBatch : streetBatch);
         int sent = 0;
-        for (int i=0; i<count; ++i) {
+        for (int i=d.pulseSent; i<d.pulseSent+count; ++i) {
             const Entry entry = streetEntry(i,arrival(i));
             const float scatter = gate && i<4 ? 0.65f : 2.45f;
-            const float delay = 0.078f*float(i%6)+(i>5 ? 0.14f : 0.0f);
+            const float delay = 0.078f*float(i%6)+(i>5 ? 0.14f : 0.0f)
+                              + (insane && s.grid.raidTicks ? .22f*float(i/12) : 0.f);
             if (!placeEnemy(entry.kind,rallyPoint(i),scatter,delay,entry.small,gate)) break;
             armVault(i,s.enemies[s.enemyCount-1]);
             armCaptain(i,s.enemies[s.enemyCount-1]);
@@ -340,23 +354,23 @@
                 d.forfeit=s.grid.raid;
                 s.reinforcements=0;
             }
-            d.ticks=12;
+            d.ticks=retry;
             return;
         }
         d.failures=0;
-        ++d.group;
+        if (!d.pulseSent) ++d.group;
         if(s.grid.raidTicks) {
-            d.ticks=survivalPulse().interval+d.schedule.pick(10);
-            queuePulse();
+            finishPulseBatch(sent);
             return;
         }
         // The cadence deliberately varies even if the party kites forever.
-        // Between 0.8 s at peak pressure and 4.4 s for an early Story group.
+        // Insane accelerates backfill without shortening any enemy tell.
         const int depth = int(std::min(s.depth-1u,30u));
-        d.ticks = std::max(48,tuning.interval-6*depth-5*s.room+d.schedule.pick(tuning.jitter));
-        if (d.crew==Crew::Kennel) d.ticks=std::max(48,d.ticks*3/4);
+        const int floor=insane ? 30 : 48;
+        d.ticks = std::max(floor,tuning.interval-6*depth-5*s.room+d.schedule.pick(tuning.jitter));
+        if (d.crew==Crew::Kennel) d.ticks=std::max(floor,d.ticks*3/4);
         if (s.grid.raid)d.ticks=std::min(108,d.ticks);
-        d.ticks=std::max(48,d.ticks-d.heat*5);
+        d.ticks=std::max(floor,d.ticks-d.heat*5);
     }
 
     bool reinforcementsPending() const {
@@ -424,7 +438,7 @@
             const auto along=map.rooms[s.room].center-s.objective;
             d.angle=yaw(along)+d.schedule.range(-.55f,.55f);
             d.turn=d.schedule.pick(2)?1.f:-1.f;
-            d.elites=directorTier()>0 && (s.room>=3 || d.heat>=2 || directorTier()>=2) ? 1:0;
+            d.elites=tier>0 && (s.room>=3 || d.heat>=2 || tier>=2) ? waveMultiplier(s.difficulty):0;
             s.reinforcements=d.budget;
             if(s.grid.raidTicks)queuePulse();
             sendGroup();
@@ -432,7 +446,8 @@
         }
         if (s.room==RoomCount-1) {
             s.waveTotal = 1;
-            spawn(EnemyKind::Boss,s.objective,0,0.38f);
+            if (s.difficulty==Difficulty::Insane) beginInsaneBossFight();
+            else spawn(EnemyKind::Boss,s.objective,0,0.38f);
             return;
         }
         const int tier = directorTier();
@@ -461,6 +476,7 @@
                            || tier==3 || (tier==2 && last) || depth>=2;
         d.elites = champion ? 1+std::min(3,(tier+depth+s.room/2)/6) : 0;
         if(s.room>0 && last && d.heat>=eliteTrace)d.elites=std::min(d.elites+1,4);
+        d.elites*=waveMultiplier(s.difficulty);
         s.reinforcements = d.budget;
         scheduleCall();
         sendGroup();

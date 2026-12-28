@@ -305,11 +305,13 @@ void beamCrew(){
     assert(boss.action==EnemyAction::Stagger && boss.duration==2.5f);
 }
 void deepRoster(){
-    // Four Cataclysm seats cross the snapshot number limit at D674.
-    // D1001 also puts three Cataclysm seats above it. Spend and restore
-    // the last dedicated seat while the boss is already wounded.
+    // Locate the two adjacent depths straddling the snapshot number
+    // limit, then spend and restore the final seat on a wounded boss.
     const Map m=range();
-    for(unsigned depth:{673u,674u,1001u}) {
+    unsigned threshold=1;
+    while(threshold<1001 && 1390.f*districtHealth(threshold,Difficulty::Cataclysm)*(1.12f+1.35f*3)<1'000'000.f)++threshold;
+    assert(threshold>40 && threshold<1001);
+    for(unsigned depth:{threshold-1,threshold,1001u}) {
         Sim sim(m,Diver::Rook,false,depth,m.seed,0,Difficulty::Cataclysm);
         sim.setRemoteRoster(15);
         auto& s=sim.state;
@@ -320,7 +322,7 @@ void deepRoster(){
         sim.step({});
         auto& boss=s.enemies[0];
         assert(s.enemyCount==1 && boss.kind==EnemyKind::Boss && boss.hp==boss.maxHp);
-        assert((boss.maxHp==1'000'000.f)==(depth>=674));
+        assert((boss.maxHp==1'000'000.f)==(depth>=threshold));
         boss.hp*=.375f;
         for(unsigned mask:{3u,7u,15u,0u,1u,15u}){
             sim.setRemoteRoster(std::uint8_t(mask),std::uint8_t(mask));

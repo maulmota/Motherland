@@ -48,7 +48,7 @@ void circuit(ExpeditionRecords& records,U32 pace,U32 boons,int party=1,Diver d=V
         // An unchanged terminal snapshot can never pay twice. Neither can a
         // post-victory roster change move the record into another category.
         s.players[3].active=!s.players[3].active;
-        s.players[0].boons=pairBits(11);
+        s.players[0].boons=pairBits(std::size(imprintPairs)-1);
         assert(!records.observe(s,0) && records.runTicks()==cumulative);
     }
 }
@@ -77,9 +77,10 @@ void companionRecords(){
     assert(!bot.observe(s,1) && !bot.dirty());
 }
 
-void categories(){
+void categories(const fs::path& dir){
     ExpeditionRecords book;
-    for(unsigned d=0;d<3;++d)for(unsigned level=0;level<4;++level)for(int n=1;n<=4;++n){
+    assert(book.load(dir));
+    for(unsigned d=0;d<3;++d)for(unsigned level=0;level<difficultyCount;++level)for(int n=1;n<=MaxPlayers;++n){
         const auto diver=Diver(d);const auto diff=Difficulty(level);
         const U32 pace=100*d+10*level+unsigned(n)+60;
         assert(!book.deepest(diver,diff,n) && !book.fastest(diver,diff,n));
@@ -88,12 +89,20 @@ void categories(){
         assert(book.pairs(diver,false)==1 && !book.pairs(diver,true));
     }
     for(auto d:{Vesper,Rook,Sable})for(auto alt:{false,true}){
-        for(unsigned k=0;k<12;++k)circuit(book,500,pairBits(k),1,d,alt);
-        assert(book.pairs(d,alt)==0xfff);
+        for(unsigned k=0;k<std::size(imprintPairs);++k)circuit(book,500,pairBits(k),1,d,alt);
+        assert(book.pairs(d,alt)==0x7fff);
     }
+    ExpeditionRecords saved;
+    assert(book.save() && saved.load(dir));
+    for(unsigned d=0;d<3;++d)for(unsigned level=0;level<difficultyCount;++level)for(int n=1;n<=MaxPlayers;++n){
+        const U32 pace=100*d+10*level+unsigned(n)+60;
+        assert(saved.deepest(Diver(d),Difficulty(level),n)==4);
+        assert(saved.fastest(Diver(d),Difficulty(level),n)==pace*10);
+    }
+    for(auto d:{Vesper,Rook,Sable})for(auto alt:{false,true})assert(saved.pairs(d,alt)==0x7fff);
     assert(!book.deepest(Diver(255),Standard,1) && !book.pairs(Diver(255),true));
-    assert(!book.fastest(Rook,Difficulty(99),2) && !book.deepest(Sable,Story,0));
-    assert(!book.deepest(Sable,Story,5));
+    assert(!book.fastest(Rook,Difficulty(difficultyCount),2) && !book.deepest(Sable,Story,0));
+    assert(!book.deepest(Sable,Story,MaxPlayers+1));
 
     ExpeditionRecords direct;
     circuit(direct,90,pairBits(7),1,Vesper,false,Standard,false);
@@ -198,9 +207,100 @@ void write(const fs::path& path,const std::string& bytes) {
     out.close();assert(out);
 }
 
+void seal(std::string& bytes) {
+    U32 value=2166136261u;
+    for(std::size_t i=0;i<bytes.size()-4;++i)value=(value^static_cast<unsigned char>(bytes[i]))*16777619u;
+    for(int i=0;i<4;++i)bytes[bytes.size()-4+std::size_t(i)]=char(value>>(8*i));
+}
+
+// Independent 0.6.3 fixture. Distinct rows on both sides of each new
+// Insane block catch accidental shifts into another diver or party size.
+std::string legacyFile() {
+    std::string bytes("MLEX\1\0\0\0",8);
+    auto put=[&](U32 word,int n){
+        for(int i=0;i<n;++i)bytes.push_back(char(word>>(8*i)));
+    };
+    for(unsigned row=0;row<48;++row){put(4+row,4);put(2000+row,4);}
+    for(unsigned kit=0;kit<6;++kit)put(3u<<(2*kit),2);
+    put(0,4);
+    assert(bytes.size()==408);
+    seal(bytes);
+    return bytes;
+}
+
+void checkLegacy(const ExpeditionRecords& book) {
+    for(unsigned d=0;d<3;++d){
+        for(unsigned level=0;level<4;++level)for(int n=1;n<=4;++n){
+            const unsigned row=16*d+4*level+unsigned(n-1);
+            assert(book.deepest(Diver(d),Difficulty(level),n)==4+row);
+            assert(book.fastest(Diver(d),Difficulty(level),n)==2000+row);
+        }
+        for(unsigned alt=0;alt<2;++alt)
+            assert((book.pairs(Diver(d),alt!=0)&0xfffu)==(3u<<(4*d+2*alt)));
+    }
+}
+
+void migration(const fs::path& dir) {
+    // The file stores pair positions, so reordering the links would silently
+    // award a different discovery even when every bit survives migration.
+    using enum Boon;
+    constexpr Boon links[][2]{
+        {Teeth,Adrenaline},{Longwave,LightningRod},{Aftershock,HighVoltage},
+        {Detonator,Brushfire},{Slipmine,GhostBlade},{Lifeline,Carapace},
+        {FluxShield,HeatSink},{Feedback,Slipstream},{GravityWell,OpenCircuit},
+        {Execute,Reclaim},{Purge,BloodRoot},{Echo,Counterpulse}
+    };
+    for(unsigned i=0;i<std::size(links);++i)
+        assert(pairBits(i)==((1u<<unsigned(links[i][0]))|(1u<<unsigned(links[i][1]))));
+
+    const auto old=dir/"expeditions.dat", file=dir/"expeditions-v2.dat";
+    const auto original=legacyFile();
+    assert(fs::create_directory(dir));
+    write(old,original);
+    ExpeditionRecords book;
+    assert(book.load(dir) && !book.dirty() && book.save() && !fs::exists(file));
+    checkLegacy(book);
+    for(auto d:{Vesper,Rook,Sable})for(int n=1;n<=MaxPlayers;++n)
+        assert(!book.deepest(d,Insane,n) && !book.fastest(d,Insane,n));
+    circuit(book,90,pairBits(12)|pairBits(13)|pairBits(14),4,Sable,true,Insane);
+    assert(book.save() && read(old)==original);
+    const auto migrated=read(file);
+    assert(fs::remove(old)); // The new file must stand on its own.
+    ExpeditionRecords again;
+    assert(again.load(dir));
+    checkLegacy(again);
+    assert(again.fastest(Sable,Insane,4)==900 && again.pairs(Sable,true)==0x7c00);
+
+    // A stale client must re-read both versions, reject a damaged source,
+    // then import a later 0.6.3 clear without altering the legacy bytes.
+    circuit(again,80,pairBits(14),1,Vesper,false,Insane);
+    auto bad=original;
+    bad[393]=char(0x10); // V2's thirteenth link is invalid in V1.
+    seal(bad);
+    auto corrupt=original;
+    corrupt[26]^=42;
+    for(const auto& bytes:{original.substr(0,407),original+"!",corrupt,bad,migrated}){
+        write(old,bytes);
+        ExpeditionRecords invalid;
+        assert(!invalid.load(dir) && !again.save() && again.dirty());
+        assert(read(old)==bytes && read(file)==migrated);
+    }
+    auto later=original;
+    later[8]=60; // Vesper, Story, solo
+    later[12]=char(100);later[13]=0;
+    later[392]=7;
+    seal(later);
+    write(old,later);
+    assert(book.load(dir) && book.deepest(Vesper,Story,1)==60 && book.fastest(Sable,Insane,4)==900);
+    assert(again.save() && read(old)==later && fs::remove(old));
+    assert(book.load(dir) && book.deepest(Vesper,Story,1)==60 && book.fastest(Vesper,Story,1)==100);
+    assert(book.fastest(Vesper,Insane,1)==800 && book.pairs(Vesper,false)==0x4007);
+    assert(book.fastest(Sable,Insane,4)==900 && book.pairs(Sable,true)==0x7c00);
+}
+
 void sidecar(const fs::path& root) {
     const auto dir=root/fs::path(u8"records-\u03b4");
-    const auto file=dir/"expeditions.dat", career=dir/"career.dat",lock=dir/"expeditions.dat.lock";
+    const auto file=dir/"expeditions-v2.dat", career=dir/"career.dat",lock=dir/"expeditions.dat.lock";
     ExpeditionRecords first,second;
     assert(first.load(dir) && first.save() && !fs::exists(dir));
     assert(second.load(dir) && fs::create_directory(dir));
@@ -224,7 +324,7 @@ void sidecar(const fs::path& root) {
     assert(again.pairs(Vesper,false)==268 && !again.pairs(Vesper,true));
     assert(read(career)=="untouched 0.4 career");
     const auto good=read(file);
-    assert(good.size()==408);
+    assert(good.size()==504 && good[4]==2 && !fs::exists(dir/"expeditions.dat"));
     circuit(second,70,pairBits(0));
     for(std::size_t cut=0;cut<good.size();++cut){
         write(file,good.substr(0,cut));
@@ -242,12 +342,10 @@ void sidecar(const fs::path& root) {
     }
     // Recompute the checksum to exercise semantic validation too. A newer
     // version, spare pair bit or a record for a diver with no wins stays intact.
-    for(auto offset:{4,393,396,28}){
+    for(auto offset:{4,489,492,28}){
         auto bytes=good;
-        bytes[std::size_t(offset)]=offset==393?char(0x10):char(2);
-        U32 value=2166136261u;
-        for(std::size_t i=0;i<bytes.size()-4;++i)value=(value^static_cast<unsigned char>(bytes[i]))*16777619u;
-        for(int i=0;i<4;++i)bytes[bytes.size()-4+std::size_t(i)]=char(value>>(8*i));
+        bytes[std::size_t(offset)]=offset==489?char(-128):char(3);
+        seal(bytes);
         write(file,bytes);
         ExpeditionRecords invalid;
         assert(!invalid.load(dir) && !second.save() && read(file)==bytes);
@@ -262,13 +360,14 @@ void sidecar(const fs::path& root) {
 } // namespace
 
 int main(){
-    categories();
     companionRecords();
     guardedTimes();
     const auto temp=fs::canonical(fs::temp_directory_path());
     const auto root=temp/("motherland-records-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     assert(fs::create_directory(root) && fs::canonical(root).parent_path()==temp);
+    categories(root/"categories");
+    migration(root/"migration");
     sidecar(root);
     fs::remove_all(root);
-    std::puts("Expedition records: categories, clocks, joins, pair collection and isolated persistence passed.");
+    std::puts("Expedition records passed categories, clocks, joins, pair collection, migration and isolated persistence.");
 }

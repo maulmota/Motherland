@@ -15,7 +15,6 @@ assets/fonts/*-OFL.txt -text -diff
 # Keep existing mixed line endings until a fresh pair is built and tested.
 src/guardians.inl -text diff=cpp whitespace=cr-at-eol
 tests/guardian_tests.cpp -text diff=cpp whitespace=cr-at-eol
-tests/outlaw_tests.cpp text eol=crlf
 tests/site_map_tests.cpp -text diff=cpp whitespace=cr-at-eol
 src/street_rules.inl -text diff=cpp whitespace=cr-at-eol
 tests/street_tests.cpp -text diff=cpp whitespace=cr-at-eol

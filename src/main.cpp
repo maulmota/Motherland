@@ -21,7 +21,7 @@ int entry(int argc,char** argv) {
     SetExitKey(KEY_NULL);
     const int w=opts.width?opts.width:1440;
     const int h=opts.height?opts.height:810;
-    InitWindow(w,h,"MOTHERLAND   /   Overdrive 0.6.3");
+    InitWindow(w,h,"MOTHERLAND   /   Overdrive " ML_APP_VERSION);
     if(!IsWindowReady())throw std::runtime_error("Native display unavailable");
     SetExitKey(KEY_NULL);
     SetWindowMinSize(960,540);

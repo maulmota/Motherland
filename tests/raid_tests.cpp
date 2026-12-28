@@ -218,6 +218,89 @@ void pressure(const Map& map) {
     CHECK(blackoutLive(s) && s.enemies[0].kind==EnemyKind::Boss);
 }
 
+// An open deck can accept the full plan. Count actual entries over the
+// same thirty seconds rather than comparing a per-pulse tuning constant.
+int throughput(const Map& map,Difficulty tier,unsigned depth,int road,int seats) {
+    Sim sim(map,Diver::Vesper,false,depth,map.seed,0,tier);
+    sim.setRoster(std::uint8_t((1u<<seats)-1));
+    connect(sim,map,road,Kind::Survival);
+    auto& s=sim.state;
+    int admitted=0;
+    for(int t=0;t<raidDuration;++t) {
+        CHECK(s.grid.raidTicks==raidDuration-t && s.remaining<=52);
+        CHECK(s.reinforcements>0 && s.reinforcements<=(tier==Difficulty::Insane ? 51:17));
+        admitted+=s.remaining;
+        for(int i=0;i<s.enemyCount;++i) {
+            const auto& e=s.enemies[i];
+            CHECK(e.hp>0 && e.action==EnemyAction::Idle && e.duration>=.6f);
+            CHECK(map.walkable(e.pos,e.radius));
+            for(const auto& p:s.players)if(p.active)CHECK(dist(e.pos,p.pos)>=2.19f+e.radius);
+            for(int j=0;j<i;++j)CHECK(dist(e.pos,s.enemies[j].pos)>=e.radius+s.enemies[j].radius);
+        }
+        retire(s);
+        sim.step({});
+    }
+    extracted(sim,road);
+    return admitted;
+}
+
+void insaneSurvival(const Map& map) {
+    for(unsigned depth:{1u,24u}) {
+        const int road=depth==1 ? 0:3, seats=depth==1 ? 1:4;
+        const int cat=throughput(map,Difficulty::Cataclysm,depth,road,seats);
+        const int insane=throughput(map,Difficulty::Insane,depth,road,seats);
+        CHECK(cat>300 && insane==3*cat);
+    }
+    // The second pulse cannot fit alongside the first. No replacement,
+    // no backlog and no fresh specialists when the rest finally enters.
+    Sim sim(map,Diver::Vesper,false,1,map.seed,0,Difficulty::Insane);
+    auto& s=sim.state;
+    connect(sim,map,0,Kind::Survival);
+    for(int t=0;t<180;++t) {
+        sim.step({});
+        CHECK(s.remaining<=52 && s.reinforcements>0 && s.reinforcements<=33);
+    }
+    CHECK(s.remaining>33 && s.remaining+s.reinforcements==66);
+    const int pending=s.reinforcements;
+    retire(s);
+    for(int t=0;t<12 && !s.remaining;++t)sim.step({});
+    CHECK(s.remaining==pending && s.reinforcements==33);
+    for(int i=0;i<s.enemyCount;++i)CHECK(s.enemies[i].duration>=.6f);
+    while(s.grid.raidTicks>1) {
+        sim.step({});
+        CHECK(s.remaining<=52 && s.reinforcements>0 && s.reinforcements<=51);
+    }
+    sim.step({});
+    extracted(sim,0);
+}
+
+void finiteRaids(const Map& map) {
+    for(int road:{1,2})for(int seats:{1,4})for(bool vault:{false,true}) {
+        const auto kind=road==1 && !vault ? Kind::Bounty:Kind::Sweep;
+        int cat=0;
+        for(auto tier:{Difficulty::Cataclysm,Difficulty::Insane}) {
+            Sim sim(map,Diver::Vesper,false,1,map.seed,0,tier);
+            sim.setRoster(std::uint8_t((1u<<seats)-1));
+            auto& s=sim.state;
+            if(vault)s.vaultRoad=std::uint8_t(road+1);
+            s.grid.traceTicks=maxTraceTicks;
+            connect(sim,map,road,kind);
+            const int budget=s.remaining+s.reinforcements;
+            if(tier==Difficulty::Cataclysm)cat=budget;
+            else CHECK(budget==3*cat);
+            int retired=0;
+            for(int t=0;t<300 && s.grid.raid;++t) {
+                CHECK(s.remaining<=maxLiveRaid && s.remaining+s.reinforcements+retired==budget);
+                retired+=s.remaining;
+                retire(s);
+                sim.step({});
+            }
+            CHECK(kind==Kind::Bounty ? retired<budget : retired==budget);
+            extracted(sim,road,vault ? 3:1);
+        }
+    }
+}
+
 Enemy& liveEnemy(State& s,std::uint32_t id) {
     const auto end=s.enemies.begin()+s.enemyCount;
     auto e=std::find_if(s.enemies.begin(),end,[&](const Enemy& enemy){return enemy.id==id;});
@@ -289,6 +372,8 @@ int main() {
     survival(map,true);
     presence(map);
     pressure(map);
+    insaneSurvival(map);
+    finiteRaids(map);
     bounty(map);
     sweep(map,false);
     sweep(map,true);

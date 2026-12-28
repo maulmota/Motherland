@@ -12,7 +12,6 @@
 #include <enet/enet.h>
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -80,7 +79,6 @@ State example(std::uint32_t tick = 10) {
         p.phase = .332f; p.duration = .781f; p.chain = .12f; p.invuln = .035f;
         p.dashCd = .22f; p.castCd = 4.5f; p.hurt = .031f; p.revive = .941f;
         p.choosing = i == 1;
-        if(p.choosing)p.retired=Boon::HeatSink;
         p.choices = {Boon::Adrenaline, Boon::Longwave, Boon::HighVoltage};
         p.level = 4; p.kills = i * 98000; p.boons = 1u << 14; p.reach = diverReach(p.diver) + .9f;
     }
@@ -101,7 +99,16 @@ State example(std::uint32_t tick = 10) {
     return s;
 }
 
+constexpr std::uint32_t allBoons = (1u << boonCount) - 1u;
+
+void maxRanks(Player& p) {
+    p.boons = allBoons;
+    for (int i = 0; i < boonCount; ++i)
+        p.bonusRanks[i] = static_cast<std::uint8_t>(boonCap(static_cast<Boon>(i)) - 1);
+}
+
 void checkGrid(const State& view, const State& sent) {
+    CHECK(view.difficulty == sent.difficulty);
     const auto& a = view.grid;
     const auto& b = sent.grid;
     CHECK(a.ticks == b.ticks && a.taken == b.taken && a.legacy == b.legacy);
@@ -124,6 +131,7 @@ void checkGrid(const State& view, const State& sent) {
         const auto& original = sent.players[i];
         CHECK(p.active == original.active);
         if (!original.active) continue;
+        CHECK(p.boons == original.boons && p.bonusRanks == original.bonusRanks && p.level == original.level);
         CHECK(p.redrawn == original.redrawn && p.mutation == original.mutation);
         CHECK(p.fused == original.fused && p.linkTicks == original.linkTicks);
         CHECK(p.reactor == original.reactor && p.scrap == original.scrap && p.pact == original.pact);
@@ -152,7 +160,6 @@ void roundTrip(const State& s, const State& sent = example()) {
         CHECK(approxEqual(a.dashCd, b.dashCd) && approxEqual(a.castCd, b.castCd) && approxEqual(a.invuln, b.invuln));
         CHECK(approxEqual(a.hurt, b.hurt) && approxEqual(a.revive, b.revive) && a.choosing == b.choosing);
         CHECK(a.choices == b.choices && a.boons == b.boons && a.level == b.level && a.kills == b.kills);
-        CHECK(a.retired==b.retired);
         CHECK(approxEqual(a.reach, b.reach));
     }
     const auto& b = s.enemies[1];
@@ -446,7 +453,8 @@ void dedicatedParty() {
     join(replacement, -1);
     CHECK(replacement.status().find("full") != std::string_view::npos);
     apply(0, 0);
-    sim.state.players[0].boons = 1u << 5;
+    sim.state.players[0].boons = 1u << unsigned(Boon::BloodRoot);
+    sim.state.players[0].bonusRanks[unsigned(Boon::BloodRoot)] = 1;
     for (int i = 0; i < MaxPlayers; ++i) {
         for (int j = 0; j < i; ++j) guests[i].submit({});
         Input press;
@@ -480,7 +488,7 @@ void dedicatedParty() {
     for (int i = 1; i < MaxPlayers; ++i) receive(guests[i]); // No player in slot zero.
     join(guests[0], 0, Diver::Sable, false, 2);
     apply(0, 1);
-    CHECK(state.players[0].element == Element::Corruption && state.players[0].boons == (1u << 5));
+    CHECK(state.players[0].element == Element::Corruption && boonRank(state.players[0], Boon::BloodRoot) == 2);
     CHECK(state.players[0].diver == Diver::Rook && state.players[0].charge == 2);
     CHECK(guests[0].resumed() && state.players[0].alternate && state.players[0].renown == 286);
     CHECK(state.players[0].tune == swaps[0] && server.alternates() == 0x651);
@@ -493,6 +501,7 @@ void dedicatedParty() {
     join(replacement, 0, Diver::Sable);
     apply(1, 0);
     CHECK(state.players[0].element == Element::Arc && !state.players[0].boons);
+    CHECK(state.players[0].bonusRanks == Player{}.bonusRanks);
     CHECK(state.players[0].diver == Diver::Sable && !state.players[0].charge);
     CHECK(state.players[0].maxHp == diverHp(Diver::Sable));
     CHECK(!replacement.resumed() && !state.players[0].alternate && !state.players[0].renown);
@@ -887,7 +896,7 @@ void failedSnapshot() {
         if (bad == 26) state.players[3].shield = -1;
         if (bad == 27) state.players[1].tempo = 11;
         if (bad == 28) state.players[0].afflictions[2] = 11;
-        if (bad == 29) state.difficulty = static_cast<Difficulty>(4);
+        if (bad == 29) state.difficulty = static_cast<Difficulty>(5);
         if (bad == 30) state.bossForm = static_cast<BossForm>(4);
         if (bad == 31) state.enemies[1].bossForm = static_cast<BossForm>(4);
         if (bad == 32) state.enemies[0].affix = static_cast<Affix>(5);
@@ -936,7 +945,7 @@ void failedSnapshot() {
             if (bad == 65) state.phase = RunPhase::Travel;
             if (bad == 66) state.phase = RunPhase::Choice;
         }
-        if (bad == 67) state.players[1].retired = static_cast<Boon>(boonCount + 1);
+        if (bad == 67) state.players[1].bonusRanks[0] = 1; // Unowned while choosing.
         if (bad >= 68 && bad <= 78) {
             state.phase = RunPhase::Travel;
             const int seat = (bad - 68) % MaxPlayers;
@@ -947,12 +956,22 @@ void failedSnapshot() {
             if (bad == 77) state.room = 0;
             if (bad == 78) state.grid.taken |= 1u << (state.room - 1);
         }
-        if (bad == 79) state.players[0].retired = static_cast<Boon>(255);
-        if (bad == 80) state.players[0].retired = Boon::Adrenaline; // installed, rack not full
-        if (bad == 81) { state.players[0].boons = 0xff; state.players[0].retired = Boon::Echo; }
+        if (bad == 79) state.players[0].bonusRanks[14] = 255;
+        if (bad == 80) {
+            auto& p = state.players[0];
+            p.boons = 1u << unsigned(Boon::Lifeline);
+            p.bonusRanks[unsigned(Boon::Lifeline)] = 1; // Single-rank boon.
+        }
+        if (bad == 81) {
+            maxRanks(state.players[0]);
+            state.players[0].boons &= ~1u; // Extra copy left behind on removal.
+        }
         if (bad == 82) state.players[0].boons = 1u << boonCount;
-        if (bad == 83) state.players[0].boons = 0xff; // missing expiry
-        if (bad == 84) state.players[0].boons = 0x1ff;
+        if (bad == 83) { maxRanks(state.players[0]); ++state.players[0].bonusRanks.back(); }
+        if (bad == 84) {
+            state.difficulty = Difficulty::Insane;
+            state.call = {CallPhase::Calling, 1, 23, 109};
+        }
         if (bad >= 85 && bad <= 87) {
             state.depth = 8;
             state.room = RoomCount - 1;
@@ -2084,12 +2103,17 @@ void packetLimits() {
     state.depth = 0xFFFFFFFFu;
     state.kills = std::numeric_limits<int>::max();
     state.grid = {0xFFFFFFFFu, 15, Drive::Vortex, false, 0, 0, 1800, rallyDuration, maxTraceTicks};
-    state.call = {CallPhase::Calling, baseId, BanditCall::duration, 36};
+    state.difficulty = Difficulty::Insane;
+    state.call = {CallPhase::Calling, baseId, BanditCall::duration, 108};
+    state.reinforcements = 744 + 108;
+    state.bossForm = BossForm::Guardian;
+    state.tyrant = Tyrant::Mimic;
     state.street = {StreetKind::Convoy, StreetPhase::Active, 65535, 65535, 65534, baseId, {1, 2}, {3, 4}};
     state.grudge = 3;
     state.vaultRoad = 4;
     state.trophies = 63;
     for (auto& player : state.players) {
+        maxRanks(player);
         player.choosing = player.redrawn = true;
         player.afflictions.fill(10);
         player.trait = player.shield = 100;
@@ -2107,6 +2131,10 @@ void packetLimits() {
     }
     for (int i = 0; i < MaxEnemies; ++i) {
         auto& enemy = state.enemies[i];
+        if (i < 3) {
+            enemy.kind = EnemyKind::Boss;
+            enemy.bossForm = state.bossForm;
+        }
         enemy.id = baseId + 100 + i; enemy.hp = 123.f + i; enemy.maxHp = 500;
         enemy.vel = {1, 2}; enemy.phase = .4f; enemy.duration = .8f; enemy.hurt = .2f;
         enemy.burning = 2; enemy.corrupted = 3; enemy.pattern = 1;
@@ -2124,6 +2152,10 @@ void packetLimits() {
     WAIT(viewer.receive(received));
     CHECK(!hop.dropServer && viewer.stats().repairedSnapshots == 1);
     CHECK(received.enemyCount == MaxEnemies && received.enemies.back().id == baseId + 100 + MaxEnemies - 1);
+    CHECK(received.call.strength == 108 && received.reinforcements == 852);
+    CHECK(received.bossForm == state.bossForm);
+    for (int i = 0; i < 3; ++i)
+        CHECK(received.enemies[i].kind == EnemyKind::Boss && received.enemies[i].bossForm == state.bossForm);
     CHECK(received.hazardCount == MaxHazards && received.hazards.back().id == baseId + 500 + MaxHazards - 1);
     CHECK(received.pickupCount == MaxPickups && received.pickups.back().id == baseId + 800 + MaxPickups - 1);
     CHECK(received.eventCount == MaxEvents && received.events.back().id == baseId + 900 + MaxEvents - 1);
@@ -2568,7 +2600,7 @@ void choiceRetry() {
             case 4: std::swap(p.choices[0], p.choices[1]); break;
             case 5: ++state.seed; state.tick = 0; p.redrawn = false; break;
             case 6: ++state.room; break;
-            default: p.choosing = false; p.retired = Boon::Count; state.phase = RunPhase::Travel; break;
+            default: p.choosing = false; state.phase = RunPhase::Travel; break;
             }
         }
         ++state.tick;
@@ -2662,7 +2694,7 @@ void redrawReconnect(bool dedicated) {
 }
 
 // Use a loopback ENet peer so this exercises the authority independently of
-// Net::submit, which normally filters out spent redraws and retired offers.
+// Net::submit, which normally filters out spent redraws and stale offers.
 void offerAuthority() {
     Net host;
     CHECK(host.host(0, {}, true));
@@ -2789,57 +2821,58 @@ void draftSnapshots() {
     WAIT(guest.connected());
     auto s = example();
     s.eventCount = 0;
+    s.phase = RunPhase::Choice;
     State view{};
     auto send = [&] {
         s.tick += 3;
         host.publish(s);
         WAIT(guest.receive(view));
+        checkGrid(view, s);
         for (int i = 0; i < MaxPlayers; ++i) {
             const auto& got = view.players[i];
             const auto& sent = s.players[i];
-            CHECK(got.boons == sent.boons && got.choosing == sent.choosing && got.retired == sent.retired);
-            CHECK(imprintPreview(got).partner == imprintPreview(sent).partner);
-            CHECK(imprintPreview(got).restoreIndex == imprintPreview(sent).restoreIndex);
+            CHECK(got.choosing == sent.choosing && got.choices == sent.choices);
         }
         return guest.stats().lastSnapshotBytes;
     };
-    for (auto& p : s.players) {
-        p.choosing = false;
-        p.retired = Boon::Count;
-        p.boons = 0x7fu;
-    }
+    for (auto& p : s.players) { p.boons = 0; p.level = 129; }
     const auto base = send();
-    auto bit = [](Boon b){ return 1u << unsigned(b); };
-    for (int i = 0; i < MaxPlayers; ++i) {
-        auto& p = s.players[i];
-        // Two racks at the all-linked fallback, two with singles to shed.
-        p.boons = bit(Boon::Teeth) | bit(Boon::Adrenaline) | bit(Boon::Longwave) | bit(Boon::LightningRod) |
-                  bit(Boon::Aftershock) | bit(Boon::Echo) | (i < 2 ?
-                  bit(Boon::HighVoltage) | bit(Boon::Counterpulse) : bit(Boon::Brushfire) | bit(Boon::Slipstream));
-        p.retired = i == 3 ? Boon::Echo : Boon(i);
-    }
-    CHECK(send() == base + MaxPlayers);
-    CHECK(imprintPreview(view.players[0]).partner == Boon::Adrenaline);
-    CHECK(imprintPreview(view.players[3]).partner == Boon::Count);
-    s.phase = RunPhase::Choice;
-    for (auto& p : s.players) {
-        p.choosing = true;
-        p.boons &= ~bit(p.retired);
-        p.choices = {Boon::Purge, p.retired, Boon::Execute};
-    }
-    send();
-    CHECK(imprintPreview(view.players[0]).restoreIndex == 1);
-    CHECK(imprintPreview(view.players[1]).restoreIndex == 1);
-    CHECK(imprintPreview(view.players[2]).restoreIndex < 0);
-    // The first diver has installed a card. The guest is still redrawing.
-    auto& lead = s.players[0];
-    lead.choosing = false;
-    lead.boons |= bit(lead.retired);
-    lead.retired = Boon::Longwave;
+    auto& sparse = s.players[1];
+    sparse.boons = (1u << unsigned(Boon::Teeth)) | (1u << unsigned(Boon::Capacitor));
+    sparse.bonusRanks[unsigned(Boon::Teeth)] = std::uint8_t(boonCap(Boon::Teeth) - 1);
+    sparse.bonusRanks[unsigned(Boon::Capacitor)] = std::uint8_t(boonCap(Boon::Capacitor) - 1);
+    CHECK(send() == base + 1);
+    sparse.bonusRanks = {};
+    for (auto& p : s.players) p.boons = allBoons;
+    CHECK(send() == base); // First copies need only the mask, even during a draft.
+    for (auto& p : s.players) maxRanks(p);
+    CHECK(boonTotal(s.players[0]) == totalBoonRanks);
+    CHECK(send() == base + 6 * MaxPlayers);
+
+    // Keep the acknowledged enemy baseline. Each player's ranks must still
+    // be self-contained as a hand changes, shrinks or loses its last stack.
+    guest.submit({});
+    WAIT(host.stats().commandsReceived == 1);
+    host.input(guest.slot());
+    s.players[0].bonusRanks = {};
     s.players[1].redrawn = true;
     s.players[1].choices = {Boon::GhostBlade, Boon::Lifeline, Boon::Feedback};
+    s.players[2].boons = 0;
+    s.players[2].bonusRanks = {};
+    for (int i = 0; i < boonCount; ++i) {
+        if (i % 3 == 1) {
+            s.players[1].boons &= ~(1u << i);
+            s.players[1].bonusRanks[i] = 0;
+        }
+        s.players[3].bonusRanks[i] = static_cast<std::uint8_t>(i % boonCap(static_cast<Boon>(i)));
+    }
     send();
-    CHECK(imprintPreview(view.players[0]).restoreIndex < 0 && imprintPreview(view.players[1]).restoreIndex < 0);
+    CHECK(guest.stats().deltaSnapshots == 1);
+    s.players[1].choosing = false;
+    s.phase = RunPhase::Travel;
+    for (auto& p : s.players) p.bonusRanks = {};
+    send();
+    CHECK(guest.stats().deltaSnapshots == 2);
     CHECK(!host.stats().encodeFailures && !guest.stats().rejected);
 }
 
@@ -2864,12 +2897,12 @@ void deployment() {
     CHECK(host.roster() == 15);
     State view{};
     for (const auto difficulty : {Difficulty::Story, Difficulty::Standard,
-                                  Difficulty::Onslaught, Difficulty::Cataclysm}) {
+                                  Difficulty::Onslaught, Difficulty::Cataclysm, Difficulty::Insane}) {
         const auto map = generateMap(24017u + static_cast<unsigned>(difficulty));
         for (const auto depth : {1u, 1001u}) {
             Sim sim(map, Diver::Vesper, false, depth, map.seed, 0, difficulty);
             sim.setRoster(host.roster(), 0, host.party(), host.alternates());
-            const auto& state = sim.state;
+            auto& state = sim.state;
             CHECK(state.difficulty == difficulty && state.enemyCount > 0);
             const auto check = [&] {
                 host.publish(state);
@@ -2877,6 +2910,10 @@ void deployment() {
                 for (auto& guest : guests) {
                     WAIT(guest.receive(view));
                     CHECK(view.tick == state.tick && view.depth == depth && view.seed == map.seed);
+                    checkGrid(view, state);
+                    if (depth == 1001) {
+                        for (const auto& p : view.players) CHECK(boonTotal(p) == totalBoonRanks);
+                    }
                     CHECK(view.difficulty == difficulty && view.bossForm == state.bossForm);
                     CHECK(view.enemyCount == state.enemyCount && view.reinforcements == state.reinforcements);
                     CHECK(view.wave == state.wave && view.waveTotal == state.waveTotal);
@@ -2896,11 +2933,26 @@ void deployment() {
             WAIT(host.stats().commandsReceived == before + guests.size());
             for (int i = 0; i < 3; ++i) sim.step({});
             check();
+            if (difficulty == Difficulty::Insane) {
+                // Cross the final threshold with an acknowledged street
+                // baseline. All three guardians must arrive in one delta.
+                state.phase = RunPhase::Travel;
+                state.room = RoomCount - 1;
+                state.wave = state.enemyCount = state.remaining = state.reinforcements = 0;
+                for (auto& p : state.players) p.pos = map.rooms.back().center;
+                for (int i = 0; i < 3; ++i) sim.step({});
+                CHECK(state.enemyCount == 3);
+                for (int i = 0; i < 3; ++i)
+                    CHECK(state.enemies[i].kind == EnemyKind::Boss && state.enemies[i].bossForm == state.bossForm);
+                const auto deltas = host.stats().deltaSnapshots;
+                check();
+                CHECK(host.stats().deltaSnapshots == deltas + guests.size());
+            }
             for (auto& guest : guests) CHECK(guest.epoch() == host.epoch());
         }
     }
-    CHECK(host.stats().deltaSnapshots >= 8 * guests.size());
-    std::cout << "Deployment: all four difficulties at depths 1 and 1001, four-player opening states and deltas.\n";
+    CHECK(host.stats().deltaSnapshots >= 2 * difficultyCount * guests.size());
+    std::cout << "Deployment: all five difficulties at depths 1 and 1001, four-player opening states and deltas.\n";
 }
 
 void crowdRecovery() {
@@ -2970,6 +3022,7 @@ void crowdRecovery() {
     state.tick = 21;
     state.grid.ticks += 6;
     state.players[1].risk = 3;
+    maxRanks(state.players[1]); // Existing guest gets a delta, late arrival gets the same ranks in a keyframe.
     state.players[1].afflictions = {};
     state.players[1].trait = state.players[1].shield = state.players[1].tempo = 0;
     state.players[1].focus = state.players[1].procMask = 0;
@@ -3957,7 +4010,6 @@ void nextDistrict(bool dedicated) {
                 CHECK(p.tune == swaps[j] && !p.castingUltimate);
                 CHECK(p.risk == state.players[j].risk && p.renown == state.players[j].renown);
                 CHECK(p.boons == state.players[j].boons && p.ultimate == state.players[j].ultimate);
-                CHECK(p.retired == state.players[j].retired);
             }
         }
     };
@@ -3967,8 +4019,7 @@ void nextDistrict(bool dedicated) {
     unsigned visited = 1u << unsigned(themeFor(state.seed));
     for (std::uint32_t step = 1; step <= 3; ++step) {
         const auto epoch = authority.epoch();
-        // Fast-forward the encounters but run the real roll, choice and
-        // retirement logic. A synthetic bit mask has no acquisition order.
+        // Fast-forward the encounters but run the real draft and rank logic.
         for (int sector = 0; sector < RoomCount - 1; ++sector) {
             state.phase = RunPhase::Combat;
             state.enemyCount = state.hazardCount = state.remaining = state.reinforcements = 0;
@@ -3990,8 +4041,7 @@ void nextDistrict(bool dedicated) {
             p.redrawn = true;
             p.risk = int(step) - 1;
             p.ultimate = 72.5f;
-            CHECK(std::popcount(p.boons) == (step == 1 ? 4 : imprintCapacity));
-            CHECK((p.retired != Boon::Count) == (step >= 2));
+            CHECK(boonTotal(p) == int(step) * (RoomCount - 1));
         }
         synchronize();
         Input confirm;
@@ -4005,7 +4055,7 @@ void nextDistrict(bool dedicated) {
         for (int i = 0; i < MaxPlayers; ++i) {
             const auto& p = state.players[i];
             CHECK(p.renown == 100 * step && p.ultimate == 72.5f && p.risk == -1);
-            CHECK(p.boons == picked[i].boons && p.retired == picked[i].retired && !p.redrawn);
+            CHECK(p.boons == picked[i].boons && p.bonusRanks == picked[i].bonusRanks && !p.redrawn);
         }
         synchronize();
         CHECK(authority.epoch() != epoch && !authority.input(first).proceed);

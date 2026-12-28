@@ -28,7 +28,7 @@ constexpr std::string_view help=R"(Motherland private host
   --loopback      Only accept players on this same machine
   --port N        UDP port, default 42963. Use 0 to choose a free port
   --seed N        Reproduce a district layout (unsigned 32-bit integer)
-  --difficulty D  story, standard (default), onslaught, cataclysm
+  --difficulty D  story, standard (default), onslaught, cataclysm, insane
   --party N       Wait for 1 to 4 humans before movement starts combat
   --bots N        Add 0 to 3 AI allies in unclaimed seats
   --key-stdin     Read the invitation key from standard input without logging it

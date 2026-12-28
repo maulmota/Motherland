@@ -424,18 +424,20 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
     const bool rifle=p.diver==Diver::Sable;
     if(s.phase==RunPhase::Choice) {
         if(!p.choosing)return in;
-        // The sector heal is already included. A full refill matters most
+        // The sector heal is already included. Extra life matters most
         // when hurt or before the harder fights in later districts.
         if(p.hp<p.maxHp*.65f || s.depth>=5) {
             for(auto boon:{Boon::Carapace,Boon::Reclaim})
-                for(std::int8_t i=0;i<3;++i)if(p.choices[i]==boon){in.choice=i;return in;}
+                for(std::int8_t i=0;i<3;++i)if(p.choices[i]==boon && !boonMaxed(p,boon)){in.choice=i;return in;}
         }
         constexpr Boon rail[]{Boon::Adrenaline,Boon::Teeth,Boon::LightningRod,Boon::HighVoltage,Boon::Reclaim};
         constexpr Boon hammer[]{Boon::Aftershock,Boon::Adrenaline,Boon::Teeth,Boon::Counterpulse,Boon::Reclaim};
         constexpr Boon blade[]{Boon::Adrenaline,Boon::Teeth,Boon::Aftershock,Boon::HighVoltage,Boon::Reclaim};
         for(auto boon:rifle?rail:p.diver==Diver::Rook?hammer:blade)
-            for(std::int8_t i=0;i<3;++i)if(p.choices[i]==boon){in.choice=i;return in;}
+            for(std::int8_t i=0;i<3;++i)if(p.choices[i]==boon && !boonMaxed(p,boon)){in.choice=i;return in;}
         in.choice=0;
+        for(std::int8_t i=0;i<3;++i)
+            if(!boonMaxed(p,p.choices[i])){in.choice=i;break;}
         return in;
     }
     if(s.phase==RunPhase::Travel)return travel(s,map,slot,siteMask);

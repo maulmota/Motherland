@@ -82,6 +82,35 @@ void decisions() {
     assert(!next(Rook).attack && !next(Sable).attack);
 }
 
+void lateDraft() {
+    Map m{};
+    State s{};
+    s.phase=RunPhase::Choice;
+    s.depth=22;
+    auto& p=s.players[0];
+    p.active=p.choosing=true;
+    p.choices={Boon::Carapace,Boon::Reclaim,Boon::Shrapnel};
+    for(int i=0;i<boonCount;++i){
+        p.boons|=1u<<i;
+        p.bonusRanks[i]=std::uint8_t(boonCap(Boon(i))-1);
+    }
+    for(auto diver:{Vesper,Rook,Sable}){
+        p.diver=diver;
+        p.hp=40;
+        p.maxHp=diverHp(diver)+boonPower(p,Boon::Carapace);
+        // With one upgrade left, even a wounded diver should prefer it
+        // over a capped recovery card. The final hand must still settle.
+        for(int index=0;index<3;++index){
+            auto& extra=p.bonusRanks[int(p.choices[index])];
+            --extra;
+            assert(autopilot(s,m,0).choice==index);
+            ++extra;
+        }
+        const auto salvage=autopilot(s,m,0).choice;
+        assert(salvage>=0 && salvage<3);
+    }
+}
+
 void kitsAndThreats() {
     Map m{};
     m.tiles.fill(Tile::Asphalt);
@@ -521,6 +550,7 @@ bool regressions() {
 
 int main(int argc,char** argv) {
     decisions();
+    lateDraft();
     kitsAndThreats();
     mixedSkills();
     closeQuarters();

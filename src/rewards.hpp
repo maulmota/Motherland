@@ -15,7 +15,7 @@ class Rewards {
     bool victory{},pendingClear{},siege{},pendingSiege{};
 
     std::uint32_t limit(std::uint32_t at,unsigned raids,bool blackout,bool arcology=false) const {
-        return 4u*sectorReward(at,false,0,difficulty)+sectorReward(at,true,0,difficulty)
+        return 4u*(sectorReward(at,false,0,difficulty)+salvageReward)+sectorReward(at,true,0,difficulty)
                +(arcology?arcologyReward:0u)+raids*raidReward(at,difficulty)+(blackout ? blackoutReward(at,difficulty) : 0u);
     }
     void observe(const State& s,const Player& p) {

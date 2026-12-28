@@ -61,7 +61,7 @@ void seatsAndCards() {
     for(int slot:{-1,0,2,4,200})assert(quiet(companionInput(s,m,slot,0)));
     assert(sample(s,m,1).choice==2 && sample(s,m,3).choice==1);
     auto& q=s.players[3];
-    q.retired=Boon::Reclaim;q.boons=1u<<unsigned(Boon::Execute);
+    q.boons=1u<<unsigned(Boon::Execute);
     assert(sample(s,m,3).choice==0);
     q.choosing=false;
     assert(quiet(sample(s,m,3)));

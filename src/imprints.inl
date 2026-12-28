@@ -9,42 +9,47 @@ enum class StatGlyph : unsigned char {
 };
 namespace imprint {
 struct Print {
-    const char* type;
     Color pigment;
     StatGlyph stat;
-    const char *amount, *metric, *detail;
+    const char *metric, *detail;
 };
 constexpr Color red{255,125,112,255}, mint{101,249,179,255},
     cyan{91,221,255,255}, plum{211,156,255,255}, gold{255,206,94,255},
-    apricot{255,153,88,255}, coal{9,15,24,255}, sky{179,209,221,255};
+    apricot{255,153,88,255}, coal{9,15,24,255};
 
-// An icon belongs to a measured stat, not to a card's position or rarity.
-// The smaller second line is the condition or a second stat, never lore.
+// Magnitudes come exclusively from the rank curves. Keep the conditions
+// short enough to read on the three fixed targets with Redline enabled.
 constexpr auto prints=std::to_array<Print>({
-    {"WEAPON",   apricot, StatGlyph::Damage,   "+25%",  "Weapon damage",  "Applies to every primary hit."},
-    {"WEAPON",   apricot, StatGlyph::Range,    "+0.9 m","Weapon reach",   "Extends your primary attack."},
-    {"WEAPON",   apricot, StatGlyph::Wave,     "43%",   "Shockwave damage","Echoes your combo finisher."},
-    {"ARC",      aqua,    StatGlyph::Arc,      "+2",    "Chain targets",  "Arc jumps to four enemies."},
-    {"FIRE",     apricot, StatGlyph::Fire,     "3.8 m", "Ignition radius","Burning kills spread fire."},
-    {"CORRUPTION",plum,   StatGlyph::Siphon,   "2x",    "Life steal",     "Heal on Corruption hits."},
-    {"VITALS",   mint,    StatGlyph::Life,     "+35",   "Max life",       "Fully restores your life."},
-    {"MOBILITY", cyan,    StatGlyph::DashTime, "-35%",  "Dash cooldown",  "Dash again sooner."},
-    {"POWER",    gold,    StatGlyph::PowerTime,"-30%",  "Power cooldown", "Use your power more often."},
-    {"POWER",    gold,    StatGlyph::Power,    "+45%",  "Power damage",   "Hits harder on every cast."},
-    {"MOBILITY", cyan,    StatGlyph::DashHit,  "+33",   "Dash damage",    "Hit each enemy you dash through."},
-    {"WEAPON",   apricot, StatGlyph::AllDamage,"+30%",  "All damage",         "Against burning or cursed foes."},
-    {"VITALS",   mint,    StatGlyph::Heal,     "+4",    "Life per kill",  "Recover life on every kill."},
-    {"MOBILITY", cyan,    StatGlyph::Damage,   "+65%",  "Weapon damage",  "First attack after a dash."},
-    {"MOBILITY", cyan,    StatGlyph::Speed,    "+20%",  "Move speed",     ""},
-    {"ON KILL",  apricot, StatGlyph::Blast,    "65",    "Blast damage",   "Every fifth kill erupts in fire."},
-    {"MOBILITY", cyan,    StatGlyph::Mine,     "52",    "Arc damage",     "Dash drops a mine with a 0.65 s fuse."},
-    {"VITALS",   mint,    StatGlyph::Revival,  "35%",   "Life on revival","Survive a fatal hit once per district."},
-    {"POWER",    gold,    StatGlyph::Shield,   "+18",   "Shield per power","Stacks up to 50 shield."},
-    {"DODGE",    plum,    StatGlyph::Ultimate, "+15%",  "Ultimate charge","Perfect dodges reset power too."},
-    {"POWER",    gold,    StatGlyph::Pull,     "6 m",   "Pull radius",    "Power pulls light foes in front."},
-    {"FINISHER", apricot, StatGlyph::Finish,   "<15%",  "Enemy life",     "Kill non-boss enemies on hit."},
-    {"MOBILITY", cyan,    StatGlyph::Energy,   "+12",   "Energy per debuff","Dash clears all afflictions."},
-    {"WEAPON",   apricot, StatGlyph::Repeat,   "45%",   "Repeat damage",  "Every third primary hits twice."},
+    {apricot, StatGlyph::Damage,    "Weapon damage",    "Applies to every primary hit."},
+    {apricot, StatGlyph::Range,     "Weapon reach",     "Extends your primary attack."},
+    {apricot, StatGlyph::Wave,      "Shockwave damage", "Echoes your combo finisher."},
+    {aqua,    StatGlyph::Arc,       "Chain targets",    "Arc jumps to extra enemies."},
+    {apricot, StatGlyph::Fire,      "Ignition radius",  "Burning kills spread fire."},
+    {plum,    StatGlyph::Siphon,    "Life steal",       "Heal more on Corruption hits."},
+    {mint,    StatGlyph::Life,      "Max life",         "Heal only the added life."},
+    {cyan,    StatGlyph::DashTime,  "Dash cooldown",    ""},
+    {gold,    StatGlyph::PowerTime, "Power cooldown",   ""},
+    {gold,    StatGlyph::Power,     "Power damage",     "Boosts your regular power cast."},
+    {cyan,    StatGlyph::DashHit,   "Dash damage",      "Cut through enemies as you dash."},
+    {apricot, StatGlyph::AllDamage, "All damage",       "Against burning or cursed foes."},
+    {mint,    StatGlyph::Heal,      "Life per kill",    "Heal at most once per second."},
+    {cyan,    StatGlyph::Damage,    "Weapon damage",    "First strike after a dash."},
+    {cyan,    StatGlyph::Speed,     "Move speed",       ""},
+    {apricot, StatGlyph::Blast,     "Blast damage",     "Every fifth kill explodes."},
+    {cyan,    StatGlyph::Mine,      "Mine damage",      "Dash drops a timed shock mine."},
+    {mint,    StatGlyph::Revival,   "Life on revival",  "Survive one fatal hit per district."},
+    {gold,    StatGlyph::Shield,    "Shield per power", "Stacks up to 32 shield."},
+    {plum,    StatGlyph::Ultimate,  "Ultimate charge",  "Perfect dodge also halves power CD."},
+    {gold,    StatGlyph::Pull,      "Pull radius",      "Power pulls light foes inward."},
+    {apricot, StatGlyph::Finish,    "Enemy life",       "Finish non-bosses below this mark."},
+    {cyan,    StatGlyph::Energy,    "Energy per curse", "Dash clears all afflictions."},
+    {apricot, StatGlyph::Repeat,    "Repeat damage",    "Every third primary hits twice."},
+    {apricot, StatGlyph::Damage,    "Bonus damage",     "Every fourth weapon hit on one foe."},
+    {cyan,    StatGlyph::Shield,    "Shield on dodge",  "Perfect dodges only. Caps at 32."},
+    {apricot, StatGlyph::Blast,     "Shard damage",     "Weapon kills hit a foe within 4 m."},
+    {plum,    StatGlyph::Damage,    "Weapon damage",    "No other foes within 4 m of target."},
+    {red,     StatGlyph::Wave,      "Wave damage",      "On life loss, at most once per 2 s."},
+    {gold,    StatGlyph::Ultimate,  "Ultimate charge",  "From energy cells, once per 2 s."},
 });
 static_assert(prints.size()==boonCount);
 
@@ -515,6 +520,90 @@ void emblem(const Canvas& c,Boon b,float cx,float cy,float size,Color t) {
                 z.line(blade,4,x-2,y+51,x+11,y+60);
             }
             z.glint(edge,75,38,10);break;
+        case Boon::Rivet:
+            // Four impact marks around a driven, split-face steel pin.
+            for(float x:{15.f,29.f,71.f,85.f}) {
+                float dy=x==15 || x==85?8.f:0.f;
+                z.face(lit,{{x-5,6+dy},{x+5,6+dy},{x,21+dy}});
+            }
+            z.face(shade,{{35,35},{65,35},{60,79},{50,96},{40,79}});
+            z.face(t,{{35,35},{50,35},{50,96},{40,79}});
+            z.face(edge,{{38,45},{44,45},{44,81}});
+            for(float y:{55.f,67.f})z.line(coal,4,37,y,63,y-6);
+            z.face(t,{{12,35},{26,23},{74,23},{88,35},{80,45},{20,45}});
+            z.face(edge,{{12,35},{26,23},{74,23},{63,32}});
+            z.face(shade,{{63,32},{74,23},{88,35},{80,45},{63,45}});
+            z.line(coal,3,20,45,80,45);
+            z.glint(edge,26,31,10);break;
+        case Boon::Slipguard:
+            // Swept vanes trail a shield seen edge-on.
+            for(int i=0;i<3;++i) {
+                const float y=22.f+19*i;
+                z.face(i? t:lit,{{4.f+5*i,y},{46,y},{42,y+11},{21.f+4*i,y+8}});
+            }
+            z.face(shade,{{50,18},{77,6},{95,25},{81,67},{48,94},{39,61}});
+            z.face(t,{{50,18},{77,6},{66,57},{48,94},{39,61}});
+            z.face(edge,{{50,18},{77,6},{75,17},{46,36}});
+            z.face(lit,{{77,6},{95,25},{75,17}});
+            z.face(coal,{{54,32},{75,21},{84,31},{74,57},{52,77},{48,54}});
+            z.face(lit,{{54,36},{74,26},{65,54},{53,69}});
+            z.glint(edge,81,21,10);break;
+        case Boon::Shrapnel:
+            // A broken casing fans out into three independent splinters.
+            for(float side:{-1.f,1.f}) {
+                auto x=[=](float u){return 50+side*u;};
+                z.face(t,{{x(12),63},{x(20),35},{x(44),20},{x(35),48}});
+                z.face(edge,{{x(12),63},{x(20),35},{x(44),20}});
+                z.face(shade,{{x(18),72},{x(44),54},{x(37),70}});
+                z.face(lit,{{x(18),23},{x(19),8},{x(28),16}});
+            }
+            z.face(lit,{{50,3},{62,29},{50,59},{38,29}});
+            z.face(t,{{50,3},{62,29},{50,59}});
+            z.face(shade,{{26,77},{39,69},{68,77},{61,93},{32,93}});
+            z.face(t,{{26,77},{39,69},{48,72},{43,93},{32,93}});
+            z.line(edge,4,30,85,64,85);z.glint(edge,49,69,12);break;
+        case Boon::Isolation:
+            // One suspended crystal framed by four open targeting jaws.
+            for(int i=0;i<4;++i) {
+                const float a=PI*.5f*i;
+                z.arc(shade,8,50,50,36,90.f*i+14,90.f*i+76);
+                z.arc(t,3,50,50,40,90.f*i+14,90.f*i+76);
+                z.face(lit,{tooth(a,46,-.13f),tooth(a,46,.13f),tooth(a,28,0)});
+            }
+            z.face(t,{{50,25},{67,48},{50,76},{33,48}});
+            z.face(edge,{{50,25},{50,49},{33,48}});
+            z.face(shade,{{50,49},{67,48},{50,76}});
+            z.glint(edge,50,48,9);break;
+        case Boon::Backlash:
+            // Compression at the centre, paired waves travelling outwards.
+            for(float side:{-1.f,1.f}) {
+                auto x=[=](float u){return 50+side*u;};
+                const float angle=side>0?0.f:180.f;
+                z.arc(shade,5,50,50,44,angle-32,angle+32);
+                z.arc(t,8,50,50,34,angle-48,angle+48);
+                z.arc(edge,3,50,50,38,angle-46,angle-4);
+                z.face(t,{{50,49},{x(12),14},{x(4),41},{x(25),50}});
+                z.face(shade,{{50,49},{x(25),50},{x(8),59},{x(15),81}});
+            }
+            z.face(lit,{{50,4},{59,50},{50,96},{41,50}});
+            z.glint(edge,50,49,23);break;
+        case Boon::Capacitor:
+            // Twin terminals and a stack of insulated charge plates.
+            for(float x:{34.f,66.f}) {
+                z.line(shade,12,x,7,x,28);
+                z.line(edge,4,x-3,7,x-3,23);
+            }
+            z.face(shade2,{{21,22},{79,22},{79,78},{68,92},{32,92},{21,78}});
+            for(int i=0;i<3;++i) {
+                const float y=22.f+i*22.f;
+                z.face(t,{{13,y},{87,y},{81,y+15},{19,y+15}});
+                z.face(edge,{{13,y},{87,y},{74,y+4},{16,y+4}});
+                z.face(shade,{{56,y+4},{85,y+4},{81,y+15},{50,y+15}});
+            }
+            z.face(coal,{{57,21},{74,21},{51,63},{27,63}});
+            z.face(coal,{{42,38},{72,38},{39,86},{31,86}});
+            z.face(edge,{{58,25},{68,25},{48,56},{36,56}});
+            z.face(lit,{{41,47},{64,44},{38,82},{49,55}});break;
         default: break;
     }
 }
@@ -522,7 +611,7 @@ void emblem(const Canvas& c,Boon b,float cx,float cy,float size,Color t) {
 
 } // namespace imprint
 
-// Give the 24 illustrations four full rows and wrap the stat cuts below.
+// Wrap the stat cuts below the five rows of illustrations.
 // At 312 px each, emblems still have over 2x the largest logical card size.
 // The inset separates neighbours when sampling lower mip levels.
 struct ImprintAtlas {
@@ -594,172 +683,150 @@ constexpr const char* compactRiskText(int risk) {
     }
 }
 
-Rectangle control(const Canvas& c,float shift=0) { return {c.w*.5f-645+shift,c.mid+193,1290,68}; }
-Rectangle redrawControl(const Canvas& c,float shift=0) { return {c.w*.5f+391+shift,c.mid-439,254,67}; }
-
 std::string redrawTip(const Player& p,bool pending) {
     if(pending)return "DEALING NEW HAND";
     if(p.redrawn)return "NEXT DISTRICT";
-    const int restore=imprintPreview(p).restoreIndex;
-    return restore<0?"FREE   /   1 PER DISTRICT":format("CARD %d WON'T RETURN",restore+1);
+    return "ONCE PER DISTRICT";
 }
-void redrawButton(const Canvas& c,bool pad,const Player& p,bool pending,float shift) {
-    const auto r=redrawControl(c,shift);
-    const bool used=p.redrawn;
-    const bool hot=!used && !pending && !pad && CheckCollisionPointRec(c.mouse(),r);
-    const Color tone=used?silver:hot?ivory:amber;
-    c.box(r.x,r.y,r.width,r.height,tint(coal,.97f));
-    c.fadeH(r.x,r.y,r.width,r.height,tint(tone,hot?.24f:used?.06f:.12f),tint(tone,0));
-    c.box(r.x,r.y,4,r.height,tone);
-    if(!used && !pending)c.key(pad?"X":"F",r.x+32,r.y+21,tone);
-    const float center=r.x+r.width*.5f;
-    c.tag(pending?"REDRAWING...":used?"REDRAW USED":"REDRAW HAND",
-          center+(used || pending?0:22),r.y+21,23,tone,.7f,.5f,189);
-    c.tag(redrawTip(p,pending),center,r.y+49,19,used?silver:ivory,.4f,.5f,225);
-}
-void toggleBar(const Canvas& c,const UiFrame& f,const Player& p,bool pad,bool armed,const ImprintAtlas* atlas) {
-    const auto r=control(c,tradeShift(f));
-    const bool set=p.risk>=0, hot=!set && !pad && CheckCollisionPointRec(c.mouse(),r);
-    const float x=r.x,y=r.y+r.height*.5f;
-    const Color button=set||armed?red:hot?ivory:silver;
-    const int risk=std::clamp(p.risk,0,int(downsides.size())-1);
-    const bool boss=roomOf(f.world)+1==RoomCount-1;
-    const auto normal=sectorReward(f.world.depth,boss,-1,f.world.difficulty);
-    const auto boosted=sectorReward(f.world.depth,boss,risk,f.world.difficulty);
-    c.box(x,r.y,r.width,r.height,tint(coal,.97f));
-    c.fadeH(x,r.y,r.width*.7f,r.height,tint(button,hot?.23f:set||armed?.16f:.08f),tint(button,0));
-    c.box(x,r.y,4,r.height,hot?amber:button);
-    if(set) {
-        symbol(c,downsides[risk],x+43,y,39,button,atlas);
-        c.text("REDLINE ACTIVE",x+75,y,27,button,.5f);
-        c.box(x+285,y-16,102,32,tint(red,.23f));
-        c.tag("LOCKED",x+336,y,22,red,1,.5f);
-        c.tag(capitals(riskName(risk))+"   /   UNTIL EXIT",x+409,y-15,20,button,.5f,0,359);
-        c.text(riskText(risk),x+409,y+13,26,ivory,0,0,false,359);
-    } else {
-        if(c.s<.5f) {
-            c.box(x+21,y-21,42,42,ink);
-            c.line(x+21,y+21,x+63,y+21,4,button);
-            c.tag(pad?"Y":"R",x+42,y-1,32,button,.5f,.5f);
-        } else c.key(pad?"Y":"R",x+42,y,button);
-        c.text("REDLINE",x+78,y,30,button,1);
-        const Color rim=hot?amber:button;
-        c.box(x+218,y-19,106,38,rim);
-        c.box(x+220,y-17,102,34,coal);
-        c.tag(armed?"ON":"OFF",x+(armed?252:289),y,23,rim,1,.5f);
-        const float knob=x+(armed?289:224);
-        c.box(knob,y-13,29,26,armed?red:rim);
-        if(!armed) c.box(knob+3,y-10,23,20,hot?between(coal,amber,.28f):coal);
-        c.text(armed?"Accept the penalty until district exit.":"Take a penalty for extra renown.",
-               x+349,y,25,ivory,0,0,false,420);
+
+void actions(const Canvas& c,const Player& p,bool pad,bool armed,bool pending,float sweep) {
+    const HandLayout h(c);
+    const auto redraw=h.redraw(),risk=h.risk();
+    const bool used=p.redrawn || pending;
+    const bool active=p.risk>=0;
+    const bool hot=!pad && !used && CheckCollisionPointRec(c.mouse(),redraw);
+    const bool toggle=!pad && !active && !pending && CheckCollisionPointRec(c.mouse(),risk);
+    c.box(redraw.x,redraw.y,redraw.width,redraw.height,tint(silver,hot?.17f:.06f));
+    if(!used)c.key(pad?"X":"F",redraw.x+36,redraw.y+27,amber);
+    c.text(pending?"Redrawing...":used?"Redraw used":"Redraw",redraw.x+(used?18:65),redraw.y+27,
+           30,used?silver:ivory);
+    c.tag(redrawTip(p,pending),redraw.x+17,redraw.y+56,19,
+          silver,.45f,0,redraw.width-33);
+
+    const auto hue=armed||active?red:silver;
+    c.box(risk.x,risk.y,risk.width,risk.height,tint(hue,toggle?.21f:armed||active?.14f:.06f));
+    if(!active && !pending)c.key(pad?"Y":"R",risk.x+36,risk.y+27,armed?red:amber);
+    c.text(active?"Redline active":armed?"Redline on":"Redline",risk.x+(active||pending?17:65),
+           risk.y+27,30,active||armed?red:ivory);
+    if(!active) {
+        const float x=risk.x+risk.width-69,y=risk.y+15;
+        c.box(x,y,51,24,tint(hue,.23f));
+        c.box(x+(armed?29:4),y+4,18,16,hue);
     }
-    c.line(x+792,y-19,x+792,y+19,2,tint(button,.29f));
-    symbol(c,StatGlyph::Renown,x+833,y,37,gold,atlas);
-    c.text("+50% renown",x+863,y,28,gold,.12f,0,false,164);
-    c.line(x+1052,y-19,x+1052,y+19,2,tint(button,.29f));
-    if(boosted<1000) {
-        c.tag(boss?"BOSS":"NEXT",x+1076,y,22,silver,1.1f);
-        c.text(std::to_string(normal),x+1175,y,27,silver,0,1,false,41);
-        c.icon(Mark::Dash,x+1198,y,21,gold);
-        c.text(std::to_string(boosted),x+1219,y,30,gold,0,0,false,58);
-    } else {
-        c.tag(boss?"BOSS":"NEXT SECTOR",x+1171,y-17,20,silver,1,.5f);
-        c.text(std::to_string(normal),x+1156,y+14,25,silver,0,1,false,91);
-        c.icon(Mark::Dash,x+1171,y+14,18,gold);
-        c.text(std::to_string(boosted),x+1186,y+14,25,gold,0,0,false,92);
-    }
-    if(hot) {
-        c.line(x,r.y,x+r.width,r.y,2,tint(amber,.63f));
-        c.line(x,r.y+r.height,x+r.width,r.y+r.height,2,tint(amber,.63f));
+    c.tag(active?compactRiskText(p.risk):armed?"+50% RENOWN UNTIL EXIT":"+50% RENOWN WITH RISK",
+          risk.x+17,risk.y+56,active?21.f:19.f,active?ivory:armed?red:silver,.45f,0,risk.width-33);
+    if(armed || active) {
+        c.box(risk.x,risk.y+risk.height-3,risk.width,3,red);
+        if(sweep<1.f)c.box(risk.x,risk.y+risk.height-3,risk.width*std::max(0.f,sweep),3,ivory);
     }
 }
 
-void bonus(const Canvas& c,const ImprintAtlas* atlas,float x,float y,StatGlyph glyph,Color accent,
-           std::string_view amount,float size,float limit=0) {
-    if(limit>11) size*=std::min(1.f,(limit-11)/(c.measure(amount,size,.25f)+size*.95f));
-    const float number=c.measure(amount,size,.25f);
-    const float icon=size*.95f;
-    symbol(c,glyph,x-(number+11)*.5f,y,icon,accent,atlas);
-    c.text(amount,x+(icon-number+11)*.5f,y,size,accent,.25f);
+// Keep one icon and one short, genuinely useful condition per imprint.
+// Inactive Redline has no bearing on the reward being installed.
+void seal(const Canvas& c,const ImprintAtlas* atlas,Boon b,float x,float y,float size) {
+    if(b>=Boon::Count)return;
+    if(atlas && IsRenderTextureValid(atlas->sheet))atlas->stamp(c,ImprintAtlas::region(int(b)),x,y,size,WHITE);
+    else emblem(c,b,x,y,size,prints[int(b)].pigment);
 }
-
-void warning(const Canvas& c,const ImprintAtlas* atlas,const Rectangle& r,int risk,bool armed,bool compact) {
-    const float x=r.x,y=r.y+308,w=r.width;
-    if(armed) {
-        // One common reward is shown in the switch below. Reserve this
-        // space for the exact price of each individual contract.
-        c.box(x+6,y,w-12,87,tint(red,.12f));
-        c.box(x+6,y,4,87,tint(red,.8f));
-        symbol(c,downsides[risk],x+48,y+43,45,red,atlas);
-        c.tag(capitals(riskName(risk)),x+87,y+25,compact?26.f:21.f,red,1.4f,0,w-108);
-        c.text(risk==4?"Dodge your own dash blast":riskText(risk),x+87,y+59,compact?28.f:26.f,ivory,.2f,0,false,w-100);
-    } else {
-        const Color note=compact?silver:dim;
-        c.box(x+6,y+11,w-12,66,tint(note,.075f));
-        c.tag("IF REDLINE",x+16,y+44,compact?22.f:20.f,note,.3f,0,122);
-        symbol(c,downsides[risk],x+161,y+44,compact?35.f:31.f,note,atlas);
-        c.text(compactRiskText(risk),x+188,y+44,compact?27.f:24.f,silver,0,0,false,w-202);
-    }
+void warning(const Canvas& c,const ImprintAtlas* atlas,const Rectangle& r,int risk) {
+    const float x=r.x+16,y=r.y+r.height-88;
+    c.box(x,y,r.width-32,72,tint(red,.115f));
+    symbol(c,downsides[risk],x+32,y+36,38,red,atlas);
+    c.tag(capitals(riskName(risk)),x+64,y+21,21,red,1);
+    c.text(risk==4?"Dodge your own dash blast":riskText(risk),x+64,y+49,26,ivory,0,0,false,r.width-111);
 }
-
-void film(const Canvas& c,float cx,float y,float w,Color t,bool hot,float scale) {
-    const float x=cx-.5f*w;
-    c.fadeV(x,y,w,155*scale,tint(t,.13f),tint(t,0));
-    const float cy=y+66*scale;
+void film(const Canvas& c,const Rectangle& r,float cy,float radius,Color accent,bool hot) {
+    const float cx=r.x+r.width*.5f;
+    c.fadeV(r.x+4,r.y+4,r.width-8,(cy-r.y)*2,tint(accent,hot?.11f:.06f),tint(accent,0));
     const auto glow=c.xy(cx,cy);
-    DrawCircleGradient(int(glow.x),int(glow.y),66*scale*c.s,tint(t,hot?.57f:.45f),tint(t,0));
-    for(int i=0;i<3;++i) {
-        const float skip=float(i)*27;
-        c.line(x+6+skip,y+126*scale,x+105+skip,y+13,2,tint(t,.12f));
-        c.line(cx+48+skip,y+127*scale,x+w-61+skip,y+40,2,tint(t,.13f));
-    }
-    const Etch foil{c,cx,cy,1.22f*scale};
-    for(float a:{-76.f,104.f}) {
-        foil.arc(tint(t,.38f),1.2f,50,50,48,a,a+69);
-        foil.arc(tint(t,.19f),1,50,50,52,a+5,a+52);
-        foil.arc(tint(t,.25f),1.7f,50,50,48,a+96,a+125);
+    DrawCircleGradient(int(glow.x),int(glow.y),radius*c.s,tint(accent,hot?.44f:.27f),tint(accent,0));
+    const Etch foil{c,cx,cy,radius/50};
+    for(float a:{-67.f,113.f}) {
+        foil.arc(tint(accent,hot?.52f:.31f),1.25f,50,50,47,a,a+106);
+        foil.arc(tint(accent,.22f),1,50,50,51,a+60,a+94);
     }
     for(float sign:{-1.f,1.f}) {
-        const float offset=sign*88;
-        c.diamond(cx+offset,cy,6,t);
-        c.fadeH(cx+offset+std::min(0.f,offset)+sign*10,cy-1,88,2,
-                tint(t,sign<0?0:.5f),tint(t,sign<0?.5f:0));
-        c.diamond(cx+sign*81,cy+sign*37,6.2f,tint(t,.73f));
-        c.diamond(cx+sign*111,cy-sign*30,3.7f,tint(t,.45f));
+        const auto x=cx+sign*(radius+19);
+        c.diamond(x,cy,5,accent);
+        const Color line=tint(accent,.38f),air=tint(accent,0);
+        c.fadeH(x+(sign<0?-62:9),cy-1,53,1.6f,sign<0?air:line,sign<0?line:air);
     }
 }
-// The host removes the outgoing imprint as it deals a hand. Until then
-// the listed link still works, even while another diver is choosing.
-std::string expiryDetail(const ImprintPreview& change,bool choosing,bool pending=false) {
-    if(change.outgoing==Boon::Count)return {};
-    if(change.partner==Boon::Count)return "Unlinked imprints expire first.";
-    const char* partner=boonName(change.partner);
-    if(!choosing)return format("All paired. Your link with %s will break.",partner);
-    if(change.restoreIndex>=0 && !pending)return format("Card %d restores the link with %s.",change.restoreIndex+1,partner);
-    return format("Link with %s lost.",partner);
-}
-void expiryNotice(const Canvas& c,const Player& p,float x,float y,bool pending=false) {
-    const auto change=imprintPreview(p);
-    if(change.outgoing==Boon::Count)return;
-    c.fadeH(x,y-21,511,69,tint(ink,.92f),tint(ink,0));
-    c.box(x,y-19,4,64,amber);
-    c.tag(p.choosing?"EXPIRED":"NEXT OUT",x+17,y,21,amber,1,0,108);
-    c.text(boonName(change.outgoing),x+142,y,25,ivory,.25f,0,false,292);
-    c.text(expiryDetail(change,p.choosing,pending),x+17,y+30,22,ivory,.1f,0,false,447);
-}
-std::string receipt(const Player& p,int seconds,bool pending=false) {
-    const auto change=imprintPreview(p);
-    std::string text=change.outgoing==Boon::Count?
-        format("Keep up to %d across districts. Unlinked imprints expire first.",imprintCapacity):
-        format("%s expired. ",boonName(change.outgoing))+expiryDetail(change,true,pending);
-    if(seconds>0) {
-        text+=format("   /   Card 1 installs safely in %d s.",seconds);
-        if(!p.redrawn && !pending)text+=" Redrawing won't pause it.";
-    }
-    return text;
-}
+
 std::string installedCount(const Player& p) {
-    return format("INSTALLED IMPRINTS    %d / %d",std::popcount(p.boons),imprintCapacity);
+    return format("IMPRINTS   %d / %d",std::popcount(p.boons),imprintCapacity);
+}
+
+// Display the cumulative curve, including the district's active modifiers.
+// Half units occur for Reclaim under Drought and on Rook's slam radius.
+std::string amountFor(Boon b,const Player& p,int rank,bool secondary=false) {
+    const int n=boonValue(b,rank);
+    switch(b) {
+        case Boon::Longwave:
+            if(secondary)return format("+%g cm",n*.5);
+            return format("+%d cm",n);
+        case Boon::Brushfire:return format("%g m",n*.01);
+        case Boon::GravityWell:return format("%d m",n);
+        case Boon::Reclaim:return format("+%g",p.risk==2?n*.5:double(n));
+        case Boon::Execute:return format("<%d%%",n);
+        case Boon::Slipstream:case Boon::HeatSink:return format("-%d%%",n);
+        case Boon::Adrenaline:return format("+%d%%",secondary?attackSpeedBonus(rank):n);
+        case Boon::Aftershock:case Boon::Lifeline:case Boon::Echo:return format("%d%%",n);
+        case Boon::LightningRod:case Boon::Carapace:case Boon::FluxShield:
+        case Boon::Purge:case Boon::Slipguard:return format("+%d",n);
+        case Boon::GhostBlade:case Boon::Detonator:case Boon::Slipmine:
+        case Boon::Rivet:case Boon::Shrapnel:case Boon::Backlash:return std::to_string(n);
+        case Boon::Count:return {};
+        default:return format("+%d%%",n);
+    }
+}
+std::string installedEffect(Boon b,const Player& p) {
+    if(b>=Boon::Count)return {};
+    const int rank=std::max(1,boonRank(p,b));
+    const auto amount=amountFor(b,p,rank);
+    if(b==Boon::Adrenaline)return amount+" move, "+amountFor(b,p,rank,true)+" attack";
+    if(b==Boon::Longwave && p.diver==Diver::Rook)
+        return amount+" sweep, "+amountFor(b,p,rank,true)+" slam";
+    if(b==Boon::LightningRod && rank==1)return amount+" Chain target";
+    return amount+" "+prints[int(b)].metric;
+}
+} // namespace imprint
+
+// Keep linked imprints together on the result strip, in the order used by the gallery.
+struct FinishingRack {
+    std::array<Boon,imprintCapacity> cards{};
+    int count{},links{};
+    explicit FinishingRack(std::uint32_t mask) {
+        for(auto& link:imprintPairs) {
+            if(!link.active(mask) || count+2>int(cards.size()))continue;
+            cards[count++]=link.effect;
+            cards[count++]=link.partner;
+            ++links;
+        }
+        for(int i=0;i<boonCount && count<int(cards.size());++i)
+            if((mask&(1u<<i)) && !linked(mask,Boon(i)))cards[count++]=Boon(i);
+    }
+};
+
+namespace imprint {
+// Pairs occupy adjacent cells and share a mint baseline. A dark rank plate
+// keeps the number legible even over the brightest foil or at small scales.
+void rackGrid(const Canvas& c,const ImprintAtlas& atlas,const Player& p,Rectangle bounds,int columns=10) {
+    const FinishingRack rack(p.boons);
+    if(!rack.count || columns<=0)return;
+    const int rows=(rack.count+columns-1)/columns;
+    const float dx=bounds.width/columns,dy=std::min(dx,bounds.height/rows);
+    const float size=std::min(dx-5,dy-4);
+    for(int i=0;i<rack.count;++i) {
+        const auto b=rack.cards[i];
+        const bool paired=i<2*rack.links;
+        const float x=bounds.x+(i%columns)*dx,y=bounds.y+(i/columns)*dy;
+        c.box(x,y,dx-4,dy-4,tint(paired?mint:silver,paired?.11f:.07f));
+        seal(c,&atlas,b,x+dx*.41f,y+dy*.41f,size*.88f);
+        c.box(x+dx-21,y+dy-23,17,19,coal);
+        c.tag(std::to_string(boonRank(p,b)),x+dx-12.5f,y+dy-13,21,boonMaxed(p,b)?gold:ivory,0,.5f);
+        if(paired)c.box(x,y+dy-3,dx-(i%2?5:0),2,mint);
+    }
 }
 } // namespace imprint
 #include "deal_ui.inl"
@@ -767,192 +834,302 @@ std::string installedCount(const Player& p) {
 bool imprintRedraw(const Canvas& c,const UiFrame& f,const Controls& k) {
     const auto* p=player(f);
     return p && !p->redrawn && (IsKeyPressed(KEY_F) || k.x ||
-        (k.click && CheckCollisionPointRec(c.mouse(),imprint::redrawControl(c,tradeShift(f)))));
+        (k.click && CheckCollisionPointRec(c.mouse(),HandLayout(c).redraw())));
 }
 bool imprintToggle(const Canvas& c,const UiFrame& f,const Controls& k) {
     const auto* p=player(f);
     return p && p->risk<0 && (IsKeyPressed(KEY_R) || k.y ||
-        (k.click && CheckCollisionPointRec(c.mouse(),imprint::control(c,tradeShift(f)))));
+        (k.click && CheckCollisionPointRec(c.mouse(),HandLayout(c).risk())));
 }
 
-void imprintScreen(const Canvas& c,const UiFrame& f,bool pad,bool redline,const ImprintAtlas* atlas=nullptr,
-                   int focus=0,float sweep=1,bool pending=false,std::uint8_t deal=0) {
-    const auto* p=player(f);
-    if(!p) return;
-    const bool compact=c.s<.5f,armed=p->risk<0 && redline;
-    const float shift=tradeShift(f),cx=c.w*.5f+shift,y=c.mid-27;
-    c.box(0,0,c.w,c.h,tint(ink,.73f));
-    c.fadeV(0,0,c.w,y-247,tint(ink,.75f),tint(ink,0));
-    c.fadeV(0,y+160,c.w,c.h-y-160,tint(ink,0),tint(ink,.93f));
-    const auto title=format("DISTRICT %02u  /  SECTOR %02d CLEARED",
-                            static_cast<unsigned>(f.world.depth),roomOf(f.world)+1);
-    const float left=cx-645,top=c.mid-439;
-    c.tag(title,left,top+13,21,amber,.65f,0,340);
-    c.text("Choose an imprint",left,top+48,43,ivory,.4f,0,false,340);
-    const int index=std::clamp(focus,0,2);
-    const auto selected=p->choices[index];
-    if(const auto* pair=pairFor(selected); pair && !pending){
-        const Boon other=pair->other(selected);
-        const bool ready=has(*p,other);
-        const bool restore=imprintPreview(*p).restoreIndex==index;
-        const std::string first=std::string(restore?"RESTORE LINK   /   ":ready?"LINK READY   /   ":"PAIR WITH   ")+capitals(boonName(other));
-        const Color hue=ready?imprint::mint:amber;
-        c.tag(first,left+588,top+17,22,hue,.55f,.5f,446);
-        c.text(pair->benefit,left+588,top+49,23,ivory,.1f,.5f,false,446);
+namespace imprint {
+void link(const Canvas& c,const Player& p,int index,const ImprintAtlas& atlas) {
+    const auto selected=p.choices[index];
+    const auto* pair=pairFor(selected);
+    if(!pair)return;
+    const Boon other=pair->other(selected);
+    const bool ready=has(p,other);
+    const auto label=std::string(linked(p.boons,selected)?"Linked with ":ready?"Link with ":"Pairs with ")+boonName(other);
+    const Color tone=ready?mint:silver;
+    const float width=c.measure(label,26)+c.measure(pair->benefit,26)+92;
+    const float x=(c.w-width)*.5f,y=HandLayout(c).y+618;
+    seal(c,&atlas,other,x+21,y,42);
+    c.text(label,x+53,y,26,tone);
+    const float bar=x+72+c.measure(label,26);
+    c.line(bar,y-12,bar,y+12,1.5f,tint(silver,.39f));
+    c.text(pair->benefit,bar+20,y,26,ready?ivory:silver);
+}
+void countdown(const Canvas& c,const UiFrame& f,bool overlay) {
+    if(!f.multiplayer || humanCount(f.world)<2)return;
+    const int seconds=(int(f.world.grid.choiceTicks)+59)/60;
+    const auto h=HandLayout(c);
+    const auto x=h.x+(overlay?1290:718);
+    const auto color=seconds<=5?red:amber;
+    c.tag(format("CARD 1 IN %d s",seconds),x,h.y+55,23,color,.6f,1);
+}
+void detailsButton(const Canvas& c,bool pad,bool back) {
+    const auto r=HandLayout(c).details();
+    const bool hover=!pad && CheckCollisionPointRec(c.mouse(),r);
+    c.shard(r.x,r.y,r.width,r.height,17,tint(silver,hover?.18f:.07f));
+    c.key(back?(pad?"B":"ESC"):(pad?"VIEW":"I"),r.x+40,r.y+36,hover?ivory:amber);
+    c.text(back?"Back":"Run details",r.x+80,r.y+36,27,hover?ivory:silver);
+}
+void details(const Canvas& c,const UiFrame& f,const Player& p,const ImprintAtlas& atlas) {
+    const HandLayout h(c);
+    const float x=h.x,y=h.y;
+    const auto& stats=profileFor(f);
+    c.tag(format("DISTRICT %02u    /    SECTOR %02d",unsigned(f.world.depth),roomOf(f.world)+1),x,y+54,22,amber,2);
+    c.text("Run details",x,y+107,56,ivory);
+    c.tag(capitals(diverName(p.diver))+"    /    "+capitals(kitFor(p.diver,p.alternate).name),x+1290,y+108,24,kit(p.diver).accent,.7f,1);
+    c.line(x,y+149,x+1290,y+149,1,tint(silver,.28f));
+    const FinishingRack rack(p.boons);
+    const bool dense=rack.count>12;
+    const float pitch=dense?303.f:335.f;
+    // Even column breaks keep each link and its marker in the same column.
+    const int rows=dense?10:rack.count>8?6:4;
+    const float stride=dense?39.f:rows==6?63.f:75.f;
+    c.tag(installedCount(p),x,y+185,22,amber,1);
+    c.tag(format("%d LINK%s",rack.links,rack.links==1?"":"S"),x+268,y+185,21,mint,.5f);
+    c.tag("MAX",x+(dense?3:2)*pitch-166,y+185,20,gold,.5f,1);
+    c.tag("RANK / CAP",x+(dense?3:2)*pitch-21,y+185,20,silver,.5f,1);
+    if(!p.boons)c.text("Choose your first imprint to start a build.",x,y+267,27,silver);
+    for(int i=0;i<rack.count;++i) {
+        const auto b=rack.cards[i];
+        const bool paired=i<rack.links*2;
+        const float u=x+(i/rows)*pitch,v=y+(dense?229:245)+stride*(i%rows);
+        const float inset=dense?42.f:54.f;
+        seal(c,&atlas,b,u+inset*.42f,v,dense?34.f:44.f);
+        if(paired && i%2==0)c.box(u-6,v-10,2,stride+20,mint);
+        c.text(boonName(b),u+inset,v-(dense?9:13),dense?22.f:27.f,paired?mint:ivory,.1f,0,false,pitch-inset-78);
+        c.tag(format("%d/%d",boonRank(p,b),boonCap(b)),u+pitch-22,v-(dense?9:13),21,
+              boonMaxed(p,b)?gold:silver,.2f,1);
+        c.text(installedEffect(b,p),u+inset,v+(dense?10:15),dense?19.f:22.f,silver,0,0,false,pitch-inset-22);
     }
-    if(f.career && !f.simulated){
-        const auto& stats=profileFor(f);
-        const auto diver=p->diver;
-        const float x=left+838;
-        drawInsignia(c,diver,stats.rank(diver),x+14,top+15,31);
-        c.tag(capitals(diverName(diver))+"  /  "+std::to_string(stats.rank(diver)),
-              x+38,top+15,21,silver,.45f,0,141);
-        c.box(x+38,top+30,141,3,tint(silver,.2f));
-        c.box(x+38,top+30,141*rankProgress(stats,diver),3,amber);
-        imprint::symbol(c,StatGlyph::Renown,x+14,top+51,25,imprint::gold,atlas);
-        c.tag(std::to_string(p->renown)+" RENOWN",x+38,top+51,20,imprint::gold,.15f,0,141);
+    const float body=x+(dense?934:690),width=x+1290-body;
+    c.tag("WEAPON MOD",body,y+185,22,dealUi::ice,1.1f);
+    c.text(p.fused?dealUi::bothMods(p):modSpec(p.mutation).name,body,y+231,36,ivory,0,0,false,width);
+    c.paragraph(p.fused?"Both effects are active.":modSpec(p.mutation).hint,body,y+269,width,24,silver);
+    c.text(format("%d scrap     /     Reactor %d  -  %s",int(p.scrap),int(p.reactor),reactorName(p.reactor)),
+           body,y+345,26,ivory,0,0,false,width);
+    c.text(p.reactor?"Every fourth kill   /   2.5 s cooldown":"Win a street job or spend 3 scrap.",
+           body,y+381,22,dealUi::ice,.1f,0,false,width);
+    if(p.reactor)c.text(reactorEffect(p.reactor),body,y+410,22,silver,0,0,false,width);
+    c.tag("RENOWN",body,y+449,22,amber,1);
+    const bool boss=roomOf(f.world)+1==RoomCount-1;
+    const auto base=sectorReward(f.world.depth,boss,-1,f.world.difficulty);
+    const auto boosted=sectorReward(f.world.depth,boss,0,f.world.difficulty);
+    c.text(format("%s    %u base    /    %u with Redline",boss?"Boss":"Next sector",base,boosted),
+           body,y+486,27,ivory,0,0,false,width);
+    if(f.career && !f.simulated)
+        c.text("Rank "+std::to_string(stats.rank(p.diver))+"    /    "+std::to_string(p.renown)+" this run",
+               body,y+519,25,silver,0,0,false,width);
+    c.tag(format("%d / %d RANKS",boonTotal(p),totalBoonRanks),body,y+557,21,amber,.5f);
+    c.text("Imprints carry across districts.",body,y+579,24,silver,0,0,false,width);
+    c.tag("NEXT ROUTE",x,y+628,22,gridUi::jade,1.2f);
+    gridUi::preview(c,f.world,x,y+655);
+}
+void footer(const Canvas& c,const UiFrame& f,const Player& p,bool pad,bool armed,bool pending,int choice,int deal) {
+    const HandLayout h(c);
+    const auto r=h.confirm();
+    c.line(h.x,h.y+764,h.x+1290,h.y+764,1,tint(silver,.24f));
+    if(pending){
+        c.text("Waiting for new imprints...",c.w*.5f,h.y+816,29,silver,0,.5f);
+        return;
     }
-    imprint::redrawButton(c,pad,*p,pending,shift);
-    dealUi::draw(c,f,*p,pad,pending,deal);
-    imprint::toggleBar(c,f,*p,pad,armed,atlas);
-    if(armed && sweep<1.f) {
-        const auto r=imprint::control(c,shift);
-        const float travel=std::max(0.f,sweep)*(r.width-142.f);
-        c.fadeH(r.x+travel,r.y,142,r.height,tint(imprint::red,0),tint(imprint::red,.23f*(1.f-sweep)));
-        c.box(r.x+travel+141,r.y,2,r.height,tint(ivory,.6f*(1.f-sweep)));
-    }
-    gridUi::preview(c,f.world,cx-645,c.mid+273);
+    detailsButton(c,pad,false);
+    const bool buying=deal && dealUi::offer(f.world,p)==dealUi::Offer::Market && dealUi::available(p,dealUi::Offer::Market,deal);
     const bool coop=f.multiplayer && humanCount(f.world)>1;
-    const auto leftSeconds=(int(f.world.grid.choiceTicks)+59)/60;
-    c.text(imprint::receipt(*p,coop?leftSeconds:0,pending),cx,c.mid+424,compact?27.f:23.f,
-           coop || p->retired<Boon::Count?amber:silver,.15f,.5f,false,1280);
-    const char* hint=pad?(armed?"D-PAD   SELECT     A   ACCEPT RISK":"D-PAD   SELECT     A   INSTALL"):
-        armed?"1 / 2 / 3   SELECT     ENTER OR CLICK TO ACCEPT RISK":"1 / 2 / 3   INSTALL     OR CLICK A CARD";
-    if(!pending && deal && dealUi::offer(f.world,*p)==dealUi::Offer::Market &&
-       canTrade(deal,p->scrap,p->reactor,p->fused)) {
-        const auto& item=tradeSpec(deal);
-        const auto tone=dealUi::pigment(deal);
-        const std::string bind=armed?(pad?"A   ACCEPT RISK":"ENTER   ACCEPT RISK"):
-            pad?"A   INSTALL":"1 / 2 / 3   INSTALL";
-        c.tag(bind+"  +  "+capitals(item.name),cx-640,c.mid+391,23,tone,.6f,0,512);
-        c.text(item.hint,cx+640,c.mid+391,23,ivory,.1f,1,false,743);
-    } else c.tag(pending?"WAITING FOR NEW CARDS":hint,cx,c.mid+391,compact?25.f:22.f,silver,1,.5f,1260);
+    const auto b=p.choices[choice];
+    const bool salvage=boonMaxed(p,b);
+    const float x=h.x+289,cy=h.y+816;
+    if(coop) {
+        c.text("Auto-pick skips purchases and new risks.",x,cy,24,silver,0,0,false,507);
+    } else if(buying) {
+        const auto after=deal==3?format("Pay with life and keep %d scrap",int(p.scrap)):
+            format("%d scrap left after purchase",int(p.scrap)-tradeSpec(deal).cost);
+        c.text(after,x,cy,26,dealUi::pigment(deal),.1f,0,false,500);
+    } else if(armed) {
+        c.text(pad?"D-pad to compare risks":"1 / 2 / 3 to compare risks",x,cy,26,silver);
+    } else {
+        c.tag(pad?"D-PAD   SELECT":"1 / 2 / 3   OR CLICK TO CHOOSE",x,cy,21,silver,.7f,0,507);
+    }
+    const bool hover=!pad && CheckCollisionPointRec(c.mouse(),r);
+    c.shard(r.x,r.y,r.width,r.height,20,hover?ivory:armed?red:amber);
+    c.key(pad?"A":"ENTER",r.x+61,cy,ivory);
+    const auto verb=salvage?"Salvage ":has(p,b)?"Upgrade ":"Install ";
+    const auto caption=armed?std::string(buying?"Buy and accept risk":"Accept risk"):
+        buying?std::string(salvage?"Buy and salvage":has(p,b)?"Buy and upgrade":"Buy and install"):
+        std::string(verb)+boonName(b);
+    c.text(caption,r.x+118,cy,32,ink,.1f,0,false,r.width-153);
+}
+} // namespace imprint
+
+void imprintScreen(const Canvas& c,const UiFrame& f,bool pad,bool armed,const ImprintAtlas& atlas,
+                   int focus,float sweep,bool pending,int deal,dealUi::Extras extras) {
+    const auto* p=player(f);
+    if(!p)return;
+    const HandLayout h(c);
+    const bool overlay=extras.page!=dealUi::Page::Cards;
+    c.box(0,0,c.w,c.h,tint(ink,overlay?.94f:.82f));
+    c.fadeV(0,0,c.w,h.y+252,tint(ink,.62f),tint(ink,0));
+    c.fadeV(0,h.y+498,c.w,c.h-h.y-498,tint(ink,0),tint(ink,.92f));
+    if(overlay) {
+        if(extras.page==dealUi::Page::Market)dealUi::market(c,*p,pad,deal,extras.cursor);
+        else imprint::details(c,f,*p,atlas);
+        imprint::detailsButton(c,pad,true);
+    } else {
+        const auto title=format("DISTRICT %02u    /    SECTOR %02d CLEARED",unsigned(f.world.depth),roomOf(f.world)+1);
+        c.tag(title,h.x,h.y+54,22,amber,1.2f);
+        c.text("Choose an imprint",h.x,h.y+107,57,ivory);
+        imprint::actions(c,*p,pad,armed,pending,sweep);
+        if(!pending)imprint::link(c,*p,focus,atlas);
+        dealUi::draw(c,f.world,*p,pad,pending,deal);
+        imprint::footer(c,f,*p,pad,armed,pending,focus,deal);
+    }
+    imprint::countdown(c,f,overlay);
 }
 
-void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool pad,bool redline,
-                const ImprintAtlas* atlas=nullptr,float lift=0,bool pending=false) {
+void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool redline,
+                const ImprintAtlas& atlas,float lift,bool pending) {
     const auto* p=player(f);
-    if(!p) return;
     const int index=choiceOf(row.id);
-    if(index<0 || index>2) return;
+    if(!p || index<0 || index>2)return;
     const auto b=p->choices[index];
-    if(b>=Boon::Count) return;
-    const auto& info=imprint::prints[static_cast<unsigned>(b)];
+    if(b>=Boon::Count)return;
+    const auto& info=imprint::prints[int(b)];
     const Color family=info.pigment;
-    const bool compact=c.s<.5f, active=p->risk>=0, armed=redline && !active;
+    const bool armed=redline && p->risk<0;
     const auto* pair=pairFor(b);
     const bool ready=!pending && pair && has(*p,pair->other(b));
-    const bool restore=ready && imprintPreview(*p).restoreIndex==index;
-    auto r=row.r;
-    // Keep the button's lower edge and its logical hit rectangle fixed.
-    r.y-=lift*8.f;r.height+=lift*8.f;
+    const int rank=boonRank(*p,b),cap=boonCap(b);
+    const bool salvage=boonMaxed(*p,b);
+    const int next=std::min(rank+1,cap);
+    const auto r=row.r;
     const float x=r.x,y=r.y,w=r.width,h=r.height,cx=x+w*.5f;
-    const float border=hot?(compact?5.f:3.f):(compact?2.5f:1.5f);
-    c.box(x-3,y-3,w+6,h+8,tint(ink,.62f));
-    c.box(x,y,w,h,hot?amber:imprint::between(imprint::coal,family,.34f));
+    const auto edge=hot?(armed?imprint::red:amber):imprint::between(imprint::coal,silver,.24f);
+    const float border=hot?3.5f:1.5f;
+    c.box(x,y,w,h,edge);
     c.box(x+border,y+border,w-2*border,h-2*border,imprint::coal);
-    const float scale=active?1.20f:compact?.89f:1.f;
-    imprint::film(c,cx,y+5,w-10,family,hot,scale);
-    const Color cap=hot?amber:imprint::between(imprint::coal,family,.27f);
-    c.shard(x+border,y+border,64,42,15,cap);
-    c.tag(std::to_string(index+1),x+27,y+23,compact?32.f:26.f,hot?ink:ivory,0,.5f);
-    if(ready){
-        c.shard(x+w-150,y+10,140,31,9,restore?imprint::mint:tint(imprint::mint,.17f));
-        c.tag(restore?"RESTORE LINK":"LINK READY",x+w-84,y+26,21,restore?ink:imprint::mint,.65f,.5f,119);
-    }else if(!compact) c.tag(info.type,x+w-20,y+26,19,family,1.7f,1,124);
-    const float cy=y+5+66*scale,size=(115.f+5.f*lift)*scale;
-    if(atlas && IsRenderTextureValid(atlas->sheet)) atlas->stamp(c,ImprintAtlas::region(int(b)),cx,cy,size,WHITE);
-    else imprint::emblem(c,b,cx,cy,size,family);
-    c.text(boonName(b),cx,y+(active?185:compact?132:146),compact?45.f:40.f,ivory,.1f,.5f,false,w-34);
-    const float sy=y+(active?255:compact?194:204);
-    const bool pistonReach=b==Boon::Longwave && p->diver==Diver::Rook;
-    if(b==Boon::Adrenaline || pistonReach) {
-        c.line(cx,sy-20,cx,sy+61,1.5f,tint(family,.32f));
-        const float height=compact?46.f:43.f;
-        imprint::bonus(c,atlas,cx-101,sy+9,info.stat,family,info.amount,height,181);
-        imprint::bonus(c,atlas,cx+101,sy+9,pistonReach?StatGlyph::Radius:StatGlyph::Rate,
-                       family,pistonReach?"+0.45 m":"+15%",height,181);
-        c.text(pistonReach?"Sweep reach":info.metric,cx-101,sy+56,compact?30.f:27.f,ivory,0,.5f,false,181);
-        c.text(pistonReach?"Slam radius":"Attack speed",cx+101,sy+56,compact?30.f:27.f,ivory,0,.5f,false,181);
-    } else {
-        const bool drought=b==Boon::Reclaim && p->risk==2;
-        // Scatter's pulse uses the 49 base damage of a single rail even
-        // when all three pellets connect. 0.43 * 49 / (3 * 26) = 27.01%.
-        const bool scatter=b==Boon::Aftershock && p->diver==Diver::Sable && p->alternate;
-        const char* amount=drought?"+2":scatter?"27%":info.amount;
-        imprint::bonus(c,atlas,cx,sy,info.stat,family,amount,compact?60.f:55.f);
-        c.text(info.metric,cx,sy+(active?57:46),compact?35.f:31.f,ivory,.1f,.5f,false,w-22);
+    const float cy=y+(armed?84:108);
+    const float radius=(armed?67:85)+lift*4;
+    imprint::film(c,r,cy,radius,family,hot);
+    imprint::seal(c,&atlas,b,cx,cy,radius*1.69f);
+    // Device independent numbering also identifies the safe timeout pick.
+    c.tag(format("%d",index+1),x+31,y+34,28,hot?edge:silver,0,.5f);
+    if(hot)c.box(x+19,y+53,24,3,edge);
+    const float right=x+w-19;
+    c.tag(format(salvage?"MAX %d/%d":rank?"NEXT %d/%d":"RANK %d/%d",next,cap),right,y+31,21,
+          salvage?imprint::gold:ivory,.3f,1,111);
+    for(int i=0;i<cap;++i) {
+        const float left=right-19*(cap-i);
+        const auto tone=i<rank?family:i==rank?ivory:imprint::between(imprint::coal,silver,.25f);
+        c.shard(left,y+48,17,5,3,tone);
+    }
+    if(ready)c.tag(rank?"LINKED":"LINK READY",x+19,y+72,19,imprint::mint,.3f,0,99);
+    c.text(boonName(b),cx,y+(armed?167:219),armed?38.f:43.f,ivory,.1f,.5f,false,w-36);
+
+    const bool piston=b==Boon::Longwave && p->diver==Diver::Rook;
+    const bool speed=b==Boon::Adrenaline;
+    const float sy=y+(armed?212:273);
+    // Draw the arrow in geometry so the bundled ASCII fonts never substitute
+    // a missing glyph. Current and next use identical units on every card.
+    auto value=[&](float center,float width,float size,bool second) {
+        const auto amount=imprint::amountFor(b,*p,next,second);
+        if(!rank) {
+            c.text(amount,center,sy,size,family,0,.5f,false,width);
+            return;
+        }
+        const auto current=imprint::amountFor(b,*p,rank,second);
+        const float left=c.measure(current,size*.8f),rightWidth=c.measure(amount,size);
+        const float scale=std::min(1.f,(width-40)/(left+rightWidth));
+        const float arrow=center+(left-rightWidth)*scale*.5f;
+        c.text(current,arrow-20,sy,size*.8f*scale,silver,0,1);
+        c.line(arrow-11,sy,arrow+9,sy,2.5f,ivory);
+        c.line(arrow+2,sy-7,arrow+10,sy+1,2.5f,ivory);
+        c.line(arrow+2,sy+7,arrow+10,sy-1,2.5f,ivory);
+        c.text(amount,arrow+20,sy,size*scale,family);
+    };
+    if(salvage) {
+        imprint::symbol(c,StatGlyph::Renown,cx-119,sy,36,imprint::gold,&atlas);
+        c.text(format("+%u Renown",salvageReward),cx+20,sy,42,imprint::gold,0,.5f);
+        c.tag("SALVAGE",cx,sy+37,22,ivory,1.4f,.5f);
+        c.text("At max rank. Keep this imprint.",cx,sy+(armed?70:81),25,silver,0,.5f,false,w-38);
+    }else if(speed || piston) {
+        for(int i=0;i<2;++i) {
+            const auto stat=i?(piston?"Slam radius":"Attack speed"):(piston?"Sweep reach":info.metric);
+            const float col=cx+(i?97:-97);
+            value(col,184,39,i!=0);
+            c.text(stat,col,sy+43,26,ivory,.1f,.5f,false,180);
+        }
+        c.line(cx,sy-14,cx,sy+51,1.5f,tint(silver,.28f));
+    }else {
+        value(cx,w-48,armed?41.f:47.f,false);
+        const char* metric=b==Boon::LightningRod && next==1?"Chain target":info.metric;
+        c.text(metric,cx,sy+(armed?37:43),armed?27.f:30.f,ivory,.1f,.5f,false,w-40);
         std::string detail=info.detail;
         if(b==Boon::HeatSink || b==Boon::Slipstream) {
-            const bool dash=b==Boon::Slipstream;
-            const float seconds=dash?diverDashCd(p->diver)*(p->risk==1?1.35f:1.f):diverCastCd(p->diver);
-            detail=format("%.2f s to %.2f s",seconds,seconds*(dash?.65f:.70f));
-        } else if(drought) detail="Restores 4 after Drought ends.";
-        else if(scatter) detail="Based on a full three-shot finisher.";
-        c.text(detail,cx,sy+(active?98:81),compact?28.f:24.f,silver,0,.5f,false,w-28);
+            Player upgraded=*p;
+            upgraded.boons|=1u<<unsigned(b);
+            upgraded.bonusRanks[unsigned(b)]=std::uint8_t(next-1);
+            const auto cooldown=b==Boon::Slipstream?dashCooldown:powerCooldown;
+            detail=format("%.2f s to %.2f s",cooldown(*p),cooldown(upgraded));
+        }else if(b==Boon::Reclaim && p->risk==2)detail="Drought active. Once per second.";
+        else if(b==Boon::Aftershock && p->diver==Diver::Sable && p->alternate)
+            detail="Based on the rail finisher.";
+        c.text(detail,cx,sy+(armed?72:85),25,silver,0,.5f,false,w-36);
     }
-    if(!active) imprint::warning(c,atlas,r,ml::cardRisk(p->choices,index),armed,compact);
+    if(armed)imprint::warning(c,&atlas,r,cardRisk(p->choices,index));
     if(hot) {
-        c.box(x,y+h-49,w,49,amber);
-        c.tag(armed?(pad?"A   INSTALL WITH RISK":"ENTER   INSTALL WITH RISK"):
-                    (pad?"A   INSTALL":"ENTER   INSTALL"),cx,y+h-25,compact?26.f:22.f,ink,1.1f,.5f,w-26);
-    } else if(pair && !pending) {
-        c.tag(std::string(restore?"RELINK WITH   ":ready?"LINK WITH   ":"PAIR WITH   ")+capitals(boonName(pair->other(b))),cx,y+h-24,
-              compact?24.f:20.f,ready?imprint::mint:silver,.7f,.5f,w-28);
+        c.box(cx-30,y+h-5,60,5,edge);
+        DrawTriangle(c.xy(cx-9,y+h-3),c.xy(cx+9,y+h-3),c.xy(cx,y+h-13),edge);
     }
+    if(pending)c.box(x,y,w,h,tint(ink,.63f));
 }
 
-// Available to guests as well as hosts while the map is open. Only show a
-// pair once. The map occupies the opposite third of the virtual canvas.
+// Leave the lower-left life and energy bars unobstructed. The largest rack
+// fits in fifteen rows even with Blood Pact on a 900-unit canvas.
 void installedImprints(const Canvas& c,const UiFrame& f,const ImprintAtlas& atlas) {
     const auto* p=player(f);
     if(!p)return;
     const float x=47;
     dealUi::survey(c,*p,x,c.mid-189);
-    if(!p->boons)return;
-    float y=c.mid-(p->pact?64:94);
-    std::uint32_t shown=0;
-    constexpr float single=39,paired=58;
-    float height=36+single*std::popcount(p->boons);
-    for(const auto& pair:imprintPairs)if(pair.active(p->boons))height-=2*single-paired;
-    if(p->retired<Boon::Count)height+=65;
-    c.box(0,y-49,493,height,tint(ink,.83f));
-    c.fadeH(493,y-49,167,height,tint(ink,.83f),tint(ink,0));
-    c.tag(imprint::installedCount(*p),x,y-30,21,amber,1.1f);
-    auto mark=[&](Boon b,float left){
-        if(IsRenderTextureValid(atlas.sheet))atlas.stamp(c,ImprintAtlas::region(int(b)),left,y,35,WHITE);
-        else c.icon(sigil(b),left,y,30,amber);
-    };
-    for(int i=0;i<boonCount;++i) {
-        const auto b=Boon(i);
-        if(!has(*p,b) || (shown&(1u<<i)))continue;
-        mark(b,x+17);
-        if(linked(p->boons,b)){
-            const auto& pair=*pairFor(b);
-            const Boon other=pair.other(b);
-            shown|=1u<<unsigned(other);
-            mark(other,x+55);
-            c.text(std::string(boonName(b))+"  +  "+boonName(other),x+85,y-7,23,imprint::mint,.2f,0,false,334);
-            c.text(pair.benefit,x+85,y+18,21,ivory,0,0,false,365);
-            y+=paired;
-        }else{
-            c.text(boonName(b),x+44,y,24,ivory,.2f,0,false,170);
-            const auto& info=imprint::prints[i];
-            const auto amount=b==Boon::Reclaim && p->risk==2 ? "+2" :
-                              b==Boon::Aftershock && p->diver==Diver::Sable && p->alternate ? "27%" : info.amount;
-            c.text(std::string(amount)+"  "+info.metric,x+230,y,20,silver,0,0,false,211);
-            y+=single;
+    const FinishingRack rack(p->boons);
+    if(!rack.count)return;
+    const bool dense=rack.count>9;
+    // Short builds have room for the actual link bonus beneath each pair.
+    const int rows=dense?(rack.count+1)/2:rack.count-rack.links;
+    const float bonusHeight=dense?0.f:25.f;
+    const float top=c.mid-(p->pact?113:143);
+    const float dy=std::min(dense?39.f:43.f,(c.h-197-top-bonusHeight*rack.links)/rows);
+    const float width=dense?734.f:668.f;
+    const float height=44+dy*rows+bonusHeight*rack.links;
+    c.box(0,top,width+x,height,tint(ink,.91f));
+    c.fadeH(width+x,top,110,height,tint(ink,.91f),tint(ink,0));
+    c.tag(imprint::installedCount(*p),x,top+20,21,amber,.6f);
+    c.tag(format("%d LINK%s",rack.links,rack.links==1?"":"S"),x+241,top+20,20,imprint::mint,.5f);
+    c.tag("MAX",x+width-157,top+20,19,imprint::gold,.5f,1);
+    c.tag("RANK / CAP",x+width-12,top+20,19,silver,.5f,1);
+    for(int i=0;i<rack.count;++i) {
+        const auto b=rack.cards[i];
+        const bool paired=i<2*rack.links;
+        const bool split=dense || paired;
+        const float step=split?width*.5f:width;
+        const int row=split?i/2:i-rack.links;
+        const float u=x+(split?i%2:0)*step;
+        const float v=top+40+(row+.5f)*dy+std::min(row,rack.links)*bonusHeight;
+        if(paired && i%2==0) {
+            c.box(x-6,v-dy*.5f,width,dy+bonusHeight-2,tint(imprint::mint,.055f));
+            if(!dense)c.text(pairFor(b)->benefit,x+39,v+31,22,ivory,0,0,false,width-60);
         }
+        imprint::seal(c,&atlas,b,u+16,v,std::min(35.f,dy));
+        c.text(boonName(b),u+39,v,split?22.f:24.f,paired?imprint::mint:ivory,.1f,0,false,split?step-212:177);
+        c.tag(format("%d/%d",boonRank(*p,b),boonCap(b)),u+step-12,v,21,
+              boonMaxed(*p,b)?imprint::gold:silver,.2f,1);
+        if(split) {
+            const auto& info=imprint::prints[int(b)];
+            imprint::symbol(c,info.stat,u+step-151,v,19,info.pigment,&atlas);
+            c.text(imprint::amountFor(b,*p,boonRank(*p,b)),u+step-62,v,22,ivory,0,1,false,74);
+        }
+        else c.text(imprint::installedEffect(b,*p),u+227,v,22,silver,0,0,false,step-304);
     }
-    imprint::expiryNotice(c,*p,x,y+2);
 }

@@ -59,15 +59,30 @@ constexpr const char* riskText(int risk) {
                                  "Powers cost 8 life","Dash leaves a delayed blast","No passive energy"};
     return unsigned(risk)<contractCount?texts[risk]:"";
 }
-// Bound physical scalars independently of the unbounded sequence of maps.
 constexpr unsigned extraDepth(std::uint32_t depth){return depth ? depth-1u : 0u;}
+// Four offers per district. Start the extra pressure only once a player
+// can carry more than the former eight slots. Stop adding it at the last
+// possible rank. Use district opportunities so a new teammate, a redraw or
+// taking a survival upgrade never raises the current enemies' stats.
+constexpr int stackDepth(std::uint32_t depth) {
+    constexpr unsigned last=(totalBoonRanks+3u)/4u;
+    return std::max(0,int(std::min(extraDepth(depth),last))-2);
+}
+constexpr int stackTier(Difficulty d) {
+    return validDifficulty(d)?std::min(int(d),3):1;
+}
+// Bound physical scalars independently of the unbounded sequence of maps.
 constexpr int hpPercent(std::uint32_t depth,Difficulty d=Difficulty::Standard){
-    return ((100+18*int(std::min(extraDepth(depth),1000u)))*difficultyTuning(d).life+50)/100;
+    constexpr int extra[]{0,5,7,9};
+    const int growth=18*int(std::min(extraDepth(depth),1000u))+extra[stackTier(d)]*stackDepth(depth);
+    return ((100+growth)*difficultyTuning(d).life+50)/100;
 }
 constexpr int attackPercent(std::uint32_t depth,Difficulty d=Difficulty::Standard){
     const auto& a=difficultyTuning(d).attack;
     const int clears=int(std::min(extraDepth(depth),100u));
-    return a.start+a.firstCircuit*std::min(clears,4)+a.later*std::max(0,clears-4);
+    constexpr int extra[]{0,2,3,4};
+    return a.start+a.firstCircuit*std::min(clears,4)+a.later*std::max(0,clears-4)
+           +extra[stackTier(d)]*std::max(0,stackDepth(depth)-3);
 }
 constexpr float districtHealth(std::uint32_t depth,Difficulty d=Difficulty::Standard){return float(hpPercent(depth,d))*.01f;}
 constexpr float districtDamage(std::uint32_t depth,Difficulty d=Difficulty::Standard){return float(attackPercent(depth,d))*.01f;}

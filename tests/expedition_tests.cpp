@@ -1,4 +1,3 @@
-#include <vector>
 // Headless coverage for the contract shared by the menu, host and local career.
 #include "rewards.hpp"
 #include "pilot.hpp"
@@ -6,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 
@@ -52,6 +52,14 @@ void growth(){
             assert(attackPercent(depth,tier)>attackPercent(depth-1,tier));
             if(t)assert(attackPercent(depth,tier)>attackPercent(depth,Difficulty(t-1)));
         }
+    }
+    static_assert(stackDepth(3)==0 && stackDepth(4)==1 && stackDepth(23)==20 && stackDepth(cap)==20);
+    static_assert(hpPercent(3)==136 && hpPercent(4)==159 && hpPercent(5)==182);
+    static_assert(attackPercent(7)==174 && attackPercent(23)==398);
+    static_assert(hpPercent(7,Difficulty::Story)==166 && attackPercent(7,Difficulty::Story)==107);
+    for(unsigned depth=1;depth<=101;++depth){
+        assert(hpPercent(depth,Difficulty::Insane)==hpPercent(depth,Difficulty::Cataclysm));
+        assert(attackPercent(depth,Difficulty::Insane)==attackPercent(depth,Difficulty::Cataclysm));
     }
     assert(renownPercent(2,Difficulty::Onslaught)==162 && renownPercent(2,Difficulty::Cataclysm)==210);
     assert(sectorReward(1,false,4,Difficulty::Cataclysm)==39 && sectorReward(1,true,-1,Difficulty::Story)==32);
@@ -107,7 +115,7 @@ void ledger(){
     r.enter(s,2,false,false);
     s.players[2].renown=std::numeric_limits<std::uint32_t>::max();
     assert(r.collect(s,2,career));
-    assert(career.earned(Diver::Rook)==180 && career.earned(Diver::Vesper)==0);
+    assert(career.earned(Diver::Rook)==200 && career.earned(Diver::Vesper)==0);
 }
 void rejoin(){
     constexpr Party team{Diver::Vesper,Diver::Sable};
@@ -188,7 +196,8 @@ void lostAtGuardian(){
     sim.setRoster(3,2,team);
     const auto& p=s.players[1];
     assert(p.active && p.level==1 && p.hp==p.maxHp && p.renown==before.renown);
-    assert(p.boons==before.boons && p.ultimate==before.ultimate && p.element==before.element);
+    assert(p.boons==before.boons && p.bonusRanks==before.bonusRanks);
+    assert(p.ultimate==before.ultimate && p.element==before.element);
     assert(p.invuln>=1.1f && map.walkable(p.pos));
     receipt.enter(s,1,true,false,6,{false,true});
     assert(!receipt.collect(s,1,career) && !career.clears(team[1]));
@@ -270,13 +279,13 @@ void reservationLimits(){
     assert(p.hp==0 && p.action==Action::Down && p.invuln==0);
 }
 
-void carriedRack(){
+void carriedRanks(){
     constexpr Party team{Diver::Vesper,Diver::Sable};
     constexpr auto variants=seatKits(1,true,3);
     for(unsigned seed=24017;seed<24065;++seed){
-        auto a=generateMap(districtSeed(seed,3)),b=a;
-        Sim stayed(a,team[0],false,3,seed,0,Difficulty::Story);
-        Sim lost(b,team[0],false,3,seed,0,Difficulty::Story);
+        auto a=generateMap(districtSeed(seed,4)),b=a;
+        Sim stayed(a,team[0],false,4,seed,0,Difficulty::Story);
+        Sim lost(b,team[0],false,4,seed,0,Difficulty::Story);
         for(Sim* sim:{&stayed,&lost}){
             sim->setRoster(3,0,team,variants);
             sim->state.phase=Victory;
@@ -284,12 +293,15 @@ void carriedRack(){
         const auto old=lost.state.players[1];
         if(!std::any_of(std::begin(imprintPairs),std::end(imprintPairs),
                         [&](const auto& pair){return pair.active(old.boons);}))continue;
-        assert(old.retired!=Boon::Count && std::popcount(old.boons)==8);
+        assert(boonTotal(old)==12);
+        if(std::popcount(old.boons)==boonTotal(old))continue;
         lost.setRoster(1,0,team,variants,2);
         assert(stayed.nextDistrict(a) && lost.nextDistrict(b) && !lost.state.players[1].active);
         lost.setRoster(3,2,team,variants);
         const auto& restored=lost.state.players[1];
-        assert(restored.boons==old.boons && restored.retired==old.retired);
+        assert(restored.boons==old.boons && restored.bonusRanks==old.bonusRanks);
+        assert(restored.hp==old.maxHp && restored.maxHp==old.maxHp && restored.reach==old.reach);
+        assert(restored.renown==old.renown);
         assert(restored.diver==team[1] && restored.tune==3 && restored.alternate);
         auto firstOffer=[](Sim& sim,const Map& map){
             const auto& s=sim.state;
@@ -299,10 +311,11 @@ void carriedRack(){
         };
         firstOffer(stayed,a);firstOffer(lost,b);
         const auto& live=stayed.state.players[1];
-        assert(restored.choices==live.choices && restored.retired==live.retired && restored.boons==live.boons);
+        assert(restored.choices==live.choices && restored.bonusRanks==live.bonusRanks && restored.boons==live.boons);
+        assert(restored.boons==old.boons && restored.bonusRanks==old.bonusRanks);
         return;
     }
-    assert(false && "no paired rack found");
+    assert(false && "no linked build with repeated cards found");
 }
 
 void admissions(){
@@ -361,7 +374,7 @@ void receiptLimits(){
         auto& p=s.players[1];
         p.active=true;p.diver=d;
         const auto maximum=4u*sectorReward(4,false,0,difficulty)+sectorReward(4,true,0,difficulty)
-                           +4u*raidReward(4,difficulty);
+                           +4u*raidReward(4,difficulty)+4u*5u;
         const auto bonus=blackoutReward(4,difficulty);
         if(difficulty==Difficulty::Standard)assert(bonus==64);
         auto check=[&](RunPhase phase,unsigned relays,bool crossing,unsigned expected) {
@@ -432,8 +445,8 @@ void blackoutReceipt(){
             assert(profile->earned(d)==expected && profile->clears(d)==1 && profile->bestDepth(d)==4);
     }
 }
-void expedition(Diver d,bool alt,unsigned seed,int card){
-    Map map=generateMap(seed);Sim sim(map,d,alt);
+void expedition(Diver d,bool alt,unsigned seed,int card,Difficulty tier=Difficulty::Standard){
+    Map map=generateMap(seed);Sim sim(map,d,alt,1,seed,0,tier);
     auto& s=sim.state;
     auto& p=s.players[0];
     Career lifetime;
@@ -441,25 +454,21 @@ void expedition(Diver d,bool alt,unsigned seed,int card){
     receipt.enter(s,0,false,false);
     assert(!sim.nextDistrict(map));
     std::uint32_t carry=0,earned=0;
-    std::vector<Boon> ordered;
-    auto expiry=[&](){
-        if(ordered.size()<imprintCapacity)return ordered.end();
-        const auto pos=std::find_if(ordered.begin(),ordered.end(),[&](Boon card){
-            return !(carry&(1u<<unsigned(pairFor(card)->other(card))));
-        });
-        return pos==ordered.end()?ordered.begin():pos;
-    };
+    std::array<int,boonCount> ranks{};
+    int total=0;
     auto checkInstalled=[&](){
-        assert(!p.choosing && p.boons==carry && std::popcount(p.boons)==int(ordered.size()));
-        const auto out=expiry();
-        assert(imprintPreview(p).outgoing==(out==ordered.end()?Boon::Count:*out));
+        assert(p.boons==carry && boonTotal(p)==total);
+        for(int i=0;i<boonCount;++i)assert(boonRank(p,Boon(i))==ranks[i]);
+        const int life=boonValue(Boon::Carapace,ranks[int(Boon::Carapace)]);
+        const int reach=boonValue(Boon::Longwave,ranks[int(Boon::Longwave)]);
+        assert(p.maxHp==diverHp(d)+life);
+        assert(std::abs(p.reach-diverReach(d)-.01f*reach)<.001f);
     };
     for(unsigned depth=1;depth<=4;++depth){
         assert(map.seed==districtSeed(seed,depth) && map.seed==s.seed && s.runSeed==seed && s.depth==depth);
         assert(p.active && p.risk<0 && p.diver==d && p.alternate==alt && p.renown==earned);
-        assert(s.tick==0 && s.phase==Combat && s.room==0 && p.level==1 && p.boons==carry);
-        assert(p.hp==p.maxHp && p.hp==diverHp(d)+((carry&(1u<<int(Boon::Carapace)))?35.f:0.f));
-        assert(std::abs(p.reach-(diverReach(d)+((carry&(1u<<int(Boon::Longwave)))?.9f:0.f)))<.001f);
+        assert(s.tick==0 && s.phase==Combat && s.room==0 && p.level==1 && !p.choosing && !p.redrawn);
+        assert(p.hp==p.maxHp && total==4*int(depth-1));
         checkInstalled();
         unsigned picks=0;
         int risk=-1;
@@ -468,54 +477,53 @@ void expedition(Diver d,bool alt,unsigned seed,int card){
             inputs[0]=autopilot(s,map,0);
             if(s.phase==Choice){
                 assert(p.choosing && p.risk==risk);
-                if(auto out=expiry();out!=ordered.end()){
-                    assert(p.retired==*out);
-                    carry&=~(1u<<unsigned(p.retired));
-                    ordered.erase(out);
-                }else assert(p.retired==Boon::Count);
-                assert(p.boons==carry);
-                assert(p.maxHp==diverHp(d)+((carry&(1u<<int(Boon::Carapace)))?35.f:0.f));
-                assert(std::abs(p.reach-(diverReach(d)+((carry&(1u<<int(Boon::Longwave)))?.9f:0.f)))<.001f);
-                for(auto b:p.choices)assert(!(p.boons&(1u<<unsigned(b))));
+                checkInstalled();
                 const auto hand=p.choices;
                 assert(hand[2]>=Boon::Detonator);
+                for(auto b:hand)assert(b<Boon::Count && !boonMaxed(p,b));
                 Commands bad{};bad[0].choice=7;sim.step(bad);
                 assert(s.phase==Choice && p.choices==hand && p.choosing && p.risk==risk);
-                const int index=card<0?0:int((unsigned(card)+picks)%3);
+                checkInstalled();
+                int index=card<0?0:int((unsigned(card)+picks)%3);
+                if(tier==Difficulty::Story)
+                    for(int j=0;j<3;++j)if(ranks[int(hand[j])]){index=j;break;}
                 carry|=1u<<unsigned(hand[index]);
-                ordered.push_back(hand[index]);
+                ++ranks[int(hand[index])];
+                ++total;
                 if(card>=0 && risk<0)risk=cardRisk(hand,index);
                 // A second request cannot overwrite the accepted contract.
                 inputs[0].choice=std::int8_t(index+(card>=0?3:0));++picks;
             }
             const auto phase=s.phase;
             sim.step(inputs);
-            // Protected pairs can make a newly added single expire and
-            // reappear this district. Verify every install against live slots.
-            if(phase==Choice)checkInstalled();
+            if(phase==Choice){assert(!p.choosing);checkInstalled();}
             if(phase!=s.phase && (s.phase==Choice || s.phase==Victory))
-                earned+=sectorReward(depth,s.phase==Victory,risk);
+                earned+=sectorReward(depth,s.phase==Victory,risk,tier);
             assert(p.renown==earned && p.risk==risk);
             assert(p.ultimate>=0 && p.ultimate<=100);
             receipt.collect(s,0,lifetime);
             assert(lifetime.earned(d)==earned && !receipt.collect(s,0,lifetime));
         }
-        if(s.phase==Defeat && depth>1){assert(!sim.nextDistrict(map));break;}
+        if(s.phase==Defeat && depth>1 && tier!=Difficulty::Story){assert(!sim.nextDistrict(map));break;}
         assert(s.phase==Victory && picks==4);
         checkInstalled();
         assert(lifetime.clears(d)==depth && lifetime.bestDepth(d)==depth);
-        if(depth==1)assert(p.renown==(card>=0?144u:100u) && lifetime.unlocked(d));
+        if(depth==1 && tier==Difficulty::Standard)
+            assert(p.renown==(card>=0?144u:100u) && lifetime.unlocked(d));
         auto charge=p.ultimate;auto circuit=p.element;
         assert(sim.nextDistrict(map));
         receipt.enter(s,0,false,true);assert(!receipt.collect(s,0,lifetime));
-        assert(p.boons==carry && p.ultimate==charge && p.element==circuit);
+        assert(p.ultimate==charge && p.element==circuit);
+        checkInstalled();
     }
+    if(tier==Difficulty::Story)assert(total==16 && std::popcount(p.boons)<total);
 }
 }
 int main(){
-    hands();growth();ledger();rejoin();lostAtGuardian();delayedRaidPayout();reservationLimits();carriedRack();
+    hands();growth();ledger();rejoin();lostAtGuardian();delayedRaidPayout();reservationLimits();carriedRanks();
     admissions();receiptLimits();blackoutReceipt();
-    int runs=0;
+    expedition(Diver::Rook,false,24017,-1,Difficulty::Story);
+    int runs=1;
     for(int id=0;id<3;++id)for(bool alt:{false,true})for(int card=-1;card<=2;++card) {
         expedition(Diver(id),alt,24018u+unsigned(card),card);++runs;
     }

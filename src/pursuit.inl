@@ -276,7 +276,7 @@
         const bool ranged = e.kind==EnemyKind::Spitter || e.kind==EnemyKind::Gunner ||
                             e.kind==EnemyKind::Drone || e.kind==EnemyKind::Hexer;
         auto& last = (ranged ? lastRanged : lastMelee)[slot];
-        const int tier = validDifficulty(s.difficulty) ? int(s.difficulty) : 1;
+        const int tier = directorTier();
         const auto spacing = unsigned(ranged ? 20-3*tier : 9-2*tier);
         if (last && s.tick-last<spacing) return false;
         if (!windup(index,slot,variant)) return false;

@@ -69,7 +69,6 @@ struct Motor {
     }
 
     bool step(Player& p, const Input& input, const Map& map, const State& world) {
-        const auto has = [&](Boon b) { return (p.boons & (1u << unsigned(b))) != 0; };
         const bool hammer = p.diver == Diver::Rook, rifle = p.diver == Diver::Sable;
         constexpr float chainWindow = .34f;
         consumed = remaining(consumed);
@@ -116,14 +115,9 @@ struct Motor {
                 p.phase = dash = 0;
                 p.duration = diverDashTime(p.diver);
                 p.yaw = lengthSq(input.move) > .04f ? yaw(input.move) : input.aim;
-                if (has(Boon::Purge)) {
-                    for (auto& timer : p.afflictions) {
-                        if (timer > 0) p.energy = std::min(p.maxEnergy, p.energy + 12.f);
-                        timer = 0;
-                    }
-                }
-                p.dashCd = diverDashCd(p.diver) * (has(Boon::Slipstream) ? .65f : 1.f)
-                         * (p.risk == 1 ? 1.35f : 1.f);
+                const float reclaimed = purgeAfflictions(p);
+                p.energy = std::min(p.maxEnergy, p.energy + reclaimed);
+                p.dashCd = dashCooldown(p);
             } else if ((charged || secondary) && !(charged && neutral && cut > 0)) {
                 started = true;
                 p.action = Action::Cast;
@@ -137,7 +131,7 @@ struct Motor {
                     ultimate = input.ultimate ? -1.f : 0.f;
                     p.ultimate = 0;
                 } else {
-                    p.castCd = diverCastCd(p.diver) * (has(Boon::HeatSink) ? .7f : 1.f);
+                    p.castCd = powerCooldown(p);
                     p.energy -= diverCastCost(p.diver);
                 }
             } else if (neutral && (input.attack || cut > 0)) {
@@ -146,7 +140,7 @@ struct Motor {
                 repeating = heldRepeat;
                 p.combo = p.chain > 0 ? (p.combo + 1) % (hammer ? 2 : 3) : 0;
                 p.phase = p.chain = cut = 0;
-                p.duration = diverAttackTime(p.diver,p.combo) / (has(Boon::Adrenaline) ? 1.15f : 1.f);
+                p.duration = primaryDuration(p);
                 p.yaw = input.aim;
             }
         }

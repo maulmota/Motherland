@@ -427,11 +427,14 @@ inline Input companionInput(const State& s,const Map& map,int slot,int captain) 
     }
     if(s.phase==RunPhase::Choice) {
         if(lead<0 || !p.choosing)return {};
-        // Reuse a retiring link where possible. Only the diver's own
-        // three ordinary card slots are ever eligible, never a deal.
+        // Companions can only choose a card, never spend the party's scrap.
         Input in{};
-        const int restore=imprintPreview(p).restoreIndex;
-        in.choice=restore>=0 ? std::int8_t(restore) : pilot_detail::operate(s,map,slot,0).choice;
+        in.choice=pilot_detail::operate(s,map,slot,0).choice;
+        for(std::int8_t i=0;i<3;++i) {
+            const Boon b=p.choices[i];
+            const auto* pair=pairFor(b);
+            if(pair && !boonRank(p,b) && boonRank(p,pair->other(b))){in.choice=i;break;}
+        }
         return in;
     }
     const int focus=focusIndex(s);

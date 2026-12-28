@@ -37,7 +37,7 @@ constexpr SiegeEpilogue siegeEpilogue(unsigned trophies) {
 struct TradeSpec { const char* name; const char* hint; int cost; };
 inline constexpr TradeSpec trades[]={
     {"Keep scrap", "Save your scrap for another district.",0},
-    {"Reactor", "Add a permanent reactor level for this run.",3},
+    {"Reactor", "Every fourth kill can fire a chain of sparks.",3},
     {"Surge", "Bank a full ultimate and 45 shield for the guardian.",2},
     {"Blood pact", "Give up 30% current life for +25% damage until district clear.",0},
     {"Rewire", "Swap to your weapon's other modification.",2},
@@ -52,6 +52,15 @@ constexpr bool canTrade(unsigned deal,unsigned scrap,unsigned reactor,bool fused
 constexpr const char* reactorName(unsigned level){
     constexpr const char* names[]{"Cold","Spark","Fireburst","Gravity rift"};
     return names[level<=3?level:0];
+}
+constexpr const char* reactorEffect(unsigned level){
+    constexpr const char* effects[]{
+        "Win a street job or buy a level for 3 scrap.",
+        "Spark arcs to two enemies within 7 m per hop.",
+        "Fireburst adds a blast that ignites up to three enemies.",
+        "Gravity Rift pulls in six light foes and adds two arcs."
+    };
+    return effects[level<=3?level:0];
 }
 inline constexpr float streetShelterRadius=2.55f, streetVaultRadius=2.15f, streetSporeRadius=1.45f;
 inline constexpr int streetGustTicks=150;

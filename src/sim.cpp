@@ -95,7 +95,18 @@ struct Contact {
     std::uint32_t tick{};
     int allowance{};
 };
+struct RankState {
+    std::uint32_t target{};
+    int contacts{},reclaim{},backlash{},capacitor{};
+    bool primed{};
+    void advance(int ticks=1) {
+        reclaim=std::max(0,reclaim-ticks);
+        backlash=std::max(0,backlash-ticks);
+        capacitor=std::max(0,capacitor-ticks);
+    }
+};
 struct Motor {
+    RankState ranks{};
     Contact pending{};
     int graceTicks{}, focusCredit{24};
     Vec2 drive{};
@@ -122,12 +133,14 @@ struct Reservation {
     int room{}, clearsPaid{};
     std::uint8_t taken{};
     bool dropped{}, crossed{};
+    RankState ranks{};
 };
 Dice offerDice(std::uint32_t seed,int slot) {
     return Dice{seed^(0x9516adebu*std::uint32_t(slot+1))};
 }
 int dropInCards(std::uint32_t depth) {
-    return depth<=1 ? 0 : depth==2 ? RoomCount-1 : imprintCapacity;
+    const auto cleared=std::min(depth ? depth-1u : 0u,unsigned(totalBoonRanks));
+    return std::min(totalBoonRanks,int(cleared)*(RoomCount-1));
 }
 struct Brain {
     std::array<std::uint32_t,MaxPlayers> struck{};
@@ -162,35 +175,6 @@ struct Sim::Impl {
     DodgeStats dodges{};
     std::array<Reservation,MaxPlayers> reservations{};
     std::array<bool,MaxPlayers> returnGuardUsed{};
-    // Only the host needs acquisition order. Each seat keeps its queue
-    // through a reservation, and a fresh occupant gets a new one.
-    struct ImprintQueue {
-        std::array<Boon,imprintCapacity> cards{};
-        unsigned count{};
-        void push(Boon card) {
-            if(count<cards.size())cards[count++]=card;
-        }
-        // The forecast and the actual removal use the same age order. Skip
-        // intact pairs unless every slot is linked, then take the oldest.
-        unsigned nextIndex(std::uint32_t installed) const {
-            if(count<cards.size())return imprintCapacity;
-            for(unsigned i=0;i<count;++i)if(!linked(installed,cards[i]))return i;
-            return 0;
-        }
-        Boon next(std::uint32_t installed) const {
-            const auto i=nextIndex(installed);
-            return i<count?cards[i]:Boon::Count;
-        }
-        Boon retire(std::uint32_t installed){
-            const auto i=nextIndex(installed);
-            if(i>=count)return Boon::Count;
-            const auto b=cards[i];
-            std::move(cards.begin()+i+1,cards.end(),cards.begin()+i);
-            --count;
-            return b;
-        }
-    };
-    std::array<ImprintQueue,MaxPlayers> history{};
     std::array<Brain,MaxEnemies> brain{};
     std::array<Payload,MaxHazards> payload{};
 
@@ -260,45 +244,25 @@ struct Sim::Impl {
         return std::min(1'000'000.f,bodies[unsigned(EnemyKind::Boss)].hp*scaling(true)*pace);
     }
 
-    void openSlot(int slot) {
-        auto& p=s.players[slot];
-        p.retired=history[slot].retire(p.boons);
-        if(p.retired==Boon::Count)return;
-        p.boons&=~(1u<<unsigned(p.retired));
-        switch(p.retired) {
-        case Boon::Carapace:
-            p.maxHp=diverHp(p.diver);
-            p.hp=std::min(p.hp,p.maxHp);
-            break;
-        case Boon::Longwave:p.reach=diverReach(p.diver);break;
-        case Boon::FluxShield:
-            p.shield=p.diver==Diver::Rook?std::min(32.f,p.shield):0.f;
-            break;
-        case Boon::Echo:
-            // Keep the district-wide Lifeline charge. Drafting the same
-            // imprint again must never buy a second revival.
-            p.procMask&=1u;
-            motor[slot].echo=false;
-            break;
-        default:break;
-        }
-    }
-
     void offer(int slot, std::uint32_t redrawExclusions=0) {
-        if(!redrawExclusions)openSlot(slot);
-        // Dealing is independent per seat. A reactive link can occupy two
-        // slots, so it gets fewer tickets in each than a single-slot link.
+        // Keep the attack / support / reaction lanes when possible. A reroll
+        // excludes the old hand, including any ranks it would have upgraded.
+        // Exactly one draw per card keeps reservations in lockstep.
         Player& p = s.players[slot];
         auto& rolls = motor[slot].offers;
-        auto seen = p.boons | redrawExclusions;
+        auto seen = redrawExclusions;
         for (int a=0; a<3; ++a) {
             std::array<int,boonCount> weights{};
             int total = 0;
-            for (int pass=0; pass<2 && !total; ++pass) {
+            for (int pass=0; pass<3 && !total; ++pass) {
                 for (int b=0; b<boonCount; ++b) {
                     if (seen & (1u << b)) continue;
                     const auto card = Boon(b);
-                    const bool support = card==Boon::BloodRoot || card==Boon::Carapace
+                    // Only pad a depleted pool with salvage when all
+                    // remaining choices in this draw have reached their cap.
+                    if(boonMaxed(p,card)!=(pass==2))continue;
+                    const bool support = card==Boon::Slipguard || card==Boon::Capacitor
+                        || card==Boon::BloodRoot || card==Boon::Carapace
                         || card==Boon::Slipstream || card==Boon::HeatSink
                         || card==Boon::Reclaim || card==Boon::Adrenaline
                         || card==Boon::Lifeline || card==Boon::FluxShield || card==Boon::Purge
@@ -308,13 +272,13 @@ struct Sim::Impl {
                     if(!pass && ((a==0 && support) || (a==1 && !support)))continue;
                     // The final damage slot must work on a guardian even
                     // when the fight has no reinforcements or afflictions.
-                    if(a==0 && p.level==RoomCount-1 &&
-                        (card==Boon::Detonator || card==Boon::Execute ||
+                    if(!pass && a==0 && p.level==RoomCount-1 &&
+                        (card==Boon::Detonator || card==Boon::Execute || card==Boon::Shrapnel ||
                          card==Boon::Brushfire || card==Boon::LightningRod ||
                          card==Boon::Purge || card==Boon::Reclaim || card==Boon::GravityWell))continue;
                     const auto* pair=pairFor(card);
                     const bool partner=pair && has(p,pair->other(card));
-                    weights[b]=partner?(reactive?7:18):4;
+                    weights[b]=has(p,card)?7:partner?(reactive?9:16):4;
                     total+=weights[b];
                 }
             }
@@ -373,14 +337,20 @@ struct Sim::Impl {
         Player& p = s.players[slot];
         if (!p.choosing || index < 0 || index > 2) return;
         const Boon b = p.choices[index];
-        history[slot].push(b);
-        p.boons |= 1u << unsigned(b);
-        p.retired=history[slot].next(p.boons);
-        if (b == Boon::Carapace) {
-            p.maxHp+=35.f;
-            p.hp=p.maxHp;
+        if(b>=Boon::Count)return;
+        if(boonMaxed(p,b)) {
+            if(announce && !isBot(slot))p.renown=bankReward(p.renown,salvageReward);
+        } else {
+            const int old=boonPower(p,b);
+            if(has(p,b))++p.bonusRanks[unsigned(b)];
+            else p.boons |= 1u << unsigned(b);
+            if(b==Boon::Carapace) {
+                const float gain=float(boonPower(p,b)-old);
+                p.maxHp+=gain;
+                if(p.hp>0)p.hp=std::min(p.maxHp,p.hp+gain);
+            }
+            if(b==Boon::Longwave)p.reach=diverReach(p.diver)+boonFraction(p,b);
         }
-        if (b == Boon::Longwave) p.reach += 0.9f;
         ++p.level;
         settleDeal(slot,announce?deal:0);
         p.choosing = false;
@@ -439,6 +409,8 @@ struct Sim::Impl {
         p.tempo=std::max(0.f,p.tempo-elapsed);
         if(p.tempo<=0 && p.diver!=Diver::Rook){p.focus=0;p.trait=0;}
         motor[slot].offers = saved.offers;
+        motor[slot].ranks=saved.ranks;
+        motor[slot].ranks.advance(int(std::min(120u,s.tick-saved.tick)));
         motor[slot].next = p.element;
 
         // Reuse the exact pending hand. Resolve only choices the party has
@@ -493,7 +465,7 @@ struct Sim::Impl {
                 resetMutationSeat(i);
                 resetTeamSeat(i);
                 if (!handoff) reservations[i] = {s.players[i],motor[i].offers,s.tick,s.room,clearedRooms(),
-                                                 s.grid.taken,bool(dropped & (1u<<i))};
+                                                 s.grid.taken,bool(dropped & (1u<<i)),false,motor[i].ranks};
                 s.players[i] = {};
                 motor[i] = {};
                 resetDriveSeat(i);
@@ -535,7 +507,6 @@ struct Sim::Impl {
             p.diver = validDiver(picks[i]) ? picks[i] : Diver::Vesper;
             p.alternate=(alternates&(1u<<i))!=0;
             p.tune=std::uint8_t(((alternates>>(4+i))&1u)|((alternates>>(7+i))&2u));
-            history[i]={};
             p.hp = p.maxHp = diverHp(p.diver);
             p.reach = diverReach(p.diver);
             p.pos = anchor < 0 ? joinAnchor :
@@ -548,7 +519,11 @@ struct Sim::Impl {
             // Renown. A returning seat has already restored its exact copy.
             if(s.depth>1){
                 const int carried=dropInCards(s.depth);
-                for(int n=0;n<carried;++n){offer(i);acquire(i,0,false);}
+                for(int n=0;n<carried;++n){
+                    offer(i);
+                    const int pick=n%3;
+                    acquire(i,boonMaxed(p,p.choices[pick])?0:pick,false);
+                }
                 p.level=1;
             }
             // Drop-ins are at the current tier, with a seeded catch-up build.
@@ -790,6 +765,7 @@ struct Sim::Impl {
         beginWave();
     }
 
+#include "stack_rules.inl"
 #include "reactions.inl"
 #include "drives.inl"
 #include "cascades.inl"
@@ -801,10 +777,10 @@ struct Sim::Impl {
         Motor& m=motor[slot];
         if(p.action!=Action::Dash || p.phase>.7501f || m.perfect)return;
         m.perfect=true;
-        onPerfect(slot);
         heal(p,0,18);
         p.castCd=std::max(0.f,p.castCd-1.2f);
         p.dashCd=std::max(0.f,p.dashCd-.42f);
+        onPerfect(slot);
         event(EventKind::Blast,p.element,from,p.pos,1.75f,slot);
     }
 
@@ -878,7 +854,7 @@ struct Sim::Impl {
             motor[slot].requestCast = motor[slot].requestCut = motor[slot].requestDash = 0;
             motor[slot].drive={};motor[slot].requestUltimate=0;motor[slot].overdrive=false;p.castingUltimate=false;
             event(EventKind::Down,element,from,p.pos,damage,slot);
-        }
+        } else if(damage>0 && living(p))backlash(slot);
     }
 
     void pickupAndRevive(const std::array<Input,MaxPlayers>& in) {
@@ -900,7 +876,7 @@ struct Sim::Impl {
                         member.castCd = member.dashCd = 0;
                     }
                 } else if (item.kind==PickupKind::Heal) heal(p,15);
-                else heal(p,0,26);
+                else {heal(p,0,26);chargeCell(slot);}
                 event(EventKind::Pickup,p.element,item.pos,p.pos,float(item.kind),slot,item.id);
                 s.pickups[j] = s.pickups[--s.pickupCount];
             }
@@ -974,6 +950,10 @@ struct Sim::Impl {
         Enemy& e = s.enemies[i];
         fall(i,slot,element,from,damage);
         if (e.kind==EnemyKind::Boss && s.room==RoomCount-1) {
+            // On INSANE all three guardians sustain the brood. Never
+            // resolve another guardian as a summoned add.
+            for(int j=0;j<s.enemyCount;++j)
+                if(s.enemies[j].kind==EnemyKind::Boss && s.enemies[j].hp>0)return;
             // The Choir sustains its brood. Let the killing blow end the
             // fight instead of making the party hunt a last stray spitter.
             for (int j=0; j<s.enemyCount; ++j)
@@ -982,15 +962,20 @@ struct Sim::Impl {
         }
         if (slot>=0 && s.players[slot].active) {
             Player& p = s.players[slot];
-            if (has(p,Boon::Reclaim)) heal(p,4);
+            auto& recovery=motor[slot].ranks.reclaim;
+            if(has(p,Boon::Reclaim) && !recovery && p.hp<p.maxHp) {
+                heal(p,float(boonPower(p,Boon::Reclaim)));
+                recovery=60;
+            }
             cascadeKill(slot,e.pos);
             if (has(p,Boon::Detonator) && p.kills%5==0 && burstCount<MaxEnemies)
                 bursts[burstCount++]={e.pos,slot};
             if ((e.burning>0 || element==Element::Fire) && has(p,Boon::Brushfire)) {
-                event(EventKind::Blast,Element::Fire,e.pos,e.pos,3.8f,slot);
+                const float radius=boonFraction(p,Boon::Brushfire);
+                event(EventKind::Blast,Element::Fire,e.pos,e.pos,radius,slot);
                 for (int j=0; j<s.enemyCount; ++j) {
                     const Enemy& nearby = s.enemies[j];
-                    if (nearby.hp>0 && lengthSq(nearby.pos-e.pos)<squared(3.8f+nearby.radius)
+                    if (nearby.hp>0 && lengthSq(nearby.pos-e.pos)<squared(radius+nearby.radius)
                         && map.clearSegment(e.pos,nearby.pos)) ignite(j,slot,e.pos);
                 }
             }
@@ -1040,12 +1025,12 @@ struct Sim::Impl {
             if(direct)tyrantHit(e,slot);
         }
         if (e.corrupted>0) amount *= 1.16f;
-        if (has(p,Boon::OpenCircuit) && (e.burning>0 || e.corrupted>0)) amount *= 1.30f;
+        if (has(p,Boon::OpenCircuit) && (e.burning>0 || e.corrupted>0)) amount *= 1.f+boonFraction(p,Boon::OpenCircuit);
         if (direct && elem==Element::Corruption) {
             if (e.corrupted<=0) event(EventKind::Corrupt,elem,from,e.pos,3,slot,e.id);
             e.corrupted = 3.0f;
             const float stolen = std::min(1.45f,motor[slot].siphon);
-            heal(p,stolen * (has(p,Boon::BloodRoot) ? 2.0f : 1.0f));
+            heal(p,stolen * (1.f+boonFraction(p,Boon::BloodRoot)));
             motor[slot].siphon -= stolen;
         }
         if (direct && elem==Element::Fire) ignite(i,slot,from);
@@ -1057,7 +1042,7 @@ struct Sim::Impl {
             p.ultimate=std::clamp(p.ultimate+.068f*std::min(amount,e.hp),0.f,100.f);
         if(direct)cascadeContact(slot,i,elem);
         e.hp -= amount;
-        if(e.hp>0 && e.kind!=EnemyKind::Boss && has(p,Boon::Execute) && e.hp<e.maxHp*.15f) {
+        if(e.hp>0 && e.kind!=EnemyKind::Boss && has(p,Boon::Execute) && e.hp<e.maxHp*boonFraction(p,Boon::Execute)) {
             trigger(slot,Reaction::Execute,from,e.pos,e.id);
             if(linked(p.boons,Boon::Execute))drop(PickupKind::Energy,e.pos);
             e.hp=0;
@@ -1077,7 +1062,7 @@ struct Sim::Impl {
         seen[first] = true;
         Vec2 origin = s.enemies[first].pos;
         bool jumped=false;
-        const int count = has(p,Boon::LightningRod) ? 4 : 2;
+        const int count = 2+boonPower(p,Boon::LightningRod);
         for (int n=0; n<count; ++n) {
             int pick = -1;
             float best = squared(4.3f);
@@ -1321,6 +1306,7 @@ struct Sim::Impl {
         advanceGrid();
         updateTeam(inputs);
         for (int slot=0; slot<MaxPlayers; ++slot) {
+            motor[slot].ranks.advance();
             updateHero(slot,inputs[slot]);
             mutationStep(slot,inputs[slot]);
             settleContact(slot);
@@ -1386,7 +1372,6 @@ bool Sim::nextDistrict(Map& storage) {
     for(int i=0;i<RoomCount-1;++i)
         if(state.grid.taken & (1u<<i))legacy=routeDrive(state,i);
     const Difficulty difficulty=state.difficulty;
-    const auto history=impl->history;
     const auto mask=impl->roster;
     const bool remote=impl->remoteRoster;
     const auto depth=state.depth+1u, seed=state.runSeed;
@@ -1413,7 +1398,7 @@ bool Sim::nextDistrict(Map& storage) {
                         age>=guestReservationTicks))continue;
         const auto& previous=present?old[i]:saved.fighter;
         // Never materialize an absent player in the new room. Rebuild the
-        // same carried kit privately, including protected imprint age order.
+        // same carried kit privately, including every earned rank.
         Player& p=present?state.players[i]:impl->reservations[i].fighter;
         p.active=true;
         p.diver=previous.diver;p.alternate=previous.alternate;p.tune=previous.tune;
@@ -1422,10 +1407,9 @@ bool Sim::nextDistrict(Map& storage) {
         p.fused=previous.fused;
         p.reactor=previous.reactor;
         p.scrap=previous.scrap;
-        impl->history[i]=history[i];
-        p.retired=history[i].next(p.boons);
-        p.hp=p.maxHp=diverHp(p.diver)+(has(p,Boon::Carapace)?35.f:0.f);
-        p.reach=diverReach(p.diver)+(has(p,Boon::Longwave)?.9f:0.f);
+        p.bonusRanks=previous.bonusRanks;
+        p.hp=p.maxHp=diverHp(p.diver)+float(boonPower(p,Boon::Carapace));
+        p.reach=diverReach(p.diver)+boonFraction(p,Boon::Longwave);
         p.element=previous.element;
         p.ultimate=previous.ultimate;
         p.renown=previous.renown;

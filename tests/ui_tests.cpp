@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include <set>
+#include <utility>
 #include <string>
 #include <iostream>
 #include <cstdlib>
@@ -30,6 +31,8 @@ int lastButton() {return taps.empty()?0:*taps.begin();}
 float axis(int,int a) {
     return a==GAMEPAD_AXIS_LEFT_X?axisX:a==GAMEPAD_AXIS_LEFT_Y?axisY:a==GAMEPAD_AXIS_RIGHT_TRIGGER?axisRT:0;
 }
+float wheel{};
+float scroll(){return std::exchange(wheel,0.f);}
 Vector2 pointer() {return pos;}
 Vector2 move() {return delta;}
 double now() {return time;}
@@ -49,6 +52,7 @@ void copy(const char *c) {clipboard=c;}
 #define GetGamepadAxisMovement input::axis
 #define GetMousePosition input::pointer
 #define GetMouseDelta input::move
+#define GetMouseWheelMove input::scroll
 #define GetCharPressed input::getChar
 #define GetTime input::now
 #define GetFrameTime input::step
@@ -71,6 +75,7 @@ void copy(const char *c) {clipboard=c;}
 #undef GetGamepadAxisMovement
 #undef GetMousePosition
 #undef GetMouseDelta
+#undef GetMouseWheelMove
 #undef GetCharPressed
 #undef GetTime
 #undef GetFrameTime
@@ -310,6 +315,34 @@ int main() {
             input::delta={1,0};input::pos={x,y};input::mouse=true;
             return update();
         };
+        auto historyControl=[&](View view) {
+            Art mask("assets");
+            CHECK(!f.runHistory && viewOf(ui.screen,f)==view);
+            CHECK(update(KEY_F8).action==UiAction::RunHistory);
+            input::down.insert(KEY_F8);
+            CHECK(update().action==UiAction::None);
+            for(auto [w,h]:{std::pair{960,540},{960,720},{1720,720},{1600,900}}){
+                input::width=w;input::height=h;
+                const Canvas scaled(mask);
+                for(bool enabled:{false,true}){
+                    f.runHistory=enabled;
+                    const auto rows=buildRows(scaled,view,f);
+                    const int index=rows.find(Item::RunHistory);
+                    CHECK(index>=rows.nav && index<rows.n);
+                    const auto& row=rows.list[index];
+                    CHECK(std::string_view(row.caption)==(enabled?"ON":"OFF"));
+                    const auto r=row.r;
+                    CHECK(r.x>=0 && r.x+r.width<=scaled.w && r.y+r.height<=scaled.h);
+                    // Clear the entire pause rack, multiplayer hint and key legend.
+                    CHECK(r.y>scaled.mid+365 && r.height*scaled.s>=32);
+                    for(int i=0;i<rows.n;++i)if(i!=index)CHECK(!CheckCollisionRecs(r,rows.list[i].r));
+                    const auto pos=scaled.xy(r.x+r.width*(enabled?.8f:.1f),r.y+r.height*.5f);
+                    CHECK(click(pos.x,pos.y).action==UiAction::RunHistory);
+                    CHECK(viewOf(ui.screen,f)==view && f.runHistory==enabled);
+                }
+            }
+            f.runHistory=false;
+        };
         auto type=[&](std::string t) {input::chars=std::move(t);return update();};
         auto button=[&](int buttonId) {
             input::pad=true;input::taps.insert(buttonId);
@@ -336,9 +369,9 @@ int main() {
             gallery.pick(current,Diver::Sable); // A second click must not replay the entrance.
             input::time+=.066;
             CHECK(gallery.entrance(true)==0.f);
-            CHECK(Gallery::powerName(Diver::Vesper)=="Elemental power");
-            CHECK(Gallery::powerName(Diver::Rook)=="Rupture");
-            CHECK(Gallery::powerName(Diver::Sable)=="Lance");
+            CHECK(std::string_view(LoadoutPanel::powerName(Diver::Vesper))=="Elemental power");
+            CHECK(std::string_view(LoadoutPanel::powerName(Diver::Rook))=="Rupture");
+            CHECK(std::string_view(LoadoutPanel::powerName(Diver::Sable))=="Lance");
             for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable}) {
                 for(gallery.bots=0;gallery.bots<MaxPlayers;++gallery.bots) {
                     CHECK(gallery.withAlly(d,Gallery::step(d,1))==(gallery.bots>=1));
@@ -362,7 +395,54 @@ int main() {
             }
             gallery.bots=0;
             const auto modes=buildRows(Canvas(mask),View::Title,f);
-            CHECK(modes.nav==4 && modes.find(Item::Seed)<0 && modes.find(Item::Launch)<0);
+            CHECK(modes.nav==5 && modes.find(Item::Seed)<0 && modes.find(Item::Launch)<0);
+            CHECK(modes.find(Item::Changelog)==3 && modes.find(Item::Quit)==4);
+            CHECK(Changelog::count>=11 && std::string_view(updates[Changelog::count-1].version)=="0.1.0");
+            std::set<std::string_view> releases;
+            for(auto& build:updates){
+                CHECK(releases.insert(build.version).second && *build.title);
+                for(const auto& note:build.notes)CHECK(*note.text && *note.topic);
+            }
+            for(auto [width,height]:{std::pair{960,540},{1024,768},{1600,900},{2560,1080}}){
+                input::width=width;input::height=height;
+                Canvas scaled(mask);
+                Changelog log;
+                log.show();
+                CHECK(log.open && log.index==0 && log.first==0);
+                Controls events{};
+                for(int i=0;i<Changelog::count;++i) {
+                    auto r=log.row(scaled,i-log.first);
+                    CHECK(r.x>=0 && r.x+r.width<scaled.w && r.y>=0 && r.y+r.height<scaled.h);
+                    CHECK(!CheckCollisionRecs(r,log.back(scaled)));
+                    input::wheel=-1;log.update(scaled,events);
+                    CHECK(log.index==std::min(i+1,Changelog::count-1));
+                }
+                events.lb=true;log.update(scaled,events);
+                CHECK(log.index==std::max(0,Changelog::count-1-Changelog::visible));
+                events={};events.click=true;
+                auto where=log.row(scaled,2);
+                input::pos=scaled.xy(where.x+15,where.y+13);
+                const auto index=log.first+2;
+                log.update(scaled,events);
+                CHECK(log.open && log.index==index);
+                auto close=log.back(scaled);
+                input::pos=scaled.xy(close.x+20,close.y+12);
+                log.update(scaled,events);
+                CHECK(!log.open);
+            }
+            input::width=1600;input::height=900;
+            CHECK(click(230,640).action==UiAction::None);
+            CHECK(update(KEY_F8).action==UiAction::None);
+            CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Title);
+            update(KEY_END);update(KEY_UP);update(KEY_HOME);
+            input::pressed.insert(KEY_ENTER);
+            CHECK(update(KEY_ESCAPE).action==UiAction::None && ui.screen==UiScreen::Title);
+            CHECK(update(KEY_ESCAPE).action==UiAction::None && update(KEY_ENTER).action==UiAction::Quit);
+            ui.toTitle();
+            CHECK(update(KEY_N).action==UiAction::None);
+            CHECK(update(KEY_DOWN).action==UiAction::None && update(KEY_ENTER).action==UiAction::None);
+            CHECK(update(KEY_ESCAPE).action==UiAction::None && ui.screen==UiScreen::Title);
+            ui.toTitle();
             update(KEY_D);update(KEY_T);update(KEY_FOUR);update(KEY_RIGHT_BRACKET);
             CHECK(ui.screen==UiScreen::Title && ui.diver()==Diver::Vesper && ui.difficulty()==Difficulty::Standard);
             CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Gallery);
@@ -399,11 +479,15 @@ int main() {
                 Controls move{};
                 CHECK(ledger.update(display,move,true) && ledger.focus==0);
                 move.dy=-1;
-                CHECK(ledger.update(display,move,false) && ledger.focus==5);
+                CHECK(ledger.update(display,move,false) && ledger.focus==7);
                 move.dy=0;move.dx=1;
-                CHECK(ledger.update(display,move,false) && ledger.focus==11);
-                CHECK(ledger.update(display,move,false) && ledger.focus==11);
-                move.dx=0;move.tab=true;
+                CHECK(ledger.update(display,move,false) && ledger.focus==14);
+                CHECK(ledger.update(display,move,false) && ledger.focus==14);
+                move.dx=0;move.dy=1;
+                CHECK(ledger.update(display,move,false) && ledger.focus==8);
+                move.dy=-1;
+                CHECK(ledger.update(display,move,false) && ledger.focus==14);
+                move.dy=0;move.tab=true;
                 CHECK(ledger.update(display,move,false) && ledger.focus==0);
             }
             {
@@ -413,7 +497,7 @@ int main() {
                 run.phase=RunPhase::Combat;
                 auto& diver=run.players[0];
                 diver.active=true;diver.diver=Diver::Sable;diver.alternate=true;
-                for(int i:{0,11}) {
+                for(int i:{0,11,14}) {
                     const auto& link=imprintPairs[i];
                     diver.boons|=(1u<<unsigned(link.effect))|(1u<<unsigned(link.partner));
                 }
@@ -422,7 +506,7 @@ int main() {
                 run.phase=RunPhase::Victory;run.grid.relays=3;run.tick=run.grid.ticks=900;
                 CHECK(records.observe(run,0));
                 f.records=&records;
-                CHECK(PairCollection::cleared(f,Diver::Sable,true)==0x801u);
+                CHECK(PairCollection::cleared(f,Diver::Sable,true)==0x4801u);
                 CHECK(PairCollection::cleared(f,Diver::Sable,false)==0);
                 CHECK(PairCollection::cleared(f,Diver::Vesper,true)==0);
                 f.records=nullptr;
@@ -432,21 +516,36 @@ int main() {
                 input::width=width;input::height=height;
                 Canvas scaled(mask);
                 const auto cards=buildRows(scaled,View::Choice,f);
-                const auto redraw=imprint::redrawControl(scaled);
-                const auto risk=imprint::control(scaled);
+                const HandLayout hand(scaled);
+                const auto redraw=hand.redraw();
+                const auto risk=hand.risk();
                 CHECK(redraw.y>0 && redraw.x+redraw.width<=scaled.w);
-                CHECK(risk.y+risk.height<scaled.mid+273 && scaled.mid+362<scaled.h);
+                CHECK(risk.x>redraw.x+redraw.width && risk.x+risk.width<scaled.w);
+                CHECK(hand.details().y>hand.strip().y+hand.strip().height);
+                CHECK(hand.confirm().y+hand.confirm().height<scaled.h);
+                CHECK(!CheckCollisionRecs(hand.details(),hand.confirm()));
                 for(int i=0;i<cards.n;++i) {
                     const auto& rectangle=cards.list[i].r;
                     CHECK(redraw.y+redraw.height<rectangle.y-8);
-                    CHECK(rectangle.y+rectangle.height<risk.y);
+                    CHECK(risk.y+risk.height<rectangle.y-8);
+                    CHECK(rectangle.y+rectangle.height<hand.strip().y);
+                    CHECK(!i || !CheckCollisionRecs(rectangle,cards.list[i-1].r));
                 }
                 GalleryLayout g(scaled);
                 const auto partner=Gallery::partnerArea(g);
                 CHECK(!CheckCollisionRecs(partner,PairCollection::shortcut(scaled)));
-                CHECK(partner.x+partner.width<g.kit().x && partner.height*scaled.s>=30);
-                CHECK(partner.y+partner.height==g.crew(0).y+g.crew(0).height && partner.y+partner.height<g.seed().y);
-                CHECK(partner.x+partner.width<=g.kit().x && g.kit().x-(partner.x+partner.width)<24);
+                CHECK(partner.x==g.kit().x && partner.width==g.kit().width && partner.height*scaled.s>=30);
+                CHECK(partner.y>g.crew(0).y+g.crew(0).height && partner.y+partner.height<g.seed().y);
+                CHECK(g.kit().y+g.kit().height<g.level(0).y);
+                CHECK(PairCollection::shortcut(scaled).y>g.diver(2).y+g.diver(2).height);
+                CHECK(!CheckCollisionRecs(LoadoutPanel::row(scaled,0),LoadoutPanel::row(scaled,1)));
+                for(int j=0;j<2;++j) {
+                    const auto swap=LoadoutPanel::swapArea(scaled,j);
+                    CHECK(swap.x+swap.width<scaled.w && swap.height*scaled.s>=30);
+                    CHECK(LoadoutPanel::row(scaled,j).y+LoadoutPanel::row(scaled,j).height<swap.y);
+                    CHECK(swap.y+swap.height<LoadoutPanel::applyArea(scaled).y);
+                    CHECK(!CheckCollisionRecs(swap,LoadoutPanel::swapArea(scaled,1-j)));
+                }
                 for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable}) {
                     auto preview=g.preview(d);
                     CHECK(!CheckCollisionRecs(partner,g.diver(int(d))));
@@ -480,11 +579,13 @@ int main() {
                     auto action=click(m.x,m.y);
                     CHECK(action.action==UiAction::None && action.diver==static_cast<Diver>(i));
                 }
-                for(int i=0;i<4;i++) {
+                for(int i=0;i<difficultyCount;i++) {
                     auto r=g.level(i);
+                    CHECK(r.x+r.width<=scaled.w && (i==0 || !CheckCollisionRecs(r,g.level(i-1))));
                     auto m=scaled.xy(r.x+r.width*.5f,r.y+r.height*.5f);
                     CHECK(click(m.x,m.y).action==UiAction::None && ui.difficulty()==Difficulty(i));
                     CHECK(update(KEY_ENTER).difficulty==Difficulty(i));
+                    if(i>=MaxPlayers)continue;
                     const auto crew=g.crew(i);
                     CHECK(crew.y>r.y+r.height && crew.y+crew.height<g.seed().y);
                     CHECK(crew.x+crew.width<scaled.w && (i==0 || !CheckCollisionRecs(crew,g.crew(i-1))));
@@ -499,7 +600,7 @@ int main() {
             }
             ui.setDiver(Diver::Vesper);
             ui.setDifficulty(Difficulty(255));CHECK(ui.difficulty()==Difficulty::Standard);
-            for(int i=0;i<4;i++) {
+            for(int i=0;i<difficultyCount;i++) {
                 CHECK(update(KEY_ONE+i).action==UiAction::None);
                 CHECK(update(KEY_ENTER).difficulty==Difficulty(i));
             }
@@ -576,7 +677,13 @@ int main() {
         update(KEY_T);update(KEY_Q);update(KEY_ESCAPE);
         CHECK(update(KEY_ENTER).tune==1);
         CHECK(record.record(Diver::Sable,250,3,true));
-        update(KEY_T);click(1305,751);update(KEY_ENTER);
+        Art gearArt("assets");
+        const Canvas gearCanvas(gearArt);
+        auto pickKit=[&](Rectangle r) {
+            const auto m=gearCanvas.xy(r.x+r.width*.5f,r.y+r.height*.5f);
+            CHECK(click(m.x,m.y).action==UiAction::None);
+        };
+        update(KEY_T);pickKit(LoadoutPanel::swapArea(gearCanvas,1));update(KEY_ENTER);
         c=update(KEY_ENTER);CHECK(c.alternate && c.tune==3 && ui.presets()==18439);
         ui.setDiver(Diver::Rook);CHECK(!update(KEY_ENTER).tune);
         ui.setDiver(Diver::Sable);
@@ -585,11 +692,17 @@ int main() {
         update(KEY_T);update(KEY_DOWN);update(KEY_ENTER);
         c=update(KEY_ENTER);CHECK(c.alternate && c.tune==3); // prior Ambush mix still saved
         ui.setPresets(7);
-        click(1110,345);click(882,291); // select, then cross the other weapon on the way to Swap
-        input::delta={1,2};input::pos={1079,608};update();
-        click(887,274);click(805,754);update(KEY_ENTER);
+        pickKit(LoadoutPanel::shortcut(gearCanvas));pickKit(LoadoutPanel::row(gearCanvas,0));
+        const auto secondTab=LoadoutPanel::row(gearCanvas,1);
+        input::delta={1,2};input::pos={secondTab.x+12,secondTab.y+8};update();
+        pickKit(LoadoutPanel::swapArea(gearCanvas,0));
+        CHECK(ui.presets()==7);
+        pickKit(LoadoutPanel::applyArea(gearCanvas));
         c=update(KEY_ENTER);CHECK(!c.alternate && c.tune==1);
-        ui.setPresets(7);click(1110,345);click(1408,226);CHECK(ui.presets()==3);
+        ui.setPresets(7);
+        pickKit(LoadoutPanel::shortcut(gearCanvas));pickKit(LoadoutPanel::row(gearCanvas,0));
+        CHECK(ui.presets()==7);
+        pickKit(LoadoutPanel::applyArea(gearCanvas));CHECK(ui.presets()==3);
         ui.setPresets(0);ui.setDiver(Diver::Vesper);f.career=nullptr;
         // Horizontal selection never hijacks Enter, vertical navigation or
         // the editable fields. The choice survives a trip through a run.
@@ -615,6 +728,7 @@ int main() {
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_DOWN).action==UiAction::None && ui.screen==UiScreen::Gallery);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Onslaught);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Cataclysm);
+        CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Insane);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Story);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Standard);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_TRIGGER_1).diver==Diver::Sable);
@@ -642,10 +756,13 @@ int main() {
         CHECK(update(KEY_M).action==UiAction::Mute);
         CHECK(update(KEY_F11).action==UiAction::Fullscreen);
         update(KEY_ESCAPE);CHECK(ui.screen==UiScreen::Title);
+        historyControl(View::Title);
         CHECK(click(1155,845).action==UiAction::Mute);
         CHECK(click(1375,845).action==UiAction::Fullscreen);
         CHECK(click(295,443).action==UiAction::None && ui.screen==UiScreen::Gallery);
+        CHECK(update(KEY_F8).action==UiAction::None);
         CHECK(click(893,802).action==UiAction::None);
+        CHECK(update(KEY_F8).action==UiAction::None); // The seed editor keeps keyboard ownership.
         type("24018");click(220,521);
         CHECK(ui.diver()==Diver::Sable && update(KEY_ENTER).seed==24018u);
         click(357,153);CHECK(ui.diver()==Diver::Rook);
@@ -662,7 +779,9 @@ int main() {
         input::mouseDown=true;ui.startPlay();
         CHECK(ui.capturesInput(f)); update(); CHECK(ui.capturesInput(f)); update();
         CHECK(!ui.capturesInput(f));
+        CHECK(update(KEY_F8).action==UiAction::None && !ui.capturesInput(f));
         update(KEY_ESCAPE); CHECK(ui.screen==UiScreen::Pause && ui.capturesInput(f));
+        historyControl(View::Pause);
         update(KEY_ESCAPE); CHECK(ui.screen==UiScreen::Playing && ui.capturesInput(f));
         update(); CHECK(!ui.capturesInput(f));
         update(KEY_ESCAPE); CHECK(click(245,459).action==UiAction::Restart);
@@ -712,6 +831,7 @@ int main() {
         c=click(290,600);CHECK(c.action==UiAction::Join && c.address=="localhost");
         f.multiplayer=true;f.host=true;f.invite="VESP-ERS";
         ui.startPlay();update(KEY_ESCAPE);CHECK(ui.screen==UiScreen::Pause);
+        historyControl(View::Pause);
         click(240,634);CHECK(input::clipboard=="VESP-ERS");
         // The opening lobby stays safe even after someone joins. Its HUD
         // cue is derived from a fresh local slot, never from a queued notice.
@@ -977,52 +1097,35 @@ int main() {
         }
         p.risk=-1;
         {
-            auto capped=p;
-            capped.boons=(1u<<imprintCapacity)-1;
-            CHECK(imprint::installedCount(capped).ends_with("8 / 8"));
-            CHECK(imprint::receipt(capped,0).find("expired")==std::string::npos);
-            CHECK(imprint::receipt(capped,0).find("Unlinked imprints expire first.")!=std::string::npos);
-            CHECK(imprint::expiryDetail(imprintPreview(capped),false).empty());
-            capped.retired=Boon::GravityWell;
-            const std::string receipt=std::string(boonName(capped.retired))+" expired.";
-            CHECK(imprint::receipt(capped,7).starts_with(receipt));
-            CHECK(imprint::receipt(capped,7).find("7 s.")!=std::string::npos);
-            capped.redrawn=true;
-            CHECK(imprint::receipt(capped,3).starts_with(receipt));
-            CHECK(imprint::receipt(capped,3).find("Redrawing")==std::string::npos);
-            CHECK(imprint::expiryDetail(imprintPreview(capped),false)=="Unlinked imprints expire first.");
+            auto sample=p;
+            sample.diver=Diver::Sable;sample.alternate=true;
+            CHECK(imprint::installedEffect(Boon::Aftershock,sample)=="22% Shockwave damage");
+            sample.alternate=false;
+            CHECK(imprint::installedEffect(Boon::Aftershock,sample)=="22% Shockwave damage");
+            sample.risk=2;
+            CHECK(imprint::installedEffect(Boon::Reclaim,sample)=="+0.5 Life per kill");
+            sample.diver=Diver::Rook;
+            CHECK(imprint::installedEffect(Boon::Longwave,sample).find("17.5 cm slam")!=std::string::npos);
+            CHECK(imprint::installedEffect(Boon::Adrenaline,sample).find("+6% attack")!=std::string::npos);
         }
         {
-            auto linkedRack=p;
-            const auto bit=[](Boon b){return 1u<<unsigned(b);};
-            linkedRack.choosing=false;
-            linkedRack.boons=bit(Boon::Longwave)|bit(Boon::LightningRod)|bit(Boon::Teeth)|bit(Boon::Adrenaline)|
-                bit(Boon::Detonator)|bit(Boon::Brushfire)|bit(Boon::Echo)|bit(Boon::Counterpulse);
-            linkedRack.retired=Boon::LightningRod;
-            linkedRack.choices={Boon::HighVoltage,Boon::LightningRod,Boon::Reclaim};
-            const auto next=imprintPreview(linkedRack);
-            CHECK(next.restoreIndex==-1);
-            CHECK(imprint::expiryDetail(next,false)=="All paired. Your link with Longwave will break.");
-            linkedRack.choosing=true;
-            linkedRack.boons&=~bit(linkedRack.retired);
-            linkedRack.redrawn=false;
-            for(int i=0;i<3;++i) {
-                linkedRack.choices={Boon::HighVoltage,Boon::Lifeline,Boon::Reclaim};
-                linkedRack.choices[i]=linkedRack.retired;
-                const auto line=imprint::receipt(linkedRack,18);
-                CHECK(line.starts_with("Forked Current expired. Card "+std::to_string(i+1)+" restores the link with Longwave."));
-                CHECK(line.find("18 s.")!=std::string::npos);
-                CHECK(imprint::redrawTip(linkedRack,false)=="CARD "+std::to_string(i+1)+" WON'T RETURN");
-                CHECK(imprint::redrawTip(linkedRack,true)=="DEALING NEW HAND");
-                // The old hand can't still advertise its recovery while the
-                // replacement is in flight, including through pause/resume.
-                CHECK(imprint::receipt(linkedRack,18,true).find("restores")==std::string::npos);
-                CHECK(imprint::expiryDetail(imprintPreview(linkedRack),true,true)=="Link with Longwave lost.");
+            auto capped=p;
+            capped.boons=(1u<<imprintCapacity)-1;
+            CHECK(imprint::installedCount(capped).ends_with("30 / 30"));
+            CHECK(imprint::redrawTip(capped,false)=="ONCE PER DISTRICT");
+            CHECK(imprint::redrawTip(capped,true)=="DEALING NEW HAND");
+            capped.redrawn=true;
+            CHECK(imprint::redrawTip(capped,false)=="NEXT DISTRICT");
+            for(int i=0;i<boonCount;++i) {
+                const auto b=Boon(i);
+                for(int rank=1;rank<=boonCap(b);++rank) {
+                    capped.bonusRanks[i]=std::uint8_t(rank-1);
+                    const auto amount=imprint::amountFor(b,capped,rank);
+                    CHECK(!amount.empty() && imprint::installedEffect(b,capped).starts_with(amount));
+                }
+                CHECK(boonMaxed(capped,b));
             }
-            linkedRack.redrawn=true;
-            linkedRack.choices={Boon::Slipmine,Boon::Aftershock,Boon::Carapace};
-            CHECK(imprint::receipt(linkedRack,0)=="Forked Current expired. Link with Longwave lost.");
-            CHECK(imprint::redrawTip(linkedRack,false)=="NEXT DISTRICT");
+            CHECK(boonTotal(capped)==totalBoonRanks);
         }
         // Redrawing disarms Redline. A delayed host update must not let
         // another click install an unseen card, even after pausing.
@@ -1037,7 +1140,7 @@ int main() {
         p.redrawn=true;p.choices={Boon::Aftershock,Boon::Reclaim,Boon::GhostBlade};
         CHECK(click(800,495).action==UiAction::None);
         CHECK(update(KEY_F,.3).action==UiAction::None);
-        const auto redraw=imprint::redrawControl(canvas);
+        const auto redraw=HandLayout(canvas).redraw();
         const auto at=canvas.xy(redraw.x+redraw.width*.5f,redraw.y+redraw.height*.5f);
         CHECK(click(at.x,at.y).action==UiAction::None);
         c=update(KEY_TWO);CHECK(c.action==UiAction::Choose && c.choice==1);
@@ -1054,7 +1157,7 @@ int main() {
         CHECK(update(KEY_ENTER).action==UiAction::None);
         c=update(KEY_ONE,.4);CHECK(c.action==UiAction::Choose && c.choice==0);
         p.redrawn=false;
-        for(int i=0;i<boonCount;++i) CHECK(sigil(Boon(i))<Mark::Count);
+        for(int i=0;i<boonCount;++i) CHECK(!imprint::amountFor(Boon(i),p,1).empty());
         state.phase=RunPhase::Travel; p.choosing=false;
         input::mouseDown=true;update();CHECK(ui.capturesInput(f));
         update();CHECK(!ui.capturesInput(f));

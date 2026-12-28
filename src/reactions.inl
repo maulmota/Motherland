@@ -10,7 +10,7 @@
     bool empowered(const Enemy& e,int turns) const {
         if(e.kind!=EnemyKind::Elite || e.affix==Affix::None || s.difficulty==Difficulty::Story)return false;
         if(s.hazardCount>MaxHazards-10)return false;
-        return s.difficulty==Difficulty::Cataclysm || s.depth>=4 ||
+        return s.difficulty>=Difficulty::Cataclysm || s.depth>=4 ||
                (turns%2)==int(s.difficulty==Difficulty::Onslaught || s.depth>=2);
     }
     void extraTell(const Enemy& e,const Player& target,const Brain& ai,const Move& move,Vec2 forward){
@@ -62,7 +62,7 @@
         for(int i=0;i<burstCount;++i) {
             const auto b=bursts[i];
             trigger(b.slot,Reaction::Detonator,b.pos,b.pos);
-            shock(b.slot,b.pos,3.4f,65.f,Element::Fire,4.f);
+            shock(b.slot,b.pos,3.4f,float(boonPower(s.players[b.slot],Boon::Detonator)),Element::Fire,4.f);
             if(linked(s.players[b.slot].boons,Boon::Detonator))
                 field(HazardKind::Fire,Element::Fire,b.pos,b.pos,2.65f,2.1f,7.f,0,b.slot);
         }
@@ -82,10 +82,21 @@
 
     // Called only by primary hit traces. Secondary damage, arcs, DoTs and
     // extra pellets from a scatter volley must never increment these meters.
-    void primaryContact(int slot,int i,float damage,bool priority=true) {
+    void primaryContact(int slot,int i,float damage,Vec2 origin,float stun,float shove,bool priority=true) {
         Player& p=s.players[slot];
         Motor& m=motor[slot];
         const Enemy& e=s.enemies[i];
+        const bool wasAlive=e.hp>0;
+        if(!wasAlive)return;
+        const int start=s.eventCount;
+        hit(i,slot,damage*weaponScale(slot,i),p.element,origin,stun,shove);
+        if(p.diver==Diver::Vesper)masteryBlade(slot,i,start);
+        // Award primary kills before any bonus hit can finish the victim.
+        if(e.hp<=0 && linked(p.boons,Boon::Teeth)){
+            p.castCd=std::max(0.f,p.castCd-.08f);
+            p.dashCd=std::max(0.f,p.dashCd-.08f);
+        }
+        onWeaponContact(slot,i,wasAlive);
         ++m.contacts;
         driveContact(slot,i);
         if(p.diver==Diver::Vesper) {
@@ -93,8 +104,7 @@
             p.tempo=2.25f;
         } else if(p.diver==Diver::Rook) {
             if(m.contacts<=2 && lengthSq(e.pos-p.pos)<=squared(3.4f+e.radius)) {
-                p.shield=std::max(p.shield,std::min(32.f,p.shield+7.f));
-                p.trait=std::min(100.f,p.shield*(100.f/32.f));
+                grantShield(p,7.f);
             }
         } else if(priority && !masterySidestep(slot,i)) {
             p.trait=p.focus==e.id ? p.trait+25.f : 25.f;
@@ -108,11 +118,7 @@
         }
         if(m.echo) {
             if(m.contacts==1)trigger(slot,Reaction::Echo,p.pos,e.pos,e.id);
-            if(e.hp>0)hit(i,slot,damage*.45f,p.element,p.pos,0,0,false);
-        }
-        if(e.hp<=0 && linked(p.boons,Boon::Teeth)){
-            p.castCd=std::max(0.f,p.castCd-.15f);
-            p.dashCd=std::max(0.f,p.dashCd-.15f);
+            if(e.hp>0)hit(i,slot,damage*boonFraction(p,Boon::Echo),p.element,p.pos,0,0,false);
         }
     }
     void cadence(int slot) {
@@ -127,12 +133,12 @@
         Player& p=s.players[slot];
         if(p.risk==3)p.hp=std::max(std::min(p.hp,1.f),p.hp-8.f);
         if(has(p,Boon::FluxShield)){
-            p.shield=std::min(50.f,p.shield+18.f);
-            if(p.diver==Diver::Rook)p.trait=std::min(100.f,p.shield*(100.f/32.f));
+            grantShield(p,float(boonPower(p,Boon::FluxShield)));
             trigger(slot,Reaction::FluxShield,p.pos,p.pos);
         }
         drivePower(slot);
-        if(!has(p,Boon::GravityWell))return;
+        const float range=float(boonPower(p,Boon::GravityWell));
+        if(range<=0)return;
         const Vec2 centre=map.move(p.pos,dir(p.yaw)*2.f,.2f);
         trigger(slot,Reaction::GravityWell,p.pos,centre);
         for(int i=0;i<s.enemyCount;++i) {
@@ -141,7 +147,7 @@
                e.kind==EnemyKind::Warden || e.kind==EnemyKind::Brute ||
                e.action==EnemyAction::Windup || e.action==EnemyAction::Strike)continue;
             const Vec2 delta=centre-e.pos;
-            if(lengthSq(delta)<=36.f && map.clearSegment(centre,e.pos)) {
+            if(lengthSq(delta)<=squared(range) && map.clearSegment(centre,e.pos)) {
                 e.pos=map.move(e.pos,limit(delta*.65f,3.6f),e.radius);
                 if(linked(p.boons,Boon::GravityWell)){
                     e.corrupted=std::max(e.corrupted,2.f);
@@ -153,20 +159,16 @@
     void armMine(int slot){
         const Vec2 pos=s.players[slot].pos;
         if(s.hazardCount>=MaxHazards)return;
-        field(HazardKind::Slam,Element::Arc,pos,pos,2.8f,.65f,52.f,0,slot);
+        field(HazardKind::Slam,Element::Arc,pos,pos,2.8f,.65f,float(boonPower(s.players[slot],Boon::Slipmine)),0,slot);
         trigger(slot,Reaction::Slipmine,pos,pos);
     }
     void dashStart(int slot) {
         Player& p=s.players[slot];
         driveDash(slot);
-        if(has(p,Boon::Purge)) {
-            int count=0;
-            for(float& t:p.afflictions)if(t>0){++count;t=0;}
-            if(count){
-                const float reclaimed=float(count)*12.f;
-                heal(p,linked(p.boons,Boon::Purge)?reclaimed:0.f,reclaimed);
-                trigger(slot,Reaction::Purge,p.pos,p.pos);
-            }
+        const float reclaimed=purgeAfflictions(p);
+        if(reclaimed>0){
+            heal(p,linked(p.boons,Boon::Purge)?reclaimed:0.f,reclaimed);
+            trigger(slot,Reaction::Purge,p.pos,p.pos);
         }
         if(has(p,Boon::Slipmine))armMine(slot);
         if(p.risk==4 && s.hazardCount<MaxHazards) {
@@ -178,10 +180,11 @@
     void onPerfect(int slot){
         Player& p=s.players[slot];
         drivePerfect(slot);
+        primeRivet(slot);
         if(!has(p,Boon::Feedback))return;
-        p.castCd=0;
-        if(linked(p.boons,Boon::Feedback))p.dashCd=0;
-        p.ultimate=std::min(100.f,p.ultimate+15.f);
+        p.castCd*=.5f;
+        if(linked(p.boons,Boon::Feedback))p.dashCd*=.5f;
+        p.ultimate=std::min(100.f,p.ultimate+float(boonPower(p,Boon::Feedback)));
         trigger(slot,Reaction::Feedback,p.pos,p.pos);
     }
     float absorb(int slot,float damage) {
@@ -189,7 +192,7 @@
         if(p.shield<=0)return damage;
         const float absorbed=std::min(p.shield,damage);
         p.shield-=absorbed;
-        if(p.shield<=0 && linked(p.boons,Boon::FluxShield))p.castCd=0;
+        if(p.shield<=0 && linked(p.boons,Boon::FluxShield))p.castCd*=.5f;
         if(p.diver==Diver::Rook) {
             p.trait=std::min(100.f,p.shield*(100.f/32.f));
             if(p.shield<=0 && p.tempo<=0) {
@@ -205,7 +208,7 @@
         Player& p=s.players[slot];
         if(!has(p,Boon::Lifeline) || (p.procMask&1u))return false;
         p.procMask|=1u;
-        p.hp=p.maxHp*.35f;
+        p.hp=p.maxHp*boonFraction(p,Boon::Lifeline);
         p.invuln=1.6f;
         p.afflictions={};
         trigger(slot,Reaction::Lifeline,p.pos,p.pos);

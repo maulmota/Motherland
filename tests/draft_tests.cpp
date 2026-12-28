@@ -5,7 +5,9 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
+#include <limits>
 using namespace ml;
 
 namespace {
@@ -30,11 +32,50 @@ void finish(Sim& sim) {
     for(int i=0;i<42 && s.phase==RunPhase::Combat;++i)sim.step({});
     assert(s.phase==RunPhase::Choice);
 }
-void fresh(const Player& p) {
+void fresh(const Player& p,std::uint32_t excluded=0) {
+    assert(p.choosing);
+    for(auto card:p.choices)assert(card<Boon::Count);
     const auto hand=mask(p.choices);
-    assert(p.choosing && !(p.boons&hand) && std::popcount(hand)==3);
+    assert(!(hand&excluded) && std::popcount(hand)==3);
+    int eligible=0,offered=0;
+    for(int i=0;i<boonCount;++i) {
+        const auto b=Boon(i);
+        if((excluded&bit(b)) || boonRank(p,b)>=boonCap(b))continue;
+        ++eligible;
+        offered+=bool(hand&bit(b));
+    }
+    // No maxed filler may displace an upgrade, even on a redraw.
+    assert(offered==std::min(3,eligible));
     for(int i=0;i<3;++i)for(int j=i+1;j<3;++j)
         assert(cardRisk(p.choices,i)!=cardRisk(p.choices,j));
+}
+void checkBuild(const Player& p,int expected){
+    assert(boonTotal(p)==expected);
+    int counted=0;
+    for(int i=0;i<boonCount;++i){
+        const auto b=Boon(i);
+        const int rank=boonRank(p,b);
+        assert(rank>=0 && rank<=boonCap(b));
+        assert(bool(p.boons&bit(b))==(rank!=0));
+        assert(p.bonusRanks[i]==std::max(0,rank-1));
+        assert(boonPower(p,b)==boonValue(b,rank));
+        counted+=rank;
+    }
+    assert(counted==expected);
+    assert(p.maxHp==diverHp(p.diver)+boonPower(p,Boon::Carapace));
+    assert(std::abs(p.reach-diverReach(p.diver)-.01f*boonPower(p,Boon::Longwave))<.001f);
+}
+void checkPick(const Player& before,const Player& after,Boon card){
+    const bool capped=boonMaxed(before,card);
+    assert(after.boons==(before.boons|bit(card)));
+    for(int i=0;i<boonCount;++i){
+        const auto b=Boon(i);
+        assert(boonRank(after,b)==boonRank(before,b)+int(!capped && b==card));
+    }
+    checkBuild(after,boonTotal(before)+int(!capped));
+    assert(after.renown==bankReward(before.renown,capped?5u:0u));
+    assert(after.level==before.level+1);
+    assert(!after.choosing);
 }
 void agency(){
     for(unsigned i=0;i<1024;++i) {
@@ -42,9 +83,11 @@ void agency(){
         Sim sim(map);
         auto& s=sim.state;
         auto& p=s.players[0];
-        // Include the fullest legal hand, with damage options already gone.
-        const unsigned count=i%8u;
-        for(unsigned b=0;b<count;++b)p.boons|=1u<<((i/8u+b*5u)%unsigned(boonCount));
+        // Owned cards are legal upgrades. Vary the spread of first ranks.
+        const unsigned count=i%(boonCount+1u);
+        for(unsigned b=0;b<count;++b)p.boons|=1u<<((i/8u+b*7u)%unsigned(boonCount));
+        p.hp=p.maxHp=diverHp(p.diver)+boonPower(p,Boon::Carapace);
+        p.reach=diverReach(p.diver)+.01f*boonPower(p,Boon::Longwave);
         s.room=RoomCount-2;p.level=RoomCount-1;
         finish(sim);
         fresh(p);
@@ -52,23 +95,26 @@ void agency(){
         const auto bank=p.renown;
         auto bossUseful=[&](){
             constexpr auto poor=bit(Boon::Execute)|bit(Boon::Reclaim)|bit(Boon::Purge)|
-                bit(Boon::GravityWell)|bit(Boon::Detonator)|bit(Boon::Brushfire)|bit(Boon::LightningRod);
+                bit(Boon::GravityWell)|bit(Boon::Detonator)|bit(Boon::Brushfire)|bit(Boon::LightningRod)|
+                bit(Boon::Shrapnel);
             assert(!(bit(p.choices[0])&poor));
         };
         bossUseful();
         Commands cmd{};
         cmd[0].choice=redrawChoice;
         sim.step(cmd);
-        fresh(p);
+        fresh(p,seen);
         bossUseful();
         assert(!(seen&mask(p.choices)) && p.redrawn && p.boons==owned && p.risk<0);
         assert(p.renown==bank && s.grid.choiceTicks==1800);
         const auto last=p.choices;
         sim.step(cmd);sim.step(cmd);
         assert(p.choices==last && p.choosing && s.phase==RunPhase::Choice);
+        const auto before=p;
         cmd[0].choice=4;
         sim.step(cmd);
-        assert(!p.choosing && p.risk==cardRisk(last,1) && p.boons==(owned|bit(last[1])));
+        checkPick(before,p,last[1]);
+        assert(p.risk==cardRisk(last,1));
     }
 }
 void seats(){
@@ -111,132 +157,225 @@ void seats(){
 }
 void ticketedReturn(){
     auto map=field(74123);
-    Sim sim(map);
+    Sim sim(map,Diver::Vesper,false,1,map.seed,0,Difficulty::Story);
     sim.setRoster(3);
     auto& s=sim.state;
     auto& p=s.players[1];
-    std::array<Boon,imprintCapacity> queue{};
-    auto expected=[&](std::uint32_t full){
-        for(auto b:queue)if(!linked(full,b))return b;
-        return queue.front();
-    };
-    auto replace=[&](Boon outgoing,Boon incoming){
-        auto pos=std::find(queue.begin(),queue.end(),outgoing);
-        assert(pos!=queue.end());
-        std::rotate(pos,pos+1,queue.end());
-        queue.back()=incoming;
-    };
-    for(int j=0;j<imprintCapacity;++j){
+    Commands in{};in[0].choice=in[1].choice=0;
+    for(int j=0;j<12;++j){
+        const auto held=p;
         finish(sim);
-        assert(p.choosing && p.retired==Boon::Count);
-        queue[j]=p.choices[0];
-        Commands in{};in[0].choice=in[1].choice=0;
+        fresh(p);
+        assert(p.boons==held.boons && p.bonusRanks==held.bonusRanks);
+        const auto before=p;
         sim.step(in);
-        assert(imprintPreview(p).outgoing==(j+1==imprintCapacity?expected(p.boons):Boon::Count));
-        if(j==3 || j==7){s.phase=RunPhase::Victory;assert(sim.nextDistrict(map));}
+        checkPick(before,p,before.choices[0]);
+        if(s.room==RoomCount-1){
+            s.phase=RunPhase::Victory;
+            assert(sim.nextDistrict(map));
+        }
+        checkBuild(p,j+1);
     }
-    const auto first=expected(p.boons);
-    assert(std::popcount(p.boons)==imprintCapacity && imprintPreview(p).outgoing==first);
+    const auto held=p;
     sim.setRoster(1);
-    assert(imprintPreview(p).outgoing==Boon::Count);
+    assert(!p.active && !boonTotal(p));
     sim.setRoster(3,2);
-    assert(!p.choosing && imprintPreview(p).outgoing==first);
+    assert(!p.choosing && p.boons==held.boons && p.bonusRanks==held.bonusRanks);
     sim.setRoster(1);
     finish(sim);
-    sim.setRoster(3,2); // missed offer while away
-    assert(p.retired==first && std::popcount(p.boons)==imprintCapacity-1);
+    sim.setRoster(3,2); // Missed this offer, but the party is still choosing.
+    fresh(p);
+    assert(p.renown==held.renown && p.boons==held.boons && p.bonusRanks==held.bonusRanks);
     const auto old=mask(p.choices);
-    Commands in{};in[1].choice=redrawChoice;
+    in[0].choice=-1;in[1].choice=redrawChoice;
     sim.step(in);
-    assert(p.redrawn && p.retired==first && !(old&mask(p.choices)));
-    const auto hand=p.choices;
+    fresh(p,old);
+    const auto redrawn=p;
     sim.setRoster(1);sim.step({});sim.setRoster(3,2);
-    assert(p.choices==hand && p.retired==first && p.redrawn);
+    assert(p.choices==redrawn.choices && p.redrawn && p.choosing);
     in[0].choice=in[1].choice=0;
     sim.step(in);
-    replace(first,hand[0]);
-    const auto second=expected(p.boons);
-    assert(!p.choosing && p.retired==second && std::popcount(p.boons)==imprintCapacity);
-    const auto kept=p.boons&~bit(second);
+    checkPick(redrawn,p,redrawn.choices[0]);
+
+    // Leave with a hand pending. The returning diver gets exactly its
+    // first card and can still choose from the following sector's hand.
+    finish(sim);
+    const auto pending=p;
     sim.setRoster(1);
-    finish(sim);sim.step(in);finish(sim);
-    sim.setRoster(3,2); // completes the missed choice before the new offer
-    assert(p.choosing && p.retired<Boon::Count && std::popcount(p.boons)==7);
-    const auto afterAutoPick=p.boons|bit(p.retired);
-    assert((afterAutoPick&kept)==kept && std::has_single_bit(afterAutoPick^kept));
-    replace(second,Boon(std::countr_zero(afterAutoPick^kept)));
-    assert(p.retired==expected(afterAutoPick));
-    sim.setRoster(1);sim.setRoster(3); // replacement cannot inherit the old queue
-    assert(p.choosing && !p.redrawn && p.level==3 && std::popcount(p.boons)==7);
-    Sim freshSeat(map,Diver::Vesper,false,s.depth,s.runSeed);
+    sim.step(in);
+    finish(sim);
+    sim.setRoster(3,2);
+    fresh(p);
+    assert(p.level==3 && p.redrawn && p.renown==pending.renown);
+    for(int i=0;i<boonCount;++i)
+        assert(boonRank(p,Boon(i))==boonRank(pending,Boon(i))+int(Boon(i)==pending.choices[0]));
+    checkBuild(p,14);
+    sim.setRoster(1);sim.setRoster(3); // A replacement starts with its own seeded build.
+    assert(p.choosing && !p.redrawn && p.level==3 && !p.renown);
+    Sim freshSeat(map,Diver::Vesper,false,s.depth,s.runSeed,0,s.difficulty);
     freshSeat.state.room=s.room;
     freshSeat.state.phase=RunPhase::Choice;
     freshSeat.setRoster(3);
     const auto& other=freshSeat.state.players[1];
-    assert(p.retired==other.retired && p.boons==other.boons && p.choices==other.choices);
+    assert(p.bonusRanks==other.bonusRanks && p.boons==other.boons && p.choices==other.choices);
+    checkBuild(p,14);
 }
-void previews(){
-    // Fresh third-district seats receive the real eight-card catch-up build.
-    // Compare its next expiry with the hand, then actually install the card.
-    int broken=0,offered=0,redraws=0,unavailable=0;
-    constexpr int samples=1024;
-    for(int n=0;n<samples;++n){
-        auto map=field(24017u+unsigned(n));
-        Sim sim(map,Diver::Vesper,false,3,map.seed);
-        const auto& p=sim.state.players[0];
-        const auto full=p.boons;
-        const auto before=imprintPreview(p);
-        const auto old=before.outgoing;
-        assert(old<Boon::Count && (full&bit(old)) && before.restoreIndex<0);
-        const bool loses=linked(full,old);
-        if(loses)for(int i=0;i<boonCount;++i)
-            if(full&bit(Boon(i)))assert(linked(full,Boon(i)));
-        assert(before.partner==(loses?pairFor(old)->other(old):Boon::Count));
-        finish(sim);
-        auto check=[&](){
-            const auto now=imprintPreview(p);
-            assert(now.outgoing==old && now.partner==before.partner);
-            assert(p.boons==(full&~bit(old)) && !linked(p.boons,old));
-            int restore=-1;
-            for(int i=0;i<3;++i)if(linked(p.boons|bit(p.choices[i]),old))restore=i;
-            assert(restore==now.restoreIndex);
-            return restore;
-        };
-        Commands in{};
-        int restore=check();
-        if(loses){
-            ++broken;
-            if(restore>=0){
-                if(++offered==1){
-                    // A redraw excludes the previous three. Holding the old
-                    // preview would promise a repair that is no longer legal.
-                    Sim reroll(map,Diver::Vesper,false,3,map.seed);
-                    finish(reroll);
-                    const auto& q=reroll.state.players[0];
-                    assert(imprintPreview(q).restoreIndex==restore);
-                    in[0].choice=redrawChoice;
-                    reroll.step(in);
-                    assert(q.redrawn && q.retired==old && !(mask(q.choices)&bit(old)));
-                    assert(imprintPreview(q).partner==before.partner && imprintPreview(q).restoreIndex<0);
-                }
+void curves(){
+    assert(boonCap(Boon::Count)==0 && !pairFor(Boon::Count));
+    for(int i=0;i<boonCount;++i){
+        const auto b=Boon(i);
+        assert(*boonName(b) && *boonDescription(b));
+        const int cap=boonCap(b);
+        assert(cap>=1 && cap<=5 && boonValue(b,0)==0 && boonValue(b,-1)==0);
+        assert(boonValue(b,cap+1)==boonValue(b,cap));
+        int previous=std::numeric_limits<int>::max();
+        for(int rank=1;rank<=cap;++rank){
+            const int gain=boonValue(b,rank)-boonValue(b,rank-1);
+            assert(gain>0 && gain<=previous);
+            previous=gain;
+        }
+        const auto* pair=pairFor(b);
+        assert(pair && pair->other(b)!=b && pairFor(pair->other(b))==pair);
+        const auto other=pair->other(b);
+        assert(!linked(bit(b),b) && !linked(bit(other),b) && linked(bit(b)|bit(other),b));
+    }
+}
+void stacking(){
+    // Accelerate only the fights. Every hand, pick and crossing goes
+    // through the host, up to and beyond a fully ranked build.
+    for(unsigned seed:{24017u,51731u}){
+        auto map=field(seed);
+        Sim sim(map,seed==24017u?Diver::Rook:Diver::Sable,false,1,seed,0,Difficulty::Story);
+        auto& s=sim.state;
+        auto& p=s.players[0];
+        int repeats=0,links=0;
+        for(int draw=0;draw<totalBoonRanks+8;++draw){
+            const auto held=p;
+            finish(sim);
+            fresh(p);
+            assert(p.boons==held.boons && p.bonusRanks==held.bonusRanks);
+            int pick=0;
+            for(int i=0;i<3;++i){
+                const auto b=p.choices[i];
+                if(boonMaxed(p,b))continue;
+                pick=i;
+                if(boonRank(p,b))break;
             }
-            else{
-                in[0].choice=redrawChoice;
-                sim.step(in);
-                restore=check();
-                if(restore>=0)++redraws;
-                else ++unavailable;
+            const auto card=p.choices[pick];
+            if(draw<totalBoonRanks){
+                assert(!boonMaxed(p,card));
+                repeats+=boonRank(p,card)>0;
+            }
+            // Carapace must preserve existing damage and heal just the gain.
+            p.hp=p.maxHp-27.f;
+            const auto before=p;
+            Commands cmd{};cmd[0].choice=std::int8_t(pick);
+            sim.step(cmd);
+            checkPick(before,p,card);
+            assert(p.hp==p.maxHp-27.f);
+            int active=0;
+            for(const auto& pair:imprintPairs)active+=pair.active(p.boons);
+            const bool completed=!boonRank(before,card) && boonRank(before,pairFor(card)->other(card));
+            assert(active==links+int(completed));
+            links=active;
+            if(s.room==RoomCount-1){
+                const auto earned=p;
+                s.phase=RunPhase::Victory;
+                assert(sim.nextDistrict(map));
+                assert(p.boons==earned.boons && p.bonusRanks==earned.bonusRanks);
+                assert(p.level==1 && p.hp==p.maxHp && p.renown==earned.renown);
+                checkBuild(p,std::min(draw+1,totalBoonRanks));
             }
         }
-        in[0].choice=std::int8_t(restore>=0?restore:0);
-        sim.step(in);
-        assert(!p.choosing && linked(p.boons,old)==(restore>=0));
-        assert(imprintPreview(p).outgoing!=old && imprintPreview(p).restoreIndex<0);
-        if(restore>=0)assert(p.boons==full);
+        assert(repeats==totalBoonRanks-boonCount && links*2==boonCount);
     }
-    assert(offered && redraws && unavailable && broken<samples);
-    std::printf("%d full racks, %d live links expiring. Restore now %d, on redraw %d, neither %d.\n",
-                samples,broken,offered,redraws,unavailable);
+}
+void dropIns(){
+    constexpr unsigned maxDepth=std::numeric_limits<std::uint32_t>::max();
+    for(unsigned depth:{0u,1u,2u,3u,4u,11u,22u,23u,24u,0x40000001u,0x80000001u,maxDepth}){
+        auto map=field(districtSeed(51731,depth));
+        Sim sim(map,Diver::Rook,true,depth,51731);
+        auto& s=sim.state;
+        assert(s.depth==std::max(1u,depth));
+        const auto carried=4ull*(s.depth-1u);
+        const auto expected=[&](int room){return int(std::min<std::uint64_t>(totalBoonRanks,carried+room));};
+        checkBuild(s.players[0],expected(0));
+        assert(!s.players[0].renown && s.players[0].level==1);
+        for(int room=0;room<RoomCount;++room){
+            s.room=room;
+            s.phase=room==RoomCount-1?RunPhase::Combat:RunPhase::Choice;
+            sim.setRoster(3,0,{Diver::Rook,Diver::Sable});
+            const auto& p=s.players[1];
+            checkBuild(p,expected(room));
+            assert(p.level==room+1 && !p.renown && p.hp==p.maxHp);
+            if(s.phase==RunPhase::Choice)fresh(p);
+            else assert(!p.choosing);
+            sim.setRoster(1);
+        }
+        if(depth==maxDepth){
+            s.phase=RunPhase::Victory;
+            assert(!sim.nextDistrict(map) && s.depth==maxDepth);
+        }
+    }
+}
+void sparseHands(){
+    // All remaining upgrades are normally poor against the guardian.
+    // They still take priority over capped filler in the last hand.
+    constexpr Boon upgrades[]{Boon::Execute,Boon::Brushfire,Boon::Detonator,Boon::Purge,
+                               Boon::LightningRod,Boon::Reclaim,Boon::GravityWell,Boon::Shrapnel};
+    for(int left=0;left<=int(std::size(upgrades));++left){
+        auto map=field(24017u+unsigned(left));
+        Sim sim(map,Diver::Vesper,false,25,map.seed);
+        auto& s=sim.state;
+        auto& p=s.players[0];
+        checkBuild(p,totalBoonRanks);
+        for(int i=0;i<left;++i){
+            auto& extra=p.bonusRanks[unsigned(upgrades[i])];
+            assert(extra);
+            --extra;
+        }
+        s.room=RoomCount-2;p.level=RoomCount-1;
+        finish(sim);
+        fresh(p);
+        const auto first=mask(p.choices);
+        Commands in{};in[0].choice=redrawChoice;
+        sim.step(in);
+        fresh(p,first);
+        const auto hand=p.choices;
+        sim.step(in);
+        assert(p.redrawn && p.choices==hand);
+        checkBuild(p,totalBoonRanks-left);
+        if(left==0)p.renown=std::numeric_limits<std::uint32_t>::max()-2u;
+        const auto before=p;
+        in[0].choice=3;
+        sim.step(in);
+        checkPick(before,p,hand[0]);
+        assert(p.risk==cardRisk(hand,0));
+    }
+}
+void salvageSeats(){
+    auto map=field(24017);
+    Sim sim(map,Diver::Vesper,false,25,map.seed);
+    sim.setRoster(3);
+    auto& s=sim.state;
+    auto& guest=s.players[1];
+    checkBuild(guest,totalBoonRanks);
+    finish(sim);
+    const auto bank=guest.renown;
+    sim.setRoster(1);
+    Commands in{};in[0].choice=0;
+    sim.step(in);
+    sim.setRoster(3,2);
+    // No salvage for the catch-up pick on a missed hand.
+    assert(guest.level==2 && guest.renown==bank);
+    checkBuild(guest,totalBoonRanks);
+    finish(sim);
+    const auto pending=guest;
+    in[0].choice=-1;in[1].choice=2;
+    sim.step(in);sim.step(in);
+    // Repeating a live pick while the host decides pays exactly once.
+    assert(s.phase==RunPhase::Choice && guest.renown==pending.renown+5u);
+    checkPick(pending,guest,pending.choices[2]);
 }
 void equalChance(){
     // Test the direction of each link over a uniform spread of independent
@@ -248,9 +387,9 @@ void equalChance(){
         for(int k=0;k<boonCount;k+=MaxPlayers){
             Sim sim(map);
             sim.setRoster(15);
-            for(int n=0;n<MaxPlayers;++n)sim.state.players[n].boons=1u<<(k+n);
+            for(int n=0;n<MaxPlayers && k+n<boonCount;++n)sim.state.players[n].boons=1u<<(k+n);
             finish(sim);
-            for(int n=0;n<MaxPlayers;++n){
+            for(int n=0;n<MaxPlayers && k+n<boonCount;++n){
                 const auto held=Boon(k+n);
                 const auto& p=sim.state.players[n];
                 fresh(p);
@@ -258,15 +397,20 @@ void equalChance(){
             }
         }
     }
+    // Compare with the unweighted chance of seeing a card in three draws.
+    // This keeps the same 1.6x to 3.2x range as the 24-card draft.
+    constexpr double neutral=3.0*samples/boonCount;
     int largest=0;
     for(const auto& pair:imprintPairs) {
         const int a=count[int(pair.effect)],b=count[int(pair.partner)];
         largest=std::max(largest,std::abs(a-b));
-        assert(a>samples/5 && a<samples*2/5 && b>samples/5 && b<samples*2/5);
+        for(int n:{a,b})assert(n>1.6*neutral && n<3.2*neutral);
     }
     assert(largest<samples/10);
-    std::printf("All 24 partner orders, %d hands per order. Worst observed gap %.2f percentage points.\n",
-        samples,100.0*largest/samples);
+    std::printf("All %d partner orders, %d hands per order. Worst observed gap %.2f percentage points.\n",
+        boonCount,samples,100.0*largest/samples);
 }
 }
-int main(){agency();seats();ticketedReturn();previews();equalChance();}
+int main(){
+    curves();agency();seats();ticketedReturn();stacking();dropIns();sparseHands();salvageSeats();equalChance();
+}

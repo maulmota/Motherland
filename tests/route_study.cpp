@@ -1,7 +1,9 @@
 // Optional headless counterfactual. Every route starts with a fresh Sim.
 // This never touches a live profile or a render/network backend.
 #include "pilot.hpp"
+#include "expedition.hpp"
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -57,7 +59,19 @@ bool measure(unsigned seed,Difficulty tier,unsigned kit,unsigned seats,unsigned 
             boss+=s.phase==RunPhase::Combat && s.room==RoomCount-1 && !s.grid.raid;
             peak=std::max(peak,unsigned(s.remaining));
             const int old=s.kills;
+            const bool choosing=s.phase==RunPhase::Choice;
+            std::array<std::uint32_t,MaxPlayers> balances{};
+            if(choosing)for(unsigned i=0;i<seats;++i){
+                const auto& p=s.players[i];
+                const int pick=input[i].choice;
+                if(!p.choosing || pick<0 || pick>2)return false;
+                const bool salvage=boonMaxed(p,p.choices[pick]);
+                if(salvage && boonTotal(p)<totalBoonRanks)valid=false;
+                balances[i]=bankReward(p.renown,salvage?salvageReward:0u);
+            }
             sim.step(input);
+            if(choosing)for(unsigned i=0;i<seats;++i)
+                valid&=s.players[i].renown==balances[i] && !s.players[i].choosing;
             int deaths=0;
             for(int i=0;i<s.eventCount;++i) {
                 const Event& e=s.events[i];
@@ -84,10 +98,14 @@ bool measure(unsigned seed,Difficulty tier,unsigned kit,unsigned seats,unsigned 
         const auto elapsed=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
         const auto won=s.phase==RunPhase::Victory;
         const auto ended=s.phase==RunPhase::Defeat || won;
-        for(unsigned i=1;i<seats;++i)valid&=s.players[i].renown==s.players[0].renown;
+        const auto ranks=std::min(totalBoonRanks,4*int(s.depth-1)+s.room);
+        for(unsigned i=0;i<seats;++i){
+            const auto& p=s.players[i];
+            valid&=p.renown==s.players[0].renown && boonTotal(p)==ranks;
+            for(int b=0;b<boonCount;++b)valid&=boonRank(p,Boon(b))<=boonCap(Boon(b));
+        }
         valid&=std::popcount(s.grid.relays)==cuts && (!cuts || blackoutContract(s)) &&
-            std::popcount(installedDrives(s.grid,s.seed))<=2 &&
-            std::popcount(s.players[0].boons)<=imprintCapacity;
+            std::popcount(installedDrives(s.grid,s.seed))<=2;
         valid&=ended && s.grid.ticks+spent==s.tick && !drops && falls==s.kills &&
             wins==std::popcount(s.grid.taken) && (!won || (starts==wins && regular==RoomCount));
         std::printf("%u,%d,%u,%u,%u,%u,%u,%s,%d,%u,%d,%u,%u,%u,%u,%u,%u,%d,%d,%d,%u,%d,%d,%u,%u",
@@ -96,8 +114,8 @@ bool measure(unsigned seed,Difficulty tier,unsigned kit,unsigned seats,unsigned 
             s.players[0].renown-bank,starts,wins,inherited,unsigned(installedDrives(s.grid,s.seed)));
         for(int n:drives)std::printf(",%d",n);
         for(int n:counter)std::printf(",%d",n);
-        std::printf(",%d,%d,%d,%d,%d,%d,%u,%d,%.3f\n",cuts,uncharged,int(blackoutWon(s)),padKills,
-            hitByBoss,std::popcount(s.players[0].boons),drops,int(valid),elapsed);
+        std::printf(",%d,%d,%d,%d,%d,%d,%d,%u,%d,%.3f\n",cuts,uncharged,int(blackoutWon(s)),padKills,
+            hitByBoss,std::popcount(s.players[0].boons),boonTotal(s.players[0]),drops,int(valid),elapsed);
         std::fflush(stdout);
         if(!valid || !won || s.depth>=districts)return valid;
         if(!sim.nextDistrict(map))return false;
@@ -106,14 +124,14 @@ bool measure(unsigned seed,Difficulty tier,unsigned kit,unsigned seats,unsigned 
 }
 int main(int argc,char** argv) {
     if(argc!=7 && argc!=8){
-        std::fputs("motherland_routes FIRST_SEED COUNT DEPTH TIER(0-3) SEATS(1-4) ROUTE_BITS(0-15) [KIT(0-5)]\n",stderr);
+        std::fputs("motherland_routes FIRST_SEED COUNT DEPTH TIER(0-4) SEATS(1-4) ROUTE_BITS(0-15) [KIT(0-5)]\n",stderr);
         return 2;
     }
     const unsigned seed=number(argv[1],0,0xffffffffu),count=number(argv[2],1,100000),
-        depth=number(argv[3],1,1000),tier=number(argv[4],0,3),seats=number(argv[5],1,4),
+        depth=number(argv[3],1,1000),tier=number(argv[4],0,ml::difficultyCount-1),seats=number(argv[5],1,4),
         mask=number(argv[6],0,15),kit=argc>7?number(argv[7],0,5):6;
     if(seed+count-1u<seed)return 2;
-    std::puts("seed,tier,kit,seats,requested,depth,map,result,sector,taken,heat,ticks,live,travel,raid,boss,peak,kills,lowPct,downs,renown,starts,wins,inherited,drives,wire,mortar,graft,lens,hunter,vortex,unhook,brace,sidestep,relays,shieldTicks,blackout,padKills,bossHits,imprints,lostKills,valid,milliseconds");
+    std::puts("seed,tier,kit,seats,requested,depth,map,result,sector,taken,heat,ticks,live,travel,raid,boss,peak,kills,lowPct,downs,renown,starts,wins,inherited,drives,wire,mortar,graft,lens,hunter,vortex,unhook,brace,sidestep,relays,shieldTicks,blackout,padKills,bossHits,imprints,ranks,lostKills,valid,milliseconds");
     bool ok=true;
     for(unsigned i=0;i<count;++i)for(unsigned k=0;k<6;++k)
         if(kit==6 || kit==k)ok=measure(seed+i,ml::Difficulty(tier),k,seats,mask,depth) && ok;

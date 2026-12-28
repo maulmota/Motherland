@@ -12,14 +12,15 @@ struct Best {
     bool operator==(const Best&) const = default;
 };
 struct Table {
-    std::array<Best,3*4*MaxPlayers> best{};
-    std::array<std::uint16_t,3*2> pairs{};
+    static constexpr unsigned divers=3, perDiver=difficultyCount*MaxPlayers;
+    std::array<Best,divers*perDiver> best{};
+    std::array<std::uint16_t,divers*2> pairs{};
     bool operator==(const Table&) const = default;
 };
 } // namespace expedition_detail
 
 // Only the local player's records live here. No career balance or network
-// snapshot depends on this file. Zero means no qualifying time or clear yet.
+// snapshot depends on these files. Zero means no qualifying time or clear yet.
 class ExpeditionRecords {
     struct Attempt {
         Diver diver{};
@@ -32,9 +33,9 @@ class ExpeditionRecords {
     Attempt local{}, guest{};
     bool remote{}, dirty_{};
     expedition_detail::Table rows{};
-    std::filesystem::path file;
+    std::filesystem::path profile;
     static constexpr auto index(Diver d,Difficulty difficulty,int party) {
-        return (unsigned(d)*4u+unsigned(difficulty))*MaxPlayers+unsigned(party-1);
+        return (unsigned(d)*difficultyCount+unsigned(difficulty))*MaxPlayers+unsigned(party-1);
     }
     static constexpr auto kit(Diver d,bool alternate) { return unsigned(d)*2u+unsigned(alternate); }
     expedition_detail::Best best(Diver d,Difficulty difficulty,int party) const {

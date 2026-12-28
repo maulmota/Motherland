@@ -17,106 +17,106 @@ std::string bothMods(const Player& p){
     return std::string(modSpec(diverMod(p.diver,false)).name)+"  +  "+modSpec(diverMod(p.diver,true)).name;
 }
 constexpr Mutation otherMod(const Player& p){return diverMod(p.diver,p.mutation==diverMod(p.diver,false));}
-Rectangle strip(const Canvas& c,float shift=0) { return {c.w*.5f-645+shift,c.mid-362,1290,65}; }
-Rectangle counter(const Canvas& c){return {c.w*.5f-779,c.mid-439,250,878};}
-Rectangle cycleControl(const Canvas& c,Offer kind=Offer::Weapon,bool reverse=false) {
-    if(kind==Offer::Market){
-        const auto r=counter(c);
-        return {r.x+(reverse?6:128),r.y+812,116,56};
-    }
-    auto r=strip(c);
-    r.width=230;
-    return r;
+Rectangle cycleControl(const Canvas& c,Offer kind,bool reverse=false) {
+    const auto r=HandLayout(c).strip();
+    if(kind==Offer::Market)return {r.x+(reverse?245:564),r.y,69,r.height};
+    return {r.x,r.y,223,r.height};
 }
 Rectangle option(const Canvas& c,Offer kind,int index) {
-    if(kind==Offer::Market){
-        const auto r=counter(c);
-        return {r.x+4,r.y+230+82*index,r.width-8,76};
-    }
-    const auto r=strip(c);
-    constexpr float gap=4;
-    const float first=cycleControl(c).width+gap;
-    const float width=(r.width-first+gap)/std::max(1,count(kind));
-    return {r.x+first+index*width,r.y,width-gap,r.height};
+    const HandLayout h(c);
+    if(kind==Offer::Market)return {h.x,h.y+166+83*index,646,77};
+    const auto r=h.strip();
+    return {r.x+227+226*index,r.y,219,r.height};
 }
-bool update(const Canvas& c,const UiFrame& f,const Controls& k,std::uint8_t& deal) {
-    const auto* p=player(f);
-    if(!p)return false;
-    const auto kind=offer(f.world,*p);
-    if(!available(*p,kind,deal))deal=0;
-    if(kind==Offer::Installed)return false;
-    const auto mouse=c.mouse();
-    const bool market=kind==Offer::Market;
-    bool reverse=false;
-    if(k.click && CheckCollisionPointRec(mouse,market?counter(c):strip(c))) {
-        for(int i=0;i<count(kind);++i) {
-            if(!CheckCollisionPointRec(mouse,option(c,kind,i)))continue;
-            if(available(*p,kind,i))deal=std::uint8_t(i);
-            return true;
-        }
-        reverse=market && CheckCollisionPointRec(mouse,cycleControl(c,kind,true));
-        if(!reverse && !CheckCollisionPointRec(mouse,cycleControl(c,kind)))return true;
-    } else {
-        const bool left=IsKeyPressed(KEY_Q) || k.lb;
-        const bool right=market && (IsKeyPressed(KEY_E) || k.rb);
-        if(!left && !right)return false;
-        reverse=market && left;
-    }
-    // Skip unaffordable items. Index zero is always available.
+Rectangle browse(const Canvas& c) {
+    const auto r=HandLayout(c).strip();
+    return {r.x+1076,r.y,214,r.height};
+}
+int cycle(const Player& p,Offer kind,int current,int dir) {
     const int n=count(kind);
-    do { deal=std::uint8_t((deal+(reverse?n-1:1))%n); } while(!available(*p,kind,deal));
-    return true;
+    if(!n)return 0;
+    // Keep scrap is always available, even with an empty wallet.
+    do {current=(current+dir+n)%n;}while(!available(p,kind,current));
+    return current;
 }
 
-constexpr Color ice{107,229,255,255},orchid{218,158,255,255},wine{23,15,34,255};
+enum class Page { Cards, Market, Details };
+struct Extras {
+    Page page{Page::Cards};
+    int cursor{};
+    double clickAfter{};
+
+    // Browsing never sends a command. The choice becomes part of the card
+    // only after the player returns to the hand and confirms an imprint.
+    bool update(const Canvas& c,const UiFrame& f,const Controls& k,std::uint8_t& deal) {
+        const auto* p=player(f);
+        if(!p)return false;
+        const HandLayout h(c);
+        const auto kind=offer(f.world,*p);
+        const bool market=kind==Offer::Market;
+        const auto mouse=c.mouse();
+        auto hit=[&](Rectangle r){return k.click && CheckCollisionPointRec(mouse,r);};
+        const bool pad=IsGamepadAvailable(0);
+        const bool info=IsKeyPressed(KEY_I)||(pad && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_MIDDLE_LEFT));
+        const bool shop=IsKeyPressed(KEY_SPACE)||(pad && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_THUMB));
+        if(!available(*p,kind,deal))deal=0;
+        if(page!=Page::Cards) {
+            if(k.cancel || hit(h.details()) || (page==Page::Details && (info||k.ok)) ||
+               (page==Page::Market && (!market||shop))) {
+                page=Page::Cards;
+                return true;
+            }
+            if(page==Page::Details)return true;
+            const bool prev=k.dx<0 || k.dy<0 || k.lb || IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_W);
+            const bool next=k.dx>0 || k.dy>0 || k.rb || IsKeyPressed(KEY_E) || IsKeyPressed(KEY_S) || k.tab;
+            // The full list can inspect a locked price. The quick controls
+            // on the hand skip anything the player cannot buy.
+            if(prev || next)cursor=(cursor+count(kind)+(prev?-1:1))%count(kind);
+            bool choose=k.ok || hit(h.confirm());
+            if(k.moved || k.click)for(int i=0;i<count(kind);++i) {
+                if(!CheckCollisionPointRec(mouse,option(c,kind,i)))continue;
+                cursor=i;
+                choose=k.click;
+            }
+            if(choose && available(*p,kind,cursor)) {
+                deal=std::uint8_t(cursor);
+                page=Page::Cards;
+            }
+            return true;
+        }
+        if(info || hit(h.details())) {
+            page=Page::Details;
+            return true;
+        }
+        if(kind==Offer::Installed)return false;
+        if(market && (shop || hit(browse(c)))) {
+            page=Page::Market;
+            cursor=deal;
+            return true;
+        }
+        if(!market)for(int i=0;i<count(kind);++i) {
+            if(hit(option(c,kind,i))) {deal=std::uint8_t(i);return true;}
+        }
+        const bool left=IsKeyPressed(KEY_Q) || k.lb || hit(cycleControl(c,kind,true));
+        const bool right=market && (IsKeyPressed(KEY_E) || k.rb || hit(cycleControl(c,kind)));
+        if(left || right) {
+            deal=std::uint8_t(cycle(*p,kind,deal,left?-1:1));
+            return true;
+        }
+        // The named offer is itself a shortcut to the catalogue.
+        if(market && hit(h.strip())) {
+            page=Page::Market;
+            cursor=deal;
+            return true;
+        }
+        return false;
+    }
+};
+
+constexpr Color ice{107,229,255,255},orchid{218,158,255,255};
 constexpr Color pigment(int i){
     return i==3?imprint::red:i==5?ice:i==6?orchid:imprint::gold;
 }
-void selector(const Canvas& c,Rectangle r,Color hue,bool chosen,bool hot,bool enabled) {
-    const float x=r.x+22,y=r.y+r.height*.5f;
-    const auto edge=hot?ivory:hue;
-    c.box(r.x,r.y,r.width,r.height,chosen?edge:imprint::between(imprint::coal,edge,hot?.65f:.23f));
-    const float b=chosen || hot?3.f:1.5f;
-    c.box(r.x+b,r.y+b,r.width-b*2,r.height-b*2,imprint::coal);
-    c.fadeH(r.x+b,r.y+b,r.width-b*2,r.height-b*2,tint(hue,chosen?.24f:hot?.13f:.045f),tint(hue,0));
-    if(enabled) {
-        c.diamond(x,y,18,chosen?edge:hot?ivory:dim);
-        if(chosen) {
-            c.line(x-6,y,x-1,y+5,3,ink);
-            c.line(x-1,y+5,x+7,y-5,3,ink);
-        } else c.diamond(x,y,12,imprint::coal);
-    } else {
-        c.box(x-8,y-1,16,12,dim);
-        c.line(x-5,y,x-5,y-8,3,dim);
-        c.line(x+5,y,x+5,y-8,3,dim);
-        c.line(x-6,y-8,x+6,y-8,3,dim);
-    }
-}
-
-void marketItem(const Canvas& c,const Player& p,Rectangle r,int i,bool chosen,bool hot) {
-    const auto& item=tradeSpec(i);
-    const bool enabled=available(p,Offer::Market,i);
-    const bool full=i==1 && p.reactor>=3;
-    const Color hue=!enabled?dim:pigment(i);
-    selector(c,r,hue,chosen,hot,enabled);
-    const float x=r.x+39,y=r.y+23,w=r.width-50;
-    const auto cost=i==3?std::string("-30% HP"):item.cost?format("%d SCRAP",item.cost):std::string{};
-    c.text(item.name,x,y,26,chosen?hue:enabled?ivory:silver,.1f,0,false,w-(cost.empty()?0:81));
-    c.tag(cost,x+w,y,20,enabled?hue:silver,.1f,1,75);
-    std::string detail;
-    if(full)detail="Max level";
-    else if(p.fused && i>=4)detail=i==5?"Already installed":"Twin core active";
-    else if(!enabled)detail=format("Need %d more scrap",item.cost-int(p.scrap));
-    else if(i==0)detail="Save for later";
-    else if(i==1)detail=std::string("+1  /  ")+reactorName(p.reactor+1);
-    else if(i==2)detail="Full ult + 45 shield";
-    else if(i==3)detail="+25% dmg until exit";
-    else if(i==4)detail=std::string("Get ")+modSpec(otherMod(p)).name;
-    else if(i==5)detail="Both weapon mods";
-    else detail="1 in 3 to fuse";
-    c.text(detail,x,r.y+53,23,enabled?ivory:silver,0,0,false,w);
-}
-
 // The broker's amber visor and staggered coat plates are built in the same
 // coordinate system as the imprints, including at the smallest window size.
 void broker(const Canvas& c,float x,float y) {
@@ -164,82 +164,70 @@ void broker(const Canvas& c,float x,float y) {
     z.glint(lit,70,68,3.7f);
 }
 
-void market(const Canvas& c,const Player& p,bool pad,bool pending,int deal) {
-    const auto r=counter(c);
-    const float x=r.x,y=r.y,cx=x+r.width*.5f;
-    c.box(x,y,r.width,r.height,wine);
-    c.fadeV(x,y,r.width,222,tint(orchid,.14f),tint(orchid,0));
-    c.shard(x,y,72,4,4,orchid);
-    c.shard(x+176,y,74,4,4,imprint::gold);
-    broker(c,cx,y+75);
-    c.text("Black Market",cx,y+165,36,ivory,.6f,.5f,false,229);
-    c.diamond(cx-92,y+201,7,imprint::gold);
-    c.diamond(cx+92,y+201,7,imprint::gold);
-    c.tag(format("%d SCRAP",int(p.scrap)),cx,y+201,26,imprint::gold,1.4f,.5f,165);
-    const auto mouse=c.mouse();
-    const bool pointer=!pad && !pending;
-    for(int i=0;i<count(Offer::Market);++i){
-        const auto slot=option(c,Offer::Market,i);
-        const bool hover=pointer && available(p,Offer::Market,i) && CheckCollisionPointRec(mouse,slot);
-        marketItem(c,p,slot,i,i==deal,hover);
-    }
-    if(pending) {
-        c.tag("WAITING FOR CARDS",cx,y+839,21,silver,.4f,.5f,225);
-        return;
-    }
-    for(bool back:{true,false}){
-        const auto button=cycleControl(c,Offer::Market,back);
-        const bool hot=pointer && CheckCollisionPointRec(mouse,button);
-        const Color tone=hot?ivory:orchid;
-        c.box(button.x,button.y,button.width,button.height,tint(tone,hot?.24f:.07f));
-        c.key(pad?(back?"LB":"RB"):(back?"Q":"E"),button.x+26,button.y+28,tone);
-        c.tag(back?"PREV":"NEXT",button.x+53,button.y+28,22,tone,.2f,0,55);
-    }
+std::string price(int i) {
+    if(i==3)return "-30% current life";
+    return i?format("%d scrap",tradeSpec(i).cost):"Free";
 }
-
-void preview(const Canvas& c,const Player& p,Rectangle r,int deal) {
-    const auto& item=tradeSpec(deal);
-    const auto tone=pigment(deal);
-    const float x=r.x,y=r.y;
-    c.box(x,y,r.width,r.height,imprint::coal);
-    c.fadeH(x,y,494,r.height,tint(tone,.19f),tint(tone,0));
-    c.box(x,y,4,r.height,tone);
-    c.text(item.name,x+23,y+20,27,tone);
-    const auto price=!deal?std::string("No purchase"):deal==3?std::string("-30% current life"):
-        format("%d scrap   /   %d left",item.cost,int(p.scrap)-item.cost);
-    c.text(price,x+23,y+47,22,ivory,0,0,false,209);
-    auto rule=[&](float offset){c.line(x+offset,y+9,x+offset,y+56,2,tint(tone,.43f));};
-    rule(250);
-    if(deal==6) {
-        constexpr const char* outcomes[]{"TWIN CORE","SURGE","EMPTY"};
-        constexpr const char* effects[]{"Keep both weapon mods","Full ultimate + 45 shield","Lose the 3 scrap"};
-        constexpr Color colors[]{ice,imprint::gold,imprint::red};
-        for(int i=0;i<3;++i) {
-            const float col=250+346.f*i;
-            if(i)rule(col);
-            c.tag(std::string("1 IN 3   /   ")+outcomes[i],x+col+173,y+20,22,colors[i],.3f,.5f,315);
-            c.text(effects[i],x+col+173,y+47,23,ivory,.1f,.5f,false,312);
-        }
-    } else if(deal==5 || (!deal && p.fused)) {
-        for(int i=0;i<2;++i) {
-            const auto& mod=modSpec(diverMod(p.diver,i==1));
-            const float col=270+520.f*i;
-            if(i)rule(col-20);
-            c.text(mod.name,x+col,y+20,26,ice);
-            c.text(mod.hint,x+col,y+47,22,ivory,0,0,false,484);
-        }
-    } else {
-        const bool swap=deal==4;
-        const auto& mod=modSpec(swap?otherMod(p):p.mutation);
-        const auto current=swap?std::string(modSpec(p.mutation).name)+"  /  Switch to "+mod.name:
-            p.fused?std::string("Twin core active"):std::string("Equipped   /   ")+mod.name;
-        c.text(current,x+275,y+20,26,ice,0,0,false,625);
-        c.text(p.fused?bothMods(p):mod.hint,x+275,y+47,22,ivory,0,0,false,625);
-        rule(934);
-        c.tag(format("REACTOR   %d / 3",int(p.reactor)),x+963,y+20,21,silver,.4f);
-        const auto tier=deal==1?std::string("Upgrade to ")+reactorName(p.reactor+1):reactorName(p.reactor);
-        c.text(tier,x+963,y+47,24,ice,0,0,false,309);
+std::string reason(const Player& p,int i) {
+    if(i==1 && p.reactor>=3)return "Reactor at maximum";
+    if(p.fused && i>=4)return "Twin core active";
+    if(!available(p,Offer::Market,i))return format("Need %d more scrap",tradeSpec(i).cost-int(p.scrap));
+    return {};
+}
+std::string summary(const Player& p,int i) {
+    if(i==1 && p.reactor>=3)return std::string(reactorName(p.reactor))+" is already active.";
+    if(p.fused && i>=4)return "Both weapon mods are already active.";
+    if(i==1)return reactorEffect(p.reactor+1);
+    if(i==3)return "+25% damage until district exit.";
+    if(i==4)return std::string("Switch to ")+modSpec(otherMod(p)).name+".";
+    return tradeSpec(i).hint;
+}
+void market(const Canvas& c,const Player& p,bool pad,int deal,int cursor) {
+    const HandLayout h(c);
+    const float x=h.x,y=h.y,right=x+1290;
+    c.tag("SECTOR 04",x,y+54,22,orchid,2);
+    c.text("Black market",x,y+106,57,ivory);
+    c.tag(format("%d SCRAP",int(p.scrap)),x+625,y+105,29,imprint::gold,.6f,1);
+    for(int i=0;i<count(Offer::Market);++i){
+        const auto r=option(c,Offer::Market,i);
+        const float cy=r.y+r.height*.5f;
+        const bool focus=i==cursor,chosen=i==deal,enabled=available(p,Offer::Market,i);
+        const Color hue=enabled?(i==3?imprint::red:orchid):dim;
+        c.fadeH(r.x,r.y,r.width,r.height,tint(hue,focus?.20f:.04f),tint(hue,focus?.09f:.018f));
+        if(focus)c.box(r.x,r.y,4,r.height,hue);
+        if(chosen)c.icon(Mark::Check,r.x+34,cy,26,ice);
+        c.text(tradeSpec(i).name,r.x+65,cy,32,enabled?ivory:dim);
+        c.text(price(i),r.x+r.width-23,cy,25,enabled?(i==3?imprint::red:imprint::gold):dim,0,1,false,270);
     }
+    const float left=x+724,mid=(left+right)*.5f;
+    const Color hue=pigment(cursor);
+    broker(c,mid,y+246);
+    c.text(tradeSpec(cursor).name,mid,y+378,48,ivory,0,.5f);
+    c.paragraph(summary(p,cursor),mid,y+435,524,28,silver,.5f);
+    if(cursor==4 || cursor==5 || (p.fused && (!cursor || cursor==6))) {
+        const bool swap=cursor==4 && !p.fused;
+        for(int i=0;i<(swap?1:2);++i) {
+            const auto& mod=modSpec(swap?otherMod(p):diverMod(p.diver,i==1));
+            const float top=y+521+i*76;
+            c.text(mod.name,mid,top,28,ice,.2f,.5f);
+            c.text(mod.hint,mid,top+32,24,ivory,0,.5f,false,562);
+        }
+    } else if(cursor==1) {
+        c.tag(p.reactor>=3?"LEVEL 3 / 3":format("LEVEL %d  TO  %d / 3",int(p.reactor),int(p.reactor)+1),
+              mid,y+544,25,ice,.8f,.5f);
+        c.text("Every fourth kill can start a chain.",mid,y+592,26,ivory,0,.5f,false,530);
+        c.text("Passive   /   2.5 s cooldown   /   Lasts this run",mid,y+634,23,silver,0,.5f,false,540);
+    }
+    const bool enabled=available(p,Offer::Market,cursor);
+    auto cost=enabled?(cursor==3?std::string("Costs 30% of current life"):
+        format("%d scrap left",int(p.scrap)-tradeSpec(cursor).cost)):reason(p,cursor);
+    c.tag(capitals(cost),mid,y+709,25,enabled?hue:silver,.8f,.5f,540);
+    const auto button=h.confirm();
+    c.shard(button.x,button.y,button.width,button.height,19,enabled?amber:tint(silver,.12f));
+    if(enabled)c.key(pad?"A":"ENTER",button.x+59,button.y+36,ivory);
+    c.text(enabled?(cursor?"Select offer":"Keep scrap"):"Unavailable",button.x+button.width*.55f,
+           button.y+36,32,enabled?ink:silver,.2f,.5f);
+    c.text("Pay only when you choose a card.",x+284,y+816,25,silver,0,0,false,502);
 }
 
 // A street job can resolve on the last kill. Its short-lived receipt survives
@@ -251,66 +239,67 @@ constexpr StreetPhase recap(const State& s,const Player& p) {
        (job.phase!=StreetPhase::Won && job.phase!=StreetPhase::Lost))return StreetPhase::Quiet;
     return job.phase;
 }
-void installed(const Canvas& c,const State& s,const Player& p) {
-    const auto r=strip(c);
-    const float x=r.x,y=r.y;
-    c.box(x,y,r.width,r.height,tint(imprint::coal,.95f));
-    c.fadeH(x,y,680,r.height,tint(ice,.11f),tint(ice,0));
-    c.box(x,y,4,r.height,ice);
-    kitMark(c,p.diver,p.alternate,0,x+38,y+32,40,ice);
-    const auto& mod=modSpec(p.mutation);
-    c.text(p.fused?"Twin core":mod.name,x+73,y+20,27,ice);
-    c.text(p.fused?bothMods(p):mod.hint,x+73,y+47,22,ivory,0,0,false,618);
-    c.line(x+715,y+10,x+715,y+55,2,tint(ice,.32f));
-    const auto result=recap(s,p);
-    const bool won=result==StreetPhase::Won,missed=result==StreetPhase::Lost;
-    // A late guest can see a crew result without the bonus. The street and
-    // sector together must have left at least two scrap and one reactor level.
-    const bool bonus=won && p.scrap>=2 && p.reactor>0;
-    const auto tier=p.reactor==3?std::string("REACTOR   MAX"):format("REACTOR   %d / 3",int(p.reactor));
-    c.tag(tier,x+740,y+20,21,silver,.5f,0,157);
-    if(bonus && p.reactor<3)c.tag("+1",x+943,y+20,23,imprint::mint,.5f,1);
-    c.text(reactorName(p.reactor),x+740,y+47,25,ice);
-    c.line(x+967,y+10,x+967,y+55,2,tint(ice,.32f));
-    c.tag(format("%d SCRAP",int(p.scrap)),x+992,y+20,23,imprint::gold,.5f);
-    if(bonus)c.tag(p.scrap==99?"MAX":"+1",x+1258,y+20,23,imprint::mint,.5f,1);
-    c.text(won?"Street secured":missed?"Street missed":"Market after sector 4",
-           x+992,y+47,23,won?imprint::mint:missed?imprint::red:ivory,.1f,0,false,277);
-}
-
-void draw(const Canvas& c,const UiFrame& f,const Player& p,bool pad,bool pending,std::uint8_t deal) {
-    const auto& s=f.world;
+// This strip is the only secondary decision on a hand. On ordinary
+// sectors the weapon and wallet are available in Run details instead.
+void draw(const Canvas& c,const State& s,const Player& p,bool pad,bool pending,int deal) {
     const auto kind=offer(s,p);
-    if(kind==Offer::Installed) { installed(c,s,p);return; }
-    if(!available(p,kind,deal))deal=0;
-    if(kind==Offer::Market){
-        market(c,p,pad,pending,deal);
-        preview(c,p,strip(c,tradeShift(f)),deal);
+    const auto r=HandLayout(c).strip();
+    const float x=r.x,cy=r.y+r.height*.5f;
+    if(kind==Offer::Installed) {
+        const auto result=recap(s,p);
+        if(result==StreetPhase::Quiet)return;
+        const bool won=result==StreetPhase::Won;
+        const bool bonus=won && p.scrap>=2 && p.reactor>0;
+        const auto label=won?"Street secured":"Street missed";
+        c.text(label,x,cy,28,won?imprint::mint:imprint::red);
+        const auto gains=bonus?(p.reactor==3?"Reactor max":"Reactor +1"):reactorName(p.reactor);
+        c.text(format("%s    /    %d scrap",gains,int(p.scrap)),x+1290,cy,26,ivory,.1f,1);
         return;
     }
-    const auto r=cycleControl(c);
-    const auto mouse=c.mouse();
-    const bool pointer=!pending && !pad;
-    const bool hot=pointer && CheckCollisionPointRec(mouse,r);
-    const auto hue=ice;
-    c.box(r.x,r.y,r.width,r.height,tint(imprint::coal,.97f));
-    c.fadeH(r.x,r.y,r.width,r.height,tint(hue,hot?.25f:.13f),tint(hue,0));
-    c.box(r.x,r.y,4,r.height,hue);
-    if(!pending) {
-        c.box(r.x+13,r.y+12,41,41,hot?ivory:hue);
-        c.tag(pad?"LB":"Q",r.x+33,r.y+32,25,ink,.45f,.5f);
+    if(!available(p,kind,deal))deal=0;
+    if(pending)return;
+    const bool pointer=!pad;
+    const auto hover=[&](Rectangle box){return pointer && CheckCollisionPointRec(c.mouse(),box);};
+    c.box(x,r.y,r.width,r.height,tint(ink,.66f));
+    if(kind==Offer::Weapon) {
+        const auto key=cycleControl(c,kind);
+        c.key(pad?"LB":"Q",x+30,cy,hover(key)?ivory:ice);
+        c.text("Free mod",x+63,cy,29,ivory,.1f);
+        for(int i=0;i<count(kind);++i) {
+            const auto cell=option(c,kind,i);
+            const bool chosen=i==deal;
+            const auto& mod=modSpec(diverMod(p.diver,i==1));
+            const Color tone=chosen?ice:hover(cell)?ivory:silver;
+            c.box(cell.x,cell.y+7,cell.width,cell.height-14,tint(tone,chosen?.14f:hover(cell)?.12f:.05f));
+            if(chosen){
+                c.box(cell.x,cell.y+cell.height-10,cell.width,3,ice);
+                c.icon(Mark::Check,cell.x+24,cy,22,ice);
+            }
+            c.text(mod.name,cell.x+cell.width*.5f+(chosen?13:0),cy,27,tone,.1f,.5f,false,cell.width-(chosen?50:22));
+        }
+        const auto& mod=modSpec(diverMod(p.diver,deal==1));
+        c.text(mod.hint,x+700,cy,25,silver,0,0,false,573);
+        return;
     }
-    c.tag("WEAPON MOD",r.x+64,r.y+20,22,hue,.3f,0,159);
-    c.text("Free with card",r.x+64,r.y+47,22,ivory,0,0,false,158);
-    for(int i=0;i<count(kind);++i) {
-        const auto slot=option(c,kind,i);
-        const bool chosen=i==deal;
-        const bool hover=pointer && available(p,kind,i) && CheckCollisionPointRec(mouse,slot);
-        selector(c,slot,ice,chosen,hover,true);
-        const auto& mod=modSpec(diverMod(p.diver,i==1));
-        c.text(mod.name,slot.x+44,slot.y+20,27,chosen?ice:ivory);
-        c.text(mod.hint,slot.x+44,slot.y+47,22,ivory,0,0,false,slot.width-57);
+    c.text("Black market",x+18,cy-14,29,orchid);
+    c.tag(format("%d SCRAP",int(p.scrap)),x+18,cy+17,22,imprint::gold,.7f);
+    for(bool reverse:{true,false}){
+        const auto box=cycleControl(c,kind,reverse);
+        const auto tone=hover(box)?ivory:orchid;
+        const float dir=reverse?-1.f:1.f;
+        const float tip=box.x+34+dir*26;
+        c.line(tip-dir*7,cy-7,tip,cy,2,tone);
+        c.line(tip-dir*7,cy+7,tip,cy,2,tone);
+        c.key(pad?(reverse?"LB":"RB"):(reverse?"Q":"E"),box.x+34-dir*8,cy,tone);
     }
+    c.text(tradeSpec(deal).name,x+439,cy-(deal?15:0),30,ivory,.1f,.5f,false,232);
+    if(deal)c.tag(capitals(price(deal)),x+439,cy+18,21,pigment(deal),.4f,.5f);
+    const auto copy=summary(p,deal);
+    c.paragraph(copy,x+648,cy-(c.measure(copy,24)>392?14:0),392,24,silver);
+    const auto button=browse(c);
+    c.box(button.x,button.y+7,button.width,button.height-14,tint(orchid,hover(button)?.23f:.11f));
+    c.key(pad?"RS":"SPACE",button.x+52,cy,orchid);
+    c.text("Browse",button.x+101,cy,27,ivory);
 }
 
 // The survey keeps the two-line summary even before the first imprint.

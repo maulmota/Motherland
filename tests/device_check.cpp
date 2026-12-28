@@ -93,7 +93,21 @@ struct Handoff {
 struct Check {
     Session& s;
     Handoff& handoff;
-    bool internet{};
+    bool internet{},insane{};
+    Difficulty tier() const {return insane?Difficulty::Insane:Difficulty::Onslaught;}
+    // A deliberately sparse late-run inventory in the isolated harness.
+    // Test a delta on first admission and a full snapshot on reconnection.
+    static void rankedKit(Player& p) {
+        for(Boon b:{Boon::Teeth,Boon::Rivet,Boon::Slipguard,Boon::Capacitor}) {
+            p.boons|=1u<<unsigned(b);
+            p.bonusRanks[unsigned(b)]=std::uint8_t(boonCap(b)-1);
+        }
+    }
+    static bool ranked(const Player& p) {
+        return boonRank(p,Boon::Teeth)==5 && boonRank(p,Boon::Rivet)==3 &&
+               boonRank(p,Boon::Slipguard)==2 && boonRank(p,Boon::Capacitor)==3 &&
+               boonTotal(p)==13;
+    }
     bool sawDirect{},sawRelay{};
     const Clock::time_point deadline=Clock::now()+360s;
     uint32_t seed{},resumeTick{};
@@ -131,15 +145,15 @@ struct Check {
         require(s.ui.screen==UiScreen::Gallery,"host diver gallery");
         tap(KEY_RIGHT);tap(KEY_T);tap(KEY_DOWN);tap(KEY_E);tap(KEY_ENTER);
         tap(KEY_RIGHT_BRACKET);tap(KEY_RIGHT_BRACKET);tap(KEY_RIGHT_BRACKET);
-        tap(KEY_THREE);
-        require(s.ui.difficulty()==Difficulty::Onslaught,"choose Onslaught in the host gallery");
+        tap(insane?KEY_FIVE:KEY_THREE);
+        require(s.ui.difficulty()==tier(),"choose host difficulty in the gallery");
         tap(KEY_ENTER);
         require(s.ui.screen==UiScreen::Host,"Host Co-op form");
         if(!internet && internetAvailable()){tap(KEY_DOWN);tap(KEY_ENTER);}
         tap(KEY_ENTER);
         require(s.net.hosting()&&s.ready&&s.net.roster()==1,"hosting from menu");
         require(s.authority.players[0].diver==Diver::Rook,"Rook hosts the run");
-        require(s.authority.difficulty==Difficulty::Onslaught,"Onslaught reached the host simulation");
+        require(s.authority.difficulty==tier(),"selected tier reached the host simulation");
         seed=s.authority.seed;
         require(s.authority.players[0].alternate && s.authority.players[0].tune==2 &&
                 themeFor(seed)==Theme::Glass,"Furnace with Fault Line in Glass Reach");
@@ -162,6 +176,7 @@ struct Check {
         handoff.owner=false; // The visitor consumed the handoff before connecting.
         require(s.authority.players[1].diver==Diver::Sable,"Sable joined Rook");
         require(s.authority.players[1].alternate && s.authority.players[1].tune==1,"host sees Ambush with Slip");
+        if(insane)rankedKit(s.sim->state.players[1]);
         idle(2200ms);
         require(s.ui.screen==UiScreen::Pause&&!s.started&&!s.authority.tick,"host lobby stays paused");
         tap(KEY_ESCAPE);
@@ -178,6 +193,7 @@ struct Check {
         resumeTick=s.authority.tick;
         require(s.authority.players[1].element==Element::Corruption,"restored guest circuit on host");
         require(s.authority.players[1].diver==Diver::Sable,"restored carbine on host");
+        if(insane)require(ranked(s.authority.players[1]),"restored guest ranks on host");
         tap(KEY_ESCAPE);tap(KEY_ONE);
         until([&]{return s.net.roster()==1;},"final visitor departure");
         leave(true);
@@ -203,7 +219,7 @@ struct Check {
         require(s.active&&s.online,"Connect button");
         until([&]{return s.ready&&s.net.connected();},"guest admission",35s);
         require(s.slot==1&&s.authority.players[1].active&&s.net.roster()==3,"guest in first seat");
-        require(s.authority.difficulty==Difficulty::Onslaught,"guest sees the host difficulty");
+        require(s.authority.difficulty==tier(),"guest sees the host difficulty");
         require(s.authority.players[0].diver==Diver::Rook && s.authority.players[1].diver==Diver::Sable,
                 "guest sees both fighters");
         const auto& players=s.authority.players;
@@ -227,6 +243,7 @@ struct Check {
         tap(KEY_W);
         require(!s.authority.tick,"guest movement cannot start combat");
         until([&]{return s.authority.tick>0;},"host start");
+        if(insane)require(ranked(s.authority.players[1]),"guest received ranked loadout");
         tap(KEY_THREE);
         until([&]{return s.authority.players[1].element==Element::Corruption&&
                           s.authority.players[0].element==Element::Fire;},"circuit acknowledgement");
@@ -239,6 +256,7 @@ struct Check {
         resumeTick=s.authority.tick;
         require(Clock::now()-departure<60s&&resumeTick&&seed==s.authority.seed&&
                 s.authority.players[1].element==Element::Corruption,"guest retains run, seat and circuit");
+        if(insane)require(ranked(s.authority.players[1]),"guest retained ranks after reconnect");
         until([&]{return s.authority.players[0].element==Element::Arc;},"host saw return");
         leave(false);
     }
@@ -247,7 +265,9 @@ struct Check {
 
 int main(int argc,char** argv) {
     try {
-        const auto mode=argc==6?std::string_view(argv[5]):std::string_view{};
+        auto mode=argc==6?std::string_view(argv[5]):std::string_view{};
+        const bool insane=mode=="--insane-relay" || mode=="--insane-loopback" || mode=="--insane-internet";
+        if(insane)mode=mode=="--insane-relay"?"--relay":mode=="--insane-loopback"?"--loopback":"--internet";
         const bool internet=mode=="--internet" || mode=="--relay";
         require((argc==5||argc==6)&&std::string_view(argv[3])=="--out"&&
                 (argc==5||mode=="--loopback"||(internet && internetAvailable())),"arguments");
@@ -276,7 +296,7 @@ int main(int argc,char** argv) {
         {
             auto session=std::make_unique<Session>(options,false);
             session->relayOnlyForTest=mode=="--relay";
-            Check check{*session,handoff,internet};
+            Check check{*session,handoff,internet,insane};
             PlayAutomationEvent({0,7,{875,250,0,0}});check.frame();check.frame();
             require(session->ui.screen==UiScreen::Title,"title startup");
             if(host)check.offer();else check.accept();
@@ -287,7 +307,8 @@ int main(int argc,char** argv) {
             report<<"{\"passed\":true,\"role\":\""<<(host?"offer":"accept")<<"\",\"loopback\":"
                   <<(options.loopback?"true":"false")<<",\"compatibility\":"<<unsigned(ML_GAME_BUILD)
                   <<",\"direct\":"<<int(check.sawDirect)<<",\"relay\":"<<int(check.sawRelay)
-                  <<",\"difficulty\":\"Onslaught\""
+                  <<",\"difficulty\":\""<<difficultyName(check.tier())<<"\""
+                  <<",\"verifiedGuestRanks\":"<<(insane?13:0)
                   <<",\"hostKit\":\"Furnace\",\"hostSwap\":2,\"guestKit\":\"Ambush\",\"guestSwap\":1,\"theme\":\"Glass Reach\""
                   <<",\"hostDiver\":\"Rook\",\"guestDiver\":\"Sable\",\"seed\":"<<check.seed<<",\"seat\":1,\"lobbyTick\":0,\"resumeTick\":"<<check.resumeTick
                   <<",\"copyCount\":"<<writes<<",\"pasteCount\":"<<reads<<",\"frames\":"<<session->drawn<<"}\n";

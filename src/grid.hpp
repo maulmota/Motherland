@@ -103,7 +103,8 @@ constexpr std::uint8_t installedDrives(const GridState& g,std::uint32_t seed) {
     return driveBit(rack[0])|driveBit(rack[1]);
 }
 constexpr unsigned heatInterval(Difficulty d) {
-    constexpr unsigned seconds[]{0,50,40,32};
+    constexpr unsigned seconds[]{0,50,40,32,32};
+    static_assert(std::size(seconds)==difficultyCount);
     return 60u*seconds[validDifficulty(d)?unsigned(d):1u];
 }
 inline constexpr int maxHeat=6;

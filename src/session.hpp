@@ -4,6 +4,7 @@
 #include "targeting.hpp"
 #include "rewards.hpp"
 #include "expedition_records.hpp"
+#include "run_history.hpp"
 #include "route_report.hpp"
 #include "aftermath.hpp"
 #include "audio.hpp"
@@ -40,6 +41,7 @@ struct Session {
     Preferences prefs;
     Career career;
     ExpeditionRecords records;
+    RunHistory history;
     bool recordsOK{};
     Clock::time_point recordRetry{};
     // A solo game between visits cannot replace the guest's receipt.
@@ -102,6 +104,10 @@ struct Session {
         if(!opts.mix.empty() && !mixer.beginCapture(opts.mix))throw std::runtime_error("Cannot open the offline mix");
         if(useProfile){
             prefs.load();
+            // Never include render, benchmark or capture sessions as human play.
+            if(!opts.frames && !opts.timing && !opts.audioCheck && !opts.waitForGuest &&
+               opts.stream.empty() && opts.mix.empty() && opts.shots.empty() && opts.events.empty())
+                history.configure(storage());
             careerOK=career.load(storage()/"career.dat");
             recordsOK=records.load(storage());
             if(!recordsOK)ui.notify("Expedition records unreadable. This session will stay in memory.");
@@ -144,6 +150,7 @@ struct Session {
         }
     }
     ~Session(){
+        history.finish();
         if(cursorHidden)ShowCursor();
         if(useProfile && !pilot && recordsOK && records.dirty() && !records.save())
             TraceLog(LOG_WARNING,"Expedition records could not be saved.");
@@ -160,7 +167,7 @@ struct Session {
             (online && ready && !net.hosting())?float(secondsSince(lastSnapshot)):0.f,net.dedicated()||remoteResults,net.startParty(),&career,remoteResults,justUnlocked,unlockedSwaps,pilot||opts.autopilot,prefs.motion,
             remoteResults && authority.phase==RunPhase::Victory && net.canResume(),remoteResults && returning,
             useProfile && !pilot ? &records : nullptr,
-            linked,internet.invite(),internet.status(),internet.failed()};
+            linked,internet.invite(),internet.status(),internet.failed(),history.enabled()};
     }
     void resetPresentation(){
         remoteResults=returning=false;proceed=false;finishTicks=endHold=0;
@@ -187,7 +194,10 @@ struct Session {
     void beginDistrict(bool crossing){
         justUnlocked=false;unlockedSwaps=0;
         rewards.enter(sim->state,slot,false,crossing);
-        if(useProfile && !pilot)records.enter(sim->state,slot,false,crossing);
+        if(useProfile && !pilot){
+            records.enter(sim->state,slot,false,crossing);
+            history.enter(sim->state,slot,online?RunRole::Host:RunRole::Solo,crossing);
+        }
         authority=shown=sim->state;
         pilotAim=shown.players[slot].yaw;
         if(online)net.publish(authority);
@@ -210,6 +220,9 @@ struct Session {
     }
     void award(const State& data){
         if(pilot || opts.autopilot || !useProfile || slot<0 || slot>=MaxPlayers)return;
+        // Guests arrive here once per accepted host snapshot. Local play
+        // arrives once per fixed step, before the display interpolates poses.
+        history.observe(data,slot,online && history.enabled()?net.ping():0);
         records.observe(data,slot);
         if(!careerOK)return;
         const auto d=data.players[slot].diver;
@@ -221,7 +234,8 @@ struct Session {
         if(!career.save(storage()/"career.dat"))
             ui.notify("Progress is in memory. The game will retry saving.");
     }
-    void title(){
+    void title(RunExit reason=RunExit::Abandoned){
+        history.finish(reason);
         active=online=ready=pilot=awaitingLink=false;slot=-1;sim.reset();net.close();internet.close();address.clear();resetPresentation();
         ui.toTitle();
     }
@@ -245,6 +259,17 @@ struct Session {
             case UiAction::Title:title();break;
             case UiAction::Quit:quit=true;break;
             case UiAction::Mute:prefs.mute=!prefs.mute;changed=true;break;
+            case UiAction::RunHistory:{
+                const bool enable=!history.enabled();
+                if(!history.setEnabled(enable)){
+                    ui.notify("Could not change local run history.");
+                    break;
+                }
+                if(enable && ready && !pilot && !terminal(authority))
+                    history.enter(authority,slot,!online?RunRole::Solo:sim?RunRole::Host:RunRole::Guest);
+                ui.notify(enable?"Run history on. Saved only on this device.":"Run history off. Previous reports kept.");
+                break;
+            }
             case UiAction::Fullscreen:
 #ifdef __APPLE__
                 ToggleFullscreen();
@@ -271,7 +296,7 @@ struct Session {
                 }
                 break;
             case UiAction::Restart:
-                if(!online||net.hosting())localRun({});
+                if(!online||net.hosting()){history.finish(RunExit::Restarted);localRun({});}
                 break;
             case UiAction::Host:
                 net.close();internet.close();awaitingLink=false;address.clear();
@@ -326,7 +351,7 @@ struct Session {
             internet.poll();
             if(!sim && internet.failed()){
                 const auto why=internet.status();
-                lost=true;title();ui.screen=UiScreen::Join;ui.notify(why);
+                lost=true;title(RunExit::Disconnected);ui.screen=UiScreen::Join;ui.notify(why);
                 if(opts.hidden)quit=true;
                 return;
             }
@@ -365,7 +390,7 @@ struct Session {
             auto why=std::string(net.status());
             TraceLog(LOG_WARNING,"Connection ended: %s",why.c_str());
             const bool guestForm=!sim;
-            lost=true;title();
+            lost=true;title(RunExit::Disconnected);
             if(guestForm)ui.screen=UiScreen::Join; // Form retains the invite in memory for a retry.
             ui.notify(why.empty()?"Connection ended":why);
             if(opts.hidden)quit=true;
@@ -382,7 +407,10 @@ struct Session {
                 if(vacated)sim->setRoster(std::uint8_t(mask & ~vacated),resumed,net.party(),net.alternates(),dropped);
                 sim->setRoster(mask,resumed,net.party(),net.alternates());
                 authority=shown=sim->state;
-                if(useProfile && !pilot)records.observe(authority,slot);
+                if(useProfile && !pilot){
+                    records.observe(authority,slot);
+                    history.observe(authority,slot);
+                }
                 authority.eventCount=shown.eventCount=0;
                 observe(authority);
             }
@@ -401,7 +429,10 @@ struct Session {
             const bool resumed=(!ready || returned) && net.resumed();
             const auto missed=net.missedClears();
             guestRewards.enter(packet,slot,resumed,crossing,net.epoch(),missed);
-            if(useProfile && !pilot)records.enter(packet,slot,resumed,crossing,net.epoch(),missed);
+            if(useProfile && !pilot){
+                records.enter(packet,slot,resumed,crossing,net.epoch(),missed);
+                history.enter(packet,slot,RunRole::Guest,crossing,resumed);
+            }
             justUnlocked=false;unlockedSwaps=0;
             setupMap(packet.seed);epoch=net.epoch();
             initialTicks=int(packet.tick);ready=true;clock=float(packet.tick)*TickDt;
@@ -633,6 +664,7 @@ struct Session {
         if(active && ready && !pauseSolo) advance(dt,focused);
         else {accumulator=0;controls.clear();}
         if(useProfile){
+            if(history.takeFailure())ui.notify("Run history could not be saved. Your progress is separate.");
             // A second running client may be saving its own clear. Never
             // wait for that writer during combat or report it every frame.
             if(!pilot && recordsOK && records.dirty() && begin>=recordRetry){

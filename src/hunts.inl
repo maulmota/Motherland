@@ -20,7 +20,7 @@
     int huntPace(const Enemy& e) const {
         constexpr int adjustment[]{-5,0,2,4};
         return 2*e.stage + int(std::min(extraDepth(s.depth)/2u,3u))
-            + adjustment[validDifficulty(s.difficulty) ? unsigned(s.difficulty) : 1u];
+            + adjustment[directorTier()];
     }
 
     Move attackMove(const Enemy& e, int variant) const {

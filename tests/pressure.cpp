@@ -90,7 +90,7 @@ int main(int argc,char** argv) {
     std::puts("run,hero,alt,difficulty,depth,seed,result,sector,ticks,kills,peak,peakTick,ticks40,group,queue,hazards,events,signature,ultimates,links,firstHurt,lowHp,hp,renown,medianUs,p95Us,p99Us,jammed,answered,operatorPeak,operatorTick");
     bool ok=true;
     for(unsigned n=0;n<count;++n)
-        for(auto tier:{Difficulty::Story,Difficulty::Standard,Difficulty::Onslaught,Difficulty::Cataclysm})
+        for(auto tier:{Difficulty::Story,Difficulty::Standard,Difficulty::Onslaught,Difficulty::Cataclysm,Difficulty::Insane})
             for(auto hero:{Diver::Vesper,Diver::Rook,Diver::Sable})for(bool alternate:{false,true})
                 if(!measure(start+n,hero,alternate,tier,districts))ok=false;
     return ok?0:1;

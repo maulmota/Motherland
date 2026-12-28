@@ -194,7 +194,7 @@
         shot.element=p.element;
         shot.pressure=pressure;
         shot.siphon=motor[slot].siphon;
-        shot.boost=has(p,Boon::HighVoltage)?1.45f:1.f;
+        shot.boost=1.f+boonFraction(p,Boon::HighVoltage);
         shot.damage=(90.f+31.f*float(pressure))*shot.boost+p.shield;
         shot.born=s.tick;
 

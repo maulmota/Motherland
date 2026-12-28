@@ -633,13 +633,16 @@ void previewsAndRejections() {
     for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable}) {
         // Primary, dash, secondary and ultimate must respond on the same
         // command as the authority. No events or resource changes may leak.
-        for (int button=0; button<4; ++button) {
+        for (int rank=1; rank<=3; ++rank) for (int button=0; button<4; ++button) {
             Sim sim(map,d,button%2!=0);
             auto& world = sim.state;
             world.eventCount = 0;
             auto& p = world.players[0];
             p.boons = (1u<<unsigned(Boon::Adrenaline)) | (1u<<unsigned(Boon::Slipstream))
                     | (1u<<unsigned(Boon::HeatSink)) | (1u<<unsigned(Boon::Purge));
+            for (auto b : {Boon::Adrenaline,Boon::Slipstream,Boon::HeatSink})
+                p.bonusRanks[unsigned(b)] = std::uint8_t(rank-1);
+            p.bonusRanks[unsigned(Boon::Purge)] = std::uint8_t(std::min(rank,2)-1);
             p.afflictions = {.075f,.07f,.1f,0.f};
             p.ultimate=100.f;
             const Player acknowledged=p;
@@ -664,12 +667,40 @@ void previewsAndRejections() {
                 CHECK(std::abs(body.phase-p.phase)<.0002f && dist(body.pos,p.pos)<.0002f);
                 CHECK(dist(dir(body.yaw),dir(p.yaw))<.0001f);
                 CHECK(body.afflictions==acknowledged.afflictions && body.hp==acknowledged.hp);
+                CHECK(body.boons==acknowledged.boons && body.bonusRanks==acknowledged.bonusRanks);
                 CHECK(body.castCd==0 && body.dashCd==0 && body.energy==acknowledged.energy);
                 CHECK(body.invuln==acknowledged.invuln && body.ultimate==100.f && body.shield==acknowledged.shield);
             }
             const auto m = view.metrics();
             CHECK(m.predictedActions==1 && !m.confirmedActions && !m.hardSnaps);
         }
+    }
+
+    // A single curse grants just enough energy for a buffered power at
+    // Purge II. The projected pose can spend it, the guest HUD must wait.
+    for (int rank : {1,2}) {
+        Sim sim(map,Diver::Sable);
+        auto& p=sim.state.players[0];
+        p.boons=1u<<unsigned(Boon::Purge);
+        p.bonusRanks[unsigned(Boon::Purge)]=std::uint8_t(rank-1);
+        p.energy=33;
+        p.risk=5; // No passive regeneration across the threshold.
+        p.afflictions[0]=2.f;
+        GuestView view;
+        view.receive(sim.state,0,0);
+        view.sample(map,0);
+        for (int tick=1; tick<=14; ++tick) {
+            Input c{};
+            c.dash=tick==1;
+            c.cast=tick==8;
+            view.submit(c,tick);
+            sim.step({c});
+            const auto shown=view.sample(map,TickDt).players[0];
+            CHECK(shown.action==p.action && std::abs(shown.phase-p.phase)<.0002f);
+            CHECK(shown.energy==33 && shown.afflictions[0]==2.f && shown.castCd==0);
+        }
+        CHECK(p.action==(rank==1 ? Action::Idle : Action::Cast));
+        CHECK(p.energy==(rank==1 ? 38.f : 1.f));
     }
 
     // A dead uplink with a live downstream must still retire unconfirmed

@@ -3,6 +3,7 @@
 // start, focus, every hand, pause and restart go through raylib's input queue.
 static void crewFlow(Options& opts) {
     opts.menu=true;
+    if(opts.width && opts.height)SetWindowSize(opts.width,opts.height);
     auto desktop=std::make_unique<Session>(opts,false);
     auto& s=*desktop;
     s.rng.seed(26122026);
@@ -37,7 +38,7 @@ static void crewFlow(Options& opts) {
     tap(KEY_ENTER);
     check(s.ui.screen==UiScreen::Gallery && !s.active,"Solo opens the diver gallery");
     tap(KEY_ONE);
-    tap(KEY_G);tap(KEY_G);
+    tap(KEY_G);shot("one-ally");tap(KEY_G);
     shot("gallery");
     tap(KEY_ENTER);
     check(s.ready && s.sim && !s.online && run.difficulty==Difficulty::Story &&
@@ -111,8 +112,16 @@ static void crewFlow(Options& opts) {
             tap(KEY_Q);shot("weapon");
             check(hero.choosing && hero.mutation==Mutation::None && hero.scrap==bank,
                   "Q previews the second mod without claiming the hand");
+        } else if(room==1){
+            tap(KEY_I);shot("details");tap(KEY_THREE);tap(KEY_ESCAPE);
+            check(hero.choosing && s.ui.screen==UiScreen::Playing && hero.level==level,
+                  "run details consume number keys and Escape returns to the hand");
         } else if(room==3){
             check(canTrade(1,bank,core,hero.fused),"the four clears fund a reactor upgrade");
+            tap(KEY_SPACE);tap(KEY_DOWN);tap(KEY_DOWN);shot("browse");
+            tap(KEY_ESCAPE);
+            check(s.ui.screen==UiScreen::Playing && hero.choosing && hero.scrap==bank,
+                  "cancelling the market keeps the card and wallet intact");
             tap(KEY_E);shot("market");
             check(hero.choosing && hero.reactor==core && hero.scrap==bank,
                   "previewing the reactor leaves the wallet and equipment unchanged");

@@ -5,7 +5,7 @@
         const bool fire = elem==Element::Fire;
         const Vec2 aim = castTarget(p);
         const float radius = lightning ? 5.2f : fire ? 3.9f : 4.7f;
-        const float boost = has(p,Boon::HighVoltage) ? 1.45f : 1;
+        const float boost = 1.f+boonFraction(p,Boon::HighVoltage);
         const float damage = (lightning ? 69.0f : fire ? 55.0f : 38.0f)*boost;
         event(EventKind::Cast,elem,p.pos,aim,radius,slot);
         event(EventKind::Blast,elem,p.pos,aim,radius,slot);
@@ -24,7 +24,9 @@
     // Weapon traces are straight. The movement solver slides along walls,
     // which would let a shot or a piston impact turn around a corner.
     float strikeDamage(int slot, float base) const {
-        return base*(has(s.players[slot],Boon::Teeth) ? 1.25f : 1)*(motor[slot].boosted ? 1.65f : 1);
+        const auto& p=s.players[slot];
+        const float counter=motor[slot].boosted ? boonFraction(p,Boon::Counterpulse) : 0.f;
+        return base*(1.f+boonFraction(p,Boon::Teeth))*(1.f+counter);
     }
 
     // Each hero resolves in turn. Share one allowance across their direct
@@ -46,12 +48,13 @@
 
     void aftershock(int slot, Vec2 origin, float radius, float damage) {
         const Player& p = s.players[slot];
+        const float wave = damage*boonFraction(p,Boon::Aftershock);
         event(EventKind::Blast,p.element,origin,origin,radius,slot);
         for (int i=0; i<s.enemyCount; ++i) {
             const Enemy& e = s.enemies[i];
             if (e.hp>0 && lengthSq(e.pos-origin)<squared(radius+e.radius) && map.clearSegment(origin,e.pos)) {
                 const int start = s.eventCount;
-                hit(i,slot,damage*.43f,p.element,origin,.18f,5.f);
+                hit(i,slot,wave,p.element,origin,.18f,5.f);
                 limitContacts(start);
             }
         }
@@ -64,7 +67,7 @@
         const unsigned pressure = power ? std::exchange(p.charge,std::uint8_t{}) : 0;
         const float radius = power ? 3.55f+.65f*float(pressure)
                                    : 2.8f+.5f*(p.reach-diverReach(p.diver));
-        const float boost = has(p,Boon::HighVoltage) ? 1.45f : 1;
+        const float boost = 1.f+boonFraction(p,Boon::HighVoltage);
         const float damage = power ? (90.f+31.f*float(pressure))*boost
                                    : strikeDamage(slot,p.alternate ? 69.6f : 87.f);
         const auto brace = pressure ? masteryMark(slot,centre) : 0u;
@@ -82,9 +85,8 @@
             if (e.hp<=0 || lengthSq(e.pos-centre)>squared(radius+e.radius)
                 || !map.clearSegment(centre,e.pos)) continue;
             const int start = s.eventCount;
-            hit(i,slot,damage,p.element,centre,power ? .68f : .36f,
-                power && p.element==Element::Corruption ? 0.f : power ? 10.f : 6.f);
-            if(!power)primaryContact(slot,i,damage);
+            if (power) hit(i,slot,damage,p.element,centre,.68f,p.element==Element::Corruption ? 0.f : 10.f);
+            else primaryContact(slot,i,damage,centre,.36f,6.f);
             if (!power && p.alternate && p.element!=Element::Fire && e.hp>0) ignite(i,slot,centre);
             if (!struck && p.element==Element::Arc) arc(i,slot,damage*.49f);
             limitContacts(start);
@@ -138,9 +140,8 @@
         for (int i=0; i<s.enemyCount; ++i) {
             if (!pellets[i] || s.enemies[i].hp<=0) continue;
             const int start = s.eventCount;
-            hit(i,slot,pellet*float(pellets[i]),p.element,p.pos,
-                finisher ? .24f : .08f,finisher ? 4.5f : 1.8f);
-            primaryContact(slot,i,pellet*float(pellets[i]),i==first);
+            primaryContact(slot,i,pellet*float(pellets[i]),p.pos,
+                           finisher ? .24f : .08f,finisher ? 4.5f : 1.8f,i==first);
             heal(p,0,finisher ? 7.5f : 5.f);
             if (p.charge<3) ++p.charge;
             limitContacts(start);
@@ -161,7 +162,7 @@
         const bool finisher = !power && p.combo==2;
         const bool pierce = power || finisher;
         const unsigned cells = power ? std::exchange(p.charge,std::uint8_t{}) : 0;
-        const float damage = power ? (78.f+25.f*float(cells))*(has(p,Boon::HighVoltage) ? 1.45f : 1)
+        const float damage = power ? (78.f+25.f*float(cells))*(1.f+boonFraction(p,Boon::HighVoltage))
                                    : strikeDamage(slot,finisher ? 49.f : 28.f);
         const auto trace = traceRail(s,map,p,power,finisher,cells);
         const int count = trace.count;
@@ -174,10 +175,9 @@
             const int i = line[n].index;
             if (s.enemies[i].hp<=0) continue;
             const int start = s.eventCount;
-            hit(i,slot,damage,p.element,p.pos,power ? .52f : finisher ? .24f : .08f,
-                power ? 9.f : finisher ? 4.5f : 1.8f);
-            if (!power) {
-                primaryContact(slot,i,damage,n==0);
+            if (power) hit(i,slot,damage,p.element,p.pos,.52f,9.f);
+            else {
+                primaryContact(slot,i,damage,p.pos,finisher ? .24f : .08f,finisher ? 4.5f : 1.8f,n==0);
                 heal(p,0,finisher ? 7.5f : 5.f);
                 if (p.charge<3) ++p.charge;
             }
@@ -226,9 +226,7 @@
             const float stun = hammer ? .30f : finisher ? .25f : .11f;
             const float life = e.hp;
             const int contact = s.eventCount;
-            hit(i,slot,damage,p.element,p.pos,stun,hammer ? 5.f : finisher ? 8.f : 3.1f);
-            if(!hammer)masteryBlade(slot,i,contact);
-            primaryContact(slot,i,damage);
+            primaryContact(slot,i,damage,p.pos,stun,hammer ? 5.f : finisher ? 8.f : 3.1f);
             heal(p,0,finisher ? 7.5f : 5.0f);
             if (p.alternate && hammer && p.element!=Element::Fire && e.hp>0) ignite(i,slot,p.pos);
             if (!m.linked) {
@@ -413,7 +411,7 @@
         const int length = p.diver==Diver::Rook ? 2 : 3;
         p.combo = p.chain>0 ? (p.combo+1)%length : 0;
         p.phase = p.chain = 0;
-        p.duration = diverAttackTime(p.diver,p.combo)/(has(p,Boon::Adrenaline) ? 1.15f : 1);
+        p.duration = primaryDuration(p);
         p.yaw = aim;
         m.repeating=m.attackHeld && m.requestCut<=0;
         m.priorProc=p.procMask;
@@ -436,7 +434,7 @@
         p.phase = 0;
         p.duration = diverDashTime(p.diver);
         p.invuln = std::max(p.duration+.06f,p.invuln);
-        p.dashCd = diverDashCd(p.diver)*(has(p,Boon::Slipstream) ? .65f : 1)*(p.risk==1 ? 1.35f : 1);
+        p.dashCd = dashCooldown(p);
         m.requestDash = 0;
         m.dashDir = lengthSq(move)>0.04f ? normalized(move) : dir(aim);
         p.yaw = yaw(m.dashDir);
@@ -471,7 +469,7 @@
         if (overdrive) p.ultimate = 0;
         else {
             p.energy = std::max(0.0f,p.energy-diverCastCost(p.diver));
-            p.castCd = diverCastCd(p.diver)*(has(p,Boon::HeatSink) ? .7f : 1);
+            p.castCd = powerCooldown(p);
         }
         p.yaw = aim;
         m.requestCast = 0;
@@ -580,9 +578,9 @@
             if(p.phase>=1.f && linked(p.boons,Boon::Slipmine))armMine(slot);
             if (hammer && p.altMobility() && old<.4f && p.phase>=.4f && dist(before,p.pos)>.01f)
                 field(HazardKind::Fire,Element::Fire,p.pos,p.pos,1.5f,1.8f,6.f,0,slot);
-            const bool ghost = has(p,Boon::GhostBlade);
+            const float ghost = float(boonPower(p,Boon::GhostBlade));
             const bool phaseCut = p.altMobility() && p.diver==Diver::Vesper;
-            if (hammer || phaseCut || ghost) {
+            if (hammer || phaseCut || ghost>0) {
                 for (int i=0; i<s.enemyCount; ++i) {
                     const Enemy& e = s.enemies[i];
                     if (e.hp<=0 || brain[i].struck[slot]==m.cutId
@@ -590,7 +588,7 @@
                         || !map.clearSegment(p.pos,e.pos)) continue;
                     brain[i].struck[slot] = m.cutId;
                     const int start = s.eventCount;
-                    hit(i,slot,(hammer ? 14.f : phaseCut ? 26.f : 0.f)+(ghost ? 33.f : 0.f),p.element,before,
+                    hit(i,slot,(hammer ? 14.f : phaseCut ? 26.f : 0.f)+ghost,p.element,before,
                         hammer ? .32f : .25f,hammer ? 11.f : 3.1f);
                     limitContacts(start);
                 }

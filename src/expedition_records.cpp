@@ -4,6 +4,7 @@
 #include <chrono>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <string>
 #include <system_error>
 #include <fcntl.h>
@@ -21,7 +22,8 @@ namespace expedition_detail {
 namespace fs=std::filesystem;
 using U32=std::uint32_t;
 constexpr U32 limit=std::numeric_limits<U32>::max();
-static_assert(MaxPlayers==4 && std::size(imprintPairs)==12);
+static_assert(MaxPlayers==4 && difficultyCount==5 && unsigned(Difficulty::Insane)==4);
+static_assert(std::size(imprintPairs)==15 && boonCount==30);
 
 int partySize(const State& s) {
     return int(std::count_if(s.players.begin(),s.players.end(),[](const Player& p){return p.active;}));
@@ -31,19 +33,34 @@ void improve(Best& best,U32 depth,U32 ticks) {
     if(ticks && (!best.ticks || ticks<best.ticks))best.ticks=ticks;
 }
 
-// Fixed little-endian layout, independent of compiler padding. Changing
-// the twelve pair identities or their order requires a new file version.
-constexpr std::array<unsigned char,8> header{'M','L','E','X',1,0,0,0};
-using Bytes=std::array<unsigned char,header.size()+48*8+6*2+4>;
-U32 checksum(const Bytes& b) {
+void merge(Table& dest,const Table& src) {
+    for(std::size_t i=0;i<dest.best.size();++i)
+        improve(dest.best[i],src.best[i].depth,src.best[i].ticks);
+    for(std::size_t i=0;i<dest.pairs.size();++i)dest.pairs[i]|=src.pairs[i];
+}
+
+// Fixed little-endian layouts. V2 appends one difficulty within each
+// diver's block and keeps the first twelve pair bits in their original order.
+struct Format {
+    const char* filename;
+    std::array<unsigned char,8> header;
+    unsigned levels,links;
+    constexpr std::size_t size() const {
+        return header.size()+Table::divers*(levels*MaxPlayers*8+2*2)+4;
+    }
+};
+constexpr Format legacy{"expeditions.dat",{'M','L','E','X',1,0,0,0},4,12};
+constexpr Format current{"expeditions-v2.dat",{'M','L','E','X',2,0,0,0},difficultyCount,std::size(imprintPairs)};
+using Bytes=std::array<unsigned char,current.size()>;
+U32 checksum(std::span<const unsigned char> b) {
     U32 value=2166136261u;
     for(std::size_t i=0;i<b.size()-4;++i)value=(value^b[i])*16777619u;
     return value;
 }
 Bytes encode(const Table& t) {
     Bytes b{};
-    std::copy(header.begin(),header.end(),b.begin());
-    auto at=header.size();
+    std::copy(current.header.begin(),current.header.end(),b.begin());
+    auto at=current.header.size();
     auto put=[&](U32 word,int n){
         for(int i=0;i<n;++i)b[at++]=static_cast<unsigned char>(word>>(8*i));
     };
@@ -52,39 +69,52 @@ Bytes encode(const Table& t) {
     put(checksum(b),4);
     return b;
 }
-bool read(const fs::path& file,Table& t,bool allowMissing) {
+bool read(const fs::path& file,const Format& format,Table& t,bool allowMissing) {
     std::error_code ec;
     const auto status=fs::symlink_status(file,ec);
     if(status.type()==fs::file_type::not_found)return allowMissing;
     if(ec || !fs::is_regular_file(status))return false;
-    Bytes b{};
+    Bytes storage{};
+    auto b=std::span(storage).first(format.size());
     std::ifstream in(file,std::ios::binary);
     if(!in.read(reinterpret_cast<char*>(b.data()),std::streamsize(b.size())) ||
        in.peek()!=std::char_traits<char>::eof() || in.bad() ||
-       !std::equal(header.begin(),header.end(),b.begin()))return false;
-    auto at=header.size();
+       !std::equal(format.header.begin(),format.header.end(),b.begin()))return false;
+    auto at=format.header.size();
     auto take=[&](int n){
         U32 word{};
         for(int i=0;i<n;++i)word|=U32(b[at++])<<(8*i);
         return word;
     };
     Table result{};
-    for(auto& best:result.best){
-        best={take(4),take(4)};
-        if(best.ticks && (best.depth<4 || best.ticks<4 || best.ticks==limit))return false;
+    for(unsigned d=0;d<Table::divers;++d){
+        for(unsigned i=0;i<format.levels*MaxPlayers;++i){
+            auto& best=result.best[d*Table::perDiver+i];
+            best={take(4),take(4)};
+            if(best.ticks && (best.depth<4 || best.ticks<4 || best.ticks==limit))return false;
+        }
     }
     for(std::size_t i=0;i<result.pairs.size();++i) {
         const auto bits=take(2);
-        if(bits>=1u<<std::size(imprintPairs))return false;
+        if(bits>=1u<<format.links)return false;
         if(bits){
-            constexpr auto perDiver=4*MaxPlayers;
-            const auto first=result.best.begin()+(i/2)*perDiver;
-            if(std::none_of(first,first+perDiver,[](const Best& b){return b.depth>=4;}))return false;
+            const auto first=result.best.begin()+(i/2)*Table::perDiver;
+            if(std::none_of(first,first+Table::perDiver,[](const Best& b){return b.depth>=4;}))return false;
         }
         result.pairs[i]=static_cast<std::uint16_t>(bits);
     }
     if(take(4)!=checksum(b))return false;
     t=result;
+    return true;
+}
+
+// Import later clears from 0.6.3 too. Validate each file independently so
+// a win in one cannot legitimize an impossible collection in the other.
+bool readProfile(const fs::path& directory,Table& data) {
+    Table old{};
+    if(!read(directory/legacy.filename,legacy,old,true) ||
+       !read(directory/current.filename,current,data,true))return false;
+    merge(data,old);
     return true;
 }
 
@@ -127,7 +157,7 @@ bool replace(const fs::path& file,const Table& table) {
     out.write(reinterpret_cast<const char*>(b.data()),std::streamsize(b.size()));
     out.close();
     Table check{};
-    if(out && read(stage,check,false) && check==table){
+    if(out && read(stage,current,check,false) && check==table){
         fs::rename(stage,file,ec);
         if(!ec)return true;
     }
@@ -138,29 +168,27 @@ bool replace(const fs::path& file,const Table& table) {
 
 bool ExpeditionRecords::load(const std::filesystem::path& directory) {
     if(dirty_)return false;
-    file.clear();
-    const auto path=directory/"expeditions.dat";
+    profile.clear();
     expedition_detail::Table data{};
-    if(directory.empty() || !expedition_detail::read(path,data,true))return false;
+    if(directory.empty() || !expedition_detail::readProfile(directory,data))return false;
     local={};guest={};remote=false;
     rows=data;
-    file=path;
+    profile=directory;
     return true;
 }
 
 bool ExpeditionRecords::save() {
     if(!dirty_)return true;
-    if(file.empty())return false;
+    if(profile.empty())return false;
     std::error_code ec;
-    std::filesystem::create_directories(file.parent_path(),ec);
+    std::filesystem::create_directories(profile,ec);
     if(ec)return false;
-    expedition_detail::Writer writer(file);
+    // Use the same lease as 0.6.3, but only ever replace the V2 file.
+    expedition_detail::Writer writer(profile/expedition_detail::legacy.filename);
     expedition_detail::Table merged{};
-    if(!writer || !expedition_detail::read(file,merged,true))return false;
-    for(std::size_t i=0;i<merged.best.size();++i)
-        expedition_detail::improve(merged.best[i],rows.best[i].depth,rows.best[i].ticks);
-    for(std::size_t i=0;i<merged.pairs.size();++i)merged.pairs[i]|=rows.pairs[i];
-    if(!expedition_detail::replace(file,merged))return false;
+    if(!writer || !expedition_detail::readProfile(profile,merged))return false;
+    expedition_detail::merge(merged,rows);
+    if(!expedition_detail::replace(profile/expedition_detail::current.filename,merged))return false;
     rows=merged;
     dirty_=false;
     return true;

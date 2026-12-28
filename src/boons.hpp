@@ -11,11 +11,68 @@ enum class Boon : std::uint8_t {
     Carapace, Slipstream, HeatSink, HighVoltage,
     GhostBlade, OpenCircuit, Reclaim, Counterpulse, Adrenaline,
     Detonator, Slipmine, Lifeline, FluxShield, Feedback, GravityWell, Execute, Purge, Echo,
+    Rivet, Slipguard, Shrapnel, Isolation, Backlash, Capacitor,
     Count
 };
 inline constexpr int boonCount = static_cast<int>(Boon::Count);
 
-inline constexpr int imprintCapacity=8;
+inline constexpr int imprintCapacity=boonCount;
+inline constexpr std::uint32_t salvageReward=5;
+static_assert(boonCount<32);
+
+// Each row is the cumulative value at ranks 1-5. Distances for Longwave
+// and Brushfire are centimetres. Zero ends a row. Keeping the display and
+// the simulation on the same curve prevents additive rounding drift.
+inline constexpr std::array<std::array<int,5>,boonCount> boonCurves{{
+    {9,16,21,25,28}, // Teeth
+    {35,60,80,95}, // Longwave
+    {22,33,40}, // Aftershock
+    {1,2,3}, // LightningRod
+    {230,320,380}, // Brushfire
+    {25,45,60}, // BloodRoot
+    {14,24,32,38}, // Carapace
+    {12,21,28}, // Slipstream
+    {10,18,24}, // HeatSink
+    {14,25,33,39}, // HighVoltage
+    {14,23,30}, // GhostBlade
+    {10,17,22}, // OpenCircuit
+    {1,2}, // Reclaim
+    {25,40,50}, // Counterpulse
+    {8,13,16}, // Adrenaline
+    {28,44,55}, // Detonator
+    {24,39,49}, // Slipmine
+    {25}, // Lifeline
+    {7,11,14}, // FluxShield
+    {7,10}, // Feedback
+    {4,5,6}, // GravityWell
+    {6,9}, // Execute
+    {5,8}, // Purge
+    {20,31,38}, // Echo
+    {22,34,42}, // Rivet
+    {5,8}, // Slipguard
+    {16,24,30}, // Shrapnel
+    {10,16,20}, // Isolation
+    {22,34,42}, // Backlash
+    {2,3,4}, // Capacitor
+}};
+constexpr int boonCap(Boon b) {
+    if(b>=Boon::Count)return 0;
+    int n=0;
+    for(int amount:boonCurves[unsigned(b)])if(amount)++n;
+    return n;
+}
+constexpr int boonValue(Boon b,int rank) {
+    const int cap=boonCap(b);
+    return !cap || rank<=0?0:boonCurves[unsigned(b)][(rank<cap?rank:cap)-1];
+}
+constexpr int attackSpeedBonus(int rank) {
+    return rank<=0?0:rank==1?6:rank==2?10:12;
+}
+constexpr int totalBoonRanks=[] {
+    int count=0;
+    for(int i=0;i<boonCount;++i)count+=boonCap(Boon(i));
+    return count;
+}();
 // The simulation and the selection UI share one pairing table. Each link is
 // derived from two installed bits. It has no network identity of its own.
 struct ImprintPair {
@@ -28,18 +85,21 @@ struct ImprintPair {
     }
 };
 inline constexpr ImprintPair imprintPairs[]{
-    {Boon::Teeth,      Boon::Adrenaline,   "Primary kills cut both cooldowns by 0.15 s."},
+    {Boon::Teeth,      Boon::Adrenaline,   "Primary kills cut both cooldowns by 0.08 s."},
     {Boon::Longwave,   Boon::LightningRod, "Chain lightning arcs back to the first target."},
     {Boon::Aftershock, Boon::HighVoltage,  "Powers also send a shockwave around you."},
     {Boon::Detonator,  Boon::Brushfire,    "Explosions leave burning ground."},
     {Boon::Slipmine,   Boon::GhostBlade,   "Drop a second mine where your dash ends."},
     {Boon::Lifeline,   Boon::Carapace,     "Reviving blasts nearby enemies away."},
-    {Boon::FluxShield, Boon::HeatSink,     "Breaking your shield resets your power."},
-    {Boon::Feedback,   Boon::Slipstream,   "Perfect dodges also reset your dash."},
+    {Boon::FluxShield, Boon::HeatSink,     "Breaking your shield halves power cooldown."},
+    {Boon::Feedback,   Boon::Slipstream,   "Perfect dodges also halve dash cooldown."},
     {Boon::GravityWell,Boon::OpenCircuit,  "Pulled enemies become cursed."},
     {Boon::Execute,    Boon::Reclaim,      "Executed enemies drop an energy cell."},
-    {Boon::Purge,      Boon::BloodRoot,    "Each curse cleared also heals 12 life."},
-    {Boon::Echo,       Boon::Counterpulse, "The first strike after a dash also echoes."}
+    {Boon::Purge,      Boon::BloodRoot,    "Each curse cleared also heals life equal to energy."},
+    {Boon::Echo,       Boon::Counterpulse, "The first strike after a dash also echoes."},
+    {Boon::Rivet,      Boon::Slipguard,    "Perfect dodge primes the next Rivet hit."},
+    {Boon::Shrapnel,   Boon::Isolation,    "Shrapnel hits one more foe for half damage."},
+    {Boon::Backlash,   Boon::Capacitor,   "Charging from a cell also readies Backlash."}
 };
 static_assert(std::size(imprintPairs)*2==boonCount);
 constexpr const ImprintPair* pairFor(Boon b) {
@@ -51,51 +111,39 @@ constexpr bool linked(std::uint32_t installed,Boon b){
     return pair && pair->active(installed);
 }
 
-// Outside an offer the next expiry is still installed. On opening the hand the
-// host removes it exactly once. A redraw changes only the recovery options.
-struct ImprintPreview {
-    Boon outgoing{Boon::Count};
-    Boon partner{Boon::Count}; // only if a live link is affected
-    int restoreIndex{-1};     // zero-based card in this hand, or unavailable
-};
-constexpr ImprintPreview imprintPreview(const auto& p) {
-    if(p.retired>=Boon::Count)return {};
-    ImprintPreview result{p.retired};
-    const auto* pair=pairFor(p.retired);
-    if(!pair || !(p.boons & (1u<<unsigned(pair->other(p.retired)))))return result;
-    result.partner=pair->other(p.retired);
-    if(p.choosing)for(int i=0;i<int(p.choices.size());++i)
-        if(p.choices[i]==p.retired){result.restoreIndex=i;break;}
-    return result;
-}
-
 namespace boon_detail {
 struct Copy { const char* name; const char* description; };
 inline constexpr auto text = std::to_array<Copy>({
-    {"Sawtooth",      "Weapon hits deal 25% more damage."},
-    {"Longwave",      "Extend weapon range by 0.9 m."},
-    {"Aftershock",    "Finish a combo with a shockwave."},
-    {"Forked Current","Arc chains to two extra targets."},
-    {"Brushfire",     "Burning kills ignite nearby foes."},
-    {"Bloodroot",     "Double healing from Corruption."},
-    {"Carapace",      "Gain 35 max life and heal to full."},
-    {"Slipstream",    "Dash recharges 35% sooner."},
-    {"Heat Sink",     "Powers recharge 30% sooner."},
-    {"High Voltage",  "Powers deal 45% more damage."},
-    {"Ghost Blade",   "Your dash cuts through enemies."},
-    {"Open Circuit",  "Deal +30% to burning or cursed foes."},
-    {"Reclaim",       "Recover 4 life with every kill."},
-    {"Counterpulse",  "First strike after a dash deals +65%."},
-    {"Adrenaline",    "Move 20% faster. Attack 15% faster."},
-    {"Detonator",     "Every fifth kill explodes for 65."},
-    {"Slipmine",      "Dash leaves a timed shock mine."},
-    {"Lifeline",      "Survive one fatal blow per district."},
-    {"Flux Shield",   "Power casts grant 18 shield."},
-    {"Feedback",      "Perfect dodges reset power and add 15% ultimate."},
-    {"Gravity Well",  "Power casts pull light enemies inward."},
-    {"Execute",       "Finish non-bosses under 15% life."},
-    {"Purge",         "Dash cleanses and restores 12 energy per curse."},
-    {"Echo",          "Every third primary echoes for 45%."},
+    {"Sawtooth", "Increase primary weapon damage."},
+    {"Longwave", "Increase weapon reach."},
+    {"Aftershock", "Finish a combo with a shockwave."},
+    {"Forked Current", "Arc jumps to extra targets."},
+    {"Brushfire", "Burning kills ignite nearby foes."},
+    {"Bloodroot", "Increase healing from Corruption."},
+    {"Carapace", "Add maximum life. Heal only the increase."},
+    {"Slipstream", "Shorten dash cooldown."},
+    {"Heat Sink", "Shorten power cooldown."},
+    {"High Voltage", "Raise power damage."},
+    {"Ghost Blade", "Dash through enemies to cut them."},
+    {"Open Circuit", "Deal more damage to burning or cursed foes."},
+    {"Reclaim", "Kills heal you at most once per second."},
+    {"Counterpulse", "Boost the first weapon strike after a dash."},
+    {"Adrenaline", "Move and attack faster."},
+    {"Detonator", "Every fifth kill explodes."},
+    {"Slipmine", "Dash leaves a timed shock mine."},
+    {"Lifeline", "Survive one fatal hit per district."},
+    {"Flux Shield", "Power grants shield up to 32."},
+    {"Feedback", "Perfect dodge adds ultimate and halves power cooldown."},
+    {"Gravity Well", "Power pulls light foes inward."},
+    {"Execute", "Finish non-bosses below the threshold."},
+    {"Purge", "Dash cleanses and restores energy per curse."},
+    {"Echo", "Every third primary hits twice."},
+    {"Rivet", "Every fourth weapon hit on one foe deals bonus damage."},
+    {"Slipguard", "Perfect dodges grant shield up to 32."},
+    {"Shrapnel", "Weapon kills hit a second foe within 4 m."},
+    {"Isolation", "Weapon damage rises against a lone target."},
+    {"Backlash", "Losing life fires a shockwave every 2 s at most."},
+    {"Capacitor", "Energy cells add ultimate once every 2 s."},
 });
 static_assert(text.size() == boonCount);
 }

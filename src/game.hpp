@@ -72,7 +72,7 @@ struct Player {
     float phase{}, duration{}, chain{}; // phase 0..1, duration seconds, chain grace seconds
     float dashCd{}, castCd{}, invuln{}, hurt{}, revive{};
     bool choosing{}, redrawn{}; std::array<Boon,3> choices{};
-    Boon retired{Boon::Count}; // next expiry on a full rack, or the card removed for this hand, even after redraw
+    std::array<std::uint8_t,boonCount> bonusRanks{}; // copies after the first, indexed by Boon
     int level{1}, kills{}; float reach{3.3f}; uint32_t boons{}; // acquired boon bitmask
     PoseSource from{};
     Diver diver{Diver::Vesper};
@@ -97,6 +97,17 @@ struct Player {
     std::uint16_t pinTicks{};
     bool showcase{}; // Local menu pose only. Never enters packets or the simulation.
 };
+constexpr int boonRank(const Player& p,Boon b) {
+    if(b>=Boon::Count || !(p.boons & (1u<<unsigned(b))))return 0;
+    return 1+p.bonusRanks[unsigned(b)];
+}
+constexpr int boonPower(const Player& p,Boon b){return boonValue(b,boonRank(p,b));}
+constexpr int boonTotal(const Player& p) {
+    int n=0;
+    for(int i=0;i<boonCount;++i)n+=boonRank(p,Boon(i));
+    return n;
+}
+constexpr bool boonMaxed(const Player& p,Boon b){return boonRank(p,b)>=boonCap(b);}
 constexpr bool installed(const Player& p,Mutation m){
     return p.mutation==m || (p.fused && p.mutation!=Mutation::None &&
                             (diverMod(p.diver,false)==m || diverMod(p.diver,true)==m));

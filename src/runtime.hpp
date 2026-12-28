@@ -91,7 +91,7 @@ struct Options {
             else if(a=="--sites")siteMask=static_cast<std::uint8_t>(num(0,15));
             else if(a=="--difficulty"){
                 Difficulty tier{};
-                if(!parseDifficulty(value(),tier))throw std::runtime_error("Select --difficulty story, standard, onslaught or cataclysm");
+                if(!parseDifficulty(value(),tier))throw std::runtime_error("Select --difficulty story, standard, onslaught, cataclysm or insane");
                 difficulty=tier;
             }
             else if(a=="--diver"){
@@ -198,7 +198,7 @@ struct Preferences {
             unsigned kits{};
             if(f>>kits && kits<32768)pref.presets=kits;
             int tier{};
-            if(f>>tier && tier>=0 && tier<4)pref.difficulty=Difficulty(tier);
+            if(f>>tier && tier>=0 && tier<difficultyCount)pref.difficulty=Difficulty(tier);
             *this=pref;
         }
     }
