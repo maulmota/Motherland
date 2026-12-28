@@ -177,6 +177,42 @@ void twoDistricts(){
     assert(files[0].stem().string().substr(0,36)==files[1].stem().string().substr(0,36));
     assert(files[0].string().ends_with("-d1.json") && files[1].string().ends_with("-d2.json"));
 }
+void clockAndItems(){
+    TempProfile profile;
+    RunHistory h;
+    h.configure(profile.path);assert(h.setEnabled(true));
+    auto s=initial();
+    s.players[0].diver=Diver::Mote;
+    s.difficulty=Difficulty::InsaneIII;
+    s.runTicks=7200;
+    auto& p=s.players[0];p.items.copies[unsigned(ItemId::Foil)]=1;
+    h.enter(s,0,RunRole::Solo);
+    auto advance=[&](unsigned dt){s.tick+=dt;s.grid.ticks+=dt;s.runTicks+=dt;h.observe(s,0);};
+    advance(120);
+    s.room=RoomCount-1;s.skipped=RoomCount-1;
+    advance(1);
+    p.items.copies[unsigned(ItemId::Husk)]=2;
+    p.items.focus=LootFocus::Brawl;
+    s.phase=RunPhase::Victory;
+    advance(90);
+    const auto data=one(h,profile);
+    assert(has(data,"\"lootFocus\":\"Brawl\""));
+    assert(has(data,"\"runTicks\":7411,\"entryItems\":1,\"skippedSectors\":4"));
+    assert(has(data,"\"items\":{\"Razor Foil\":1,\"Spare Husk\":2}"));
+    assert(has(data,"\"result\":\"skipped\"") && has(data,"\"itemsIn\":1,\"itemsOut\":3,\"threat\":2"));
+    assert(has(data,"\"hero\":\"Mote\"") && has(data,"\"difficulty\":\"INSANE III\""));
+}
+void patrol(){
+    TempProfile profile;
+    RunHistory h;
+    h.configure(profile.path);assert(h.setEnabled(true));
+    auto s=initial();s.phase=RunPhase::Travel;s.room=1;
+    h.enter(s,0,RunRole::Solo);
+    s.tick=s.grid.ticks=s.runTicks=62;s.kills=3;h.observe(s,0);
+    s.tick=s.grid.ticks=s.runTicks=70;s.phase=RunPhase::Defeat;h.observe(s,0);
+    const auto data=one(h,profile);
+    assert(has(data,"\"roadTicks\":70,\"roadKills\":3,\"roadPeak\":9,\"roadDefeat\":true"));
+}
 void exits(){
     TempProfile p;
     {
@@ -196,6 +232,6 @@ void exits(){
 }
 } // namespace
 int main(){
-    consent();host();guest();exits();twoDistricts();
+    consent();host();guest();exits();twoDistricts();clockAndItems();patrol();
     std::cout<<"Local history verified for default-off profiles, consent, draft and fight metrics, guest sampling, exits and two districts with all raids.\n";
 }

@@ -381,6 +381,24 @@ void choirCamera(){
     camera=origin;approach.update(camera,a,map,0,TickDt,false);
     assert(approach.headroom==0.f);
     assert(approach.lift==0.f && camera.position.y==12.f);
+    {
+        State pack=a;pack.enemyCount=5;
+        for(int i=0;i<5;++i) {
+            auto& b=pack.enemies[i];
+            b.kind=EnemyKind::Boss;b.hp=300;b.radius=1.4f;
+            b.pos=p.pos+dir(1.25664f*i)*7.f;
+        }
+        auto base=origin;base.fovy=12.55f;
+        DuelFrame group{};
+        for(int i=0;i<90;++i){camera=base;group.update(camera,pack,map,0,TickDt,true);}
+        assert(camera.fovy>17.5f && camera.fovy<=base.fovy*1.75f);
+        pack.enemyCount=1;
+        const float prior=camera.fovy;
+        camera=base;group.update(camera,pack,map,0,TickDt,true);
+        assert(camera.fovy<prior && camera.fovy>prior-.6f);
+        camera=base;group.update(camera,pack,map,0,TickDt,false);
+        assert(group.multi==0 && camera.fovy==base.fovy);
+    }
     e.hp=0;
     Finale visual{};float prev=-1;
     for(int i=0;i<82;i++){

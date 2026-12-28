@@ -309,7 +309,7 @@ public:
         for(int i=0;i<MaxPlayers;++i) {
             const auto& p=state.players[i];
             if(links[i].active(linkLife))corridor(f,links[i],local==i?1.f:.86f);
-            if(state.phase!=RunPhase::Combat||!p.active)continue;
+            if(!combatActive(state)||!p.active)continue;
             if(p.linkTicks&&p.hp>0&&p.action!=Action::Down)alignment(f,p,seconds,local==i?1.f:.86f);
             if(!droneActive(state,i))continue;
             const auto& shot=shots[i];

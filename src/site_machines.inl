@@ -77,6 +77,25 @@
             }
             break;
         }
+        case Theme::Frost: {
+            // Auger footprints close on the marked lane from both sides.
+            const auto line=machine.cycles%2 ? along:across;
+            plan.radius=late?1.94f:1.65f;
+            for(float side:{-1.f,1.f}){
+                const auto drill=centre+line*(2.f*side);
+                plan.add(drill,drill);
+            }
+            break;
+        }
+        case Theme::Rain: {
+            // The two flooded drains leave the opposite bank open.
+            plan.element=Element::Corruption;
+            plan.radius=late?1.93f:1.65f;
+            plan.add(mark,mark);
+            const auto drain=centre+across*(dot(mark-centre,across)>0.f?-2.5f:2.5f);
+            if(dist(mark,drain)>2.f)plan.add(drain,drain);
+            break;
+        }
         case Theme::Graveyard: {
             // A single row closes together. Move along the road to clear
             // all three plates, or lure pursuers sideways through them.
@@ -138,7 +157,7 @@
         const bool story=s.difficulty==Difficulty::Story;
         const float warning=story?1.6f:1.35f;
         const float power=plan.element==Element::Corruption || plan.ring>0 ? 7.f:12.f;
-        const float damage=std::min(power+float(s.room-1),18.f/districtDamage(s.depth,s.difficulty));
+        const float damage=std::min(power+float(s.room-1),18.f/(float(threatDamage(s))*.01f));
         machine.contacts=0;machine.players=0;machine.fields={};
         for(int j=0;j<plan.count;++j) {
             field(plan.kind,plan.element,plan.start[j],plan.end[j],plan.radius,warning,damage,0);
@@ -207,6 +226,6 @@
         h.phase=0;h.duration=flood?1.45f:1.8f;
         if(!flood)h.radius=machineRing();
         data.born=s.tick;data.pulse=.6f;
-        if(flood)data.damage=std::min(3.f,4.f/districtDamage(s.depth,s.difficulty));
+        if(flood)data.damage=std::min(3.f,4.f/(float(threatDamage(s))*.01f));
         return true;
     }

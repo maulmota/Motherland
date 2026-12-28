@@ -322,7 +322,9 @@ struct Renderer::Impl {
                     const float radius=Vector3Length(delta-axis*toward);
                     behindChoir=std::clamp((3.15f-radius)*.94f,0.f,1.f)*std::clamp(toward+.17f,0.f,1.f);
                 }
-                const Color aura=e.bossForm==BossForm::Harvester ? Color{255,90,12,255} :
+                const Color aura=e.bossForm==BossForm::Whiteout ? Color{72,181,255,255} :
+                                 e.bossForm==BossForm::Maelstrom ? Color{31,224,168,255} :
+                                 e.bossForm==BossForm::Harvester ? Color{255,90,12,255} :
                                  e.bossForm==BossForm::Widow ? Color{127,255,45,255} :
                                  e.bossForm==BossForm::Obelisk ? Color{138,80,255,255} : tyrantAura(state.tyrant);
                 lights.push_back({point(e.pos,2.55f),aura,6.0f,1.6f});
@@ -348,18 +350,20 @@ struct Renderer::Impl {
             auto blade=drawHero(bodies,p,look.seconds,livery);
             if(i==look.localSlot)localBody={first,int(bodies.vertices.size())-first};
             silhouettes[bodyCount++]={p.pos.x,p.pos.z,.31f,p.hp>0?1.69f:.52f};
-            const float emitter=p.diver==Diver::Rook?.90f:p.diver==Diver::Sable?.96f:.61f;
+            const Color edge=p.diver!=Diver::Mote?spectrum(p.element):
+                p.element==Element::Arc?Color{139,231,255,255}:
+                p.element==Element::Fire?Color{172,91,255,255}:Color{255,214,115,255};
+            const float emitter=p.diver==Diver::Mote?1.f:p.diver==Diver::Rook?.90f:p.diver==Diver::Sable?.96f:.61f;
             const auto pos=blade.base+(blade.tip-blade.base)*emitter;
             if(i==look.localSlot){
                 edgeOrigin=pos;edgeOrigin.y=std::max(edgeOrigin.y,.63f);
                 edgeFlux=std::clamp(blade.power,0.f,1.f);
-                const Color edge=spectrum(p.element);
                 float bright=.35f+.12f*p.charge+11.65f*edgeFlux;
                 lampPos[0]={edgeOrigin.x,edgeOrigin.y,edgeOrigin.z,1.f/sq(3.36f+4.72f*edgeFlux)};
                 const float scaleLight=bright/(255.f*255.f);
                 lampColor[0]={sq(float(edge.r))*scaleLight,sq(float(edge.g))*scaleLight,sq(float(edge.b))*scaleLight,1};
                 stats.lights=1;
-            }else lights.push_back({pos,spectrum(p.element),4.8f,.34f+4.f*blade.power});
+            }else lights.push_back({pos,edge,4.8f,.34f+4.f*blade.power});
             lights.push_back({point(p.pos,2.34f)+axis*.5f,{255,175,109,255},3.6f,.25f});
         }
         outage.observe(state.grid,blackoutContract(state),blackoutWon(state));
@@ -372,7 +376,7 @@ struct Renderer::Impl {
         bootMarks(rims,state,look.localSlot,behindChoir);
         const int firstUrgent=drawDangerRims(rims,state);
         drawDistrictAir(traces,vents,cam.target,axis,look.seconds);
-        drawWeather(traces,smoke,weather,cam.target,right,up,look.seconds);
+        drawWeather(traces,smoke,weather,cam.target,right,up,look.seconds,&terminalFloor,look.high);
         stats.fxTris=int((traces.vertices.size()+rims.vertices.size()+smoke.vertices.size())/3);
         packLights(lights,focus,look.high?13:8);
         packLights(practicals,focus,look.high?LightLimit:9,feeds);

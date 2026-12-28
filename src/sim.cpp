@@ -2,6 +2,7 @@
 #include "rail.hpp"
 #include "locomotion.hpp"
 #include "expedition.hpp"
+#include "run_clock.hpp"
 #include "modifiers.hpp"
 #include "companions.hpp"
 #include <bit>
@@ -111,6 +112,9 @@ struct Motor {
     int graceTicks{}, focusCredit{24};
     Vec2 drive{};
     bool overdrive{}, waitingAfterRescue{};
+    // A full opening burst can fill the meter. Sustained hit/kill income
+    // then has a shared limit so proc chains cannot auto-cast every tick.
+    float chargeBudget{100.f};
     float requestUltimate{};
     std::uint32_t cutId{};
     float requestCut{}, requestCast{}, requestDash{}, assist{};
@@ -146,6 +150,7 @@ struct Brain {
     std::array<std::uint32_t,MaxPlayers> struck{};
     Vec2 shove{}, waypoint{}, origin{}, lastProbe{};
     float burnCd{}, ready{}, cooldown{}, repath{}, stuck{}, probe{};
+    float chill{}, frozen{};
     int burner{-1}, turns{}, targetSlot{-1};
 };
 struct Payload {
@@ -178,8 +183,11 @@ struct Sim::Impl {
     std::array<Brain,MaxEnemies> brain{};
     std::array<Payload,MaxHazards> payload{};
 
-    Impl(const Map& m, State& out, Diver local, bool alternate, std::uint32_t depth, std::uint32_t first,std::uint8_t tune,Difficulty difficulty) : map(m), s(out), dice{m.seed ^ 0x935cbdcbu}, joinAnchor(m.spawn) {
+    Impl(const Map& m, State& out, Diver local, bool alternate, std::uint32_t depth, std::uint32_t first,std::uint8_t tune,Difficulty difficulty,
+         std::uint32_t elapsed=0,unsigned arsenal=0) : map(m), s(out), dice{m.seed ^ 0x935cbdcbu}, joinAnchor(m.spawn) {
         s.seed = m.seed;
+        s.runTicks=elapsed;
+        s.arsenal=std::uint8_t(arsenal);
         s.depth = std::max(1u,depth);
         s.runSeed = s.depth==1 ? m.seed : first;
         s.difficulty = validDifficulty(difficulty) ? difficulty : Difficulty::Standard;
@@ -225,23 +233,46 @@ struct Sim::Impl {
         for (int i=0; i<MaxPlayers; ++i) if (living(s.players[i])) return i;
         return -1;
     }
+    // Boss stats use the time and gear at the call. Only the number of
+    // participants can change during the fight. A dropped human earns the
+    // reward and counts toward health until the reconnect ticket expires.
+    unsigned guardianRank{};
+    int guardianPercent{};
+    int fightingSeats() const {
+        int seats=people();
+        for(const auto& ticket:reservations)
+            if(ticket.fighter.active && ticket.dropped && s.tick-ticket.tick<guestReservationTicks)++seats;
+        return seats;
+    }
     float scaling(bool boss=false) const {
         const bool crown=boss && poweredArena();
-        const float base=crown && s.depth>=3 ? 1.12f : 1.f;
-        const float extra=crown ? (s.depth==1 ? 1.10f : 1.35f) : .67f;
-        return districtHealth(s.depth,s.difficulty)*(base+extra*(float(std::max(0,people()-1))+.46f*float(botCount())));
+        const unsigned rank=guardianRank?guardianRank:clockRank(s);
+        const float base=crown && rank>=3 ? 1.12f : 1.f;
+        const float extra=crown ? (rank==1 ? 1.10f : 1.35f) : .67f;
+        const int hp=boss && guardianPercent ? guardianPercent : threatLife(s);
+        const int seats=boss ? fightingSeats() : people();
+        return (float(hp)*.01f)*(base+extra*(float(std::max(0,seats-1))+.46f*float(botCount())));
     }
     float guardianLife() const {
         // Give each opening fight time for its signature move. Past the first
         // circuit halve the extra growth until the ordinary curve catches up.
         // A siege is always a deliberate commitment, even on a repeat visit.
+        const auto rank=guardianRank ? guardianRank:clockRank(s);
         const float target=s.tyrant!=Tyrant::None ? 2.25f :
-            (s.depth==1 || s.bossForm==BossForm::Guardian) ? 1.85f : 1.60f;
-        const float weight=districtHealth(std::min(4u,s.depth),s.difficulty)/districtHealth(s.depth,s.difficulty);
+            (rank==1 || s.bossForm==BossForm::Guardian) ? 1.85f : 1.60f;
+        const float weight=districtHealth(std::min(4u,rank),s.difficulty)/districtHealth(rank,s.difficulty);
         const float opening=target*(s.difficulty==Difficulty::Story ? 1.20f : 1.f);
         const float pace=s.siege ? 2.85f : std::max(1.f,.5f+(opening-.5f)*weight);
         // Cap after applying seats, district and pacing for Wire::number.
         return std::min(1'000'000.f,bodies[unsigned(EnemyKind::Boss)].hp*scaling(true)*pace);
+    }
+
+    void resizeGuardian(Enemy& e) const {
+        const auto next=guardianLife();
+        if(e.maxHp>0 && e.maxHp!=next) {
+            e.hp=std::clamp(e.hp/e.maxHp,0.f,1.f)*next;
+            e.maxHp=next;
+        }
     }
 
     void offer(int slot, std::uint32_t redrawExclusions=0) {
@@ -360,7 +391,7 @@ struct Sim::Impl {
     int clearedRooms() const {
         // On entering Choice the sector heal has already happened, but a
         // particular player may or may not have claimed this card yet.
-        return s.room + int(s.phase==RunPhase::Choice);
+        return s.room-int(s.skipped)+int(s.phase==RunPhase::Choice);
     }
 
     Vec2 resumePosition(const Reservation& saved, int slot) const {
@@ -433,7 +464,7 @@ struct Sim::Impl {
             p.afflictions={};p.trait=p.shield=p.tempo=0;p.focus=0;
         }
         if (!living(p)) p.invuln=0;
-        else if (saved.dropped && s.phase==RunPhase::Combat && !returnGuardUsed[slot]) {
+        else if (saved.dropped && combatActive(s) && !returnGuardUsed[slot]) {
             // One load-in window per seat and district. Clean reconnects,
             // repeated losses and downed bodies never renew protection.
             p.invuln=std::max(p.invuln,1.1f);
@@ -468,6 +499,7 @@ struct Sim::Impl {
                                                  s.grid.taken,bool(dropped & (1u<<i)),false,motor[i].ranks};
                 s.players[i] = {};
                 motor[i] = {};
+                hardware[i]={};
                 resetDriveSeat(i);
                 resetCascadeSeat(i);
                 resetMasterySeat(i);
@@ -527,24 +559,19 @@ struct Sim::Impl {
                 p.level=1;
             }
             // Drop-ins are at the current tier, with a seeded catch-up build.
-            for (int cleared=0; cleared<s.room; ++cleared) {
+            for (int cleared=0; cleared<s.room-int(s.skipped); ++cleared) {
                 offer(i);
                 acquire(i,0,false);
             }
+            catchUpItems(i);
             if (s.phase==RunPhase::Choice) offer(i);
         }
         const float ratio=scaling()/oldScale;
         for (int i=0; i<s.enemyCount; ++i) {
             Enemy& e = s.enemies[i];
             if (swarm(e)) continue;
-            if (e.kind==EnemyKind::Boss && poweredArena()) {
-                // Use the actual capped maximum on each side of a roster
-                // change, including a last disconnect and subsequent return.
-                const float next=guardianLife();
-                if (e.maxHp>0 && e.maxHp!=next) {
-                    e.hp=std::clamp(e.hp/e.maxHp,0.f,1.f)*next;
-                    e.maxHp=next;
-                }
+            if (e.kind==EnemyKind::Boss && guardianRank) {
+                resizeGuardian(e);
                 continue;
             }
             e.maxHp *= ratio;
@@ -586,6 +613,8 @@ struct Sim::Impl {
         s.pickups[entry]={++sequence,kind,map.nearestFree(pos,.22f)};
     }
 
+#include "salvage.inl"
+#include "hunting.inl"
 #include "encounters.inl"
 #include "street_rules.inl"
 #include "blacksite_rules.inl"
@@ -781,6 +810,7 @@ struct Sim::Impl {
         p.castCd=std::max(0.f,p.castCd-1.2f);
         p.dashCd=std::max(0.f,p.dashCd-.42f);
         onPerfect(slot);
+        if(!motor[slot].overdrive)p.ultimate=std::min(100.f,p.ultimate+12.f*itemPower(p,ItemId::Capacitor));
         event(EventKind::Blast,p.element,from,p.pos,1.75f,slot);
     }
 
@@ -797,8 +827,9 @@ struct Sim::Impl {
         if(p.invuln>0){perfect(slot,from);return;}
         // A lone diver has to survive all of the extra attacks without a
         // rescue. Keep ground hazards and bargain costs at full strength.
-        if(avoidable && poweredArena() && s.depth<=4 && party==1)damage*=.78f;
-        damage*=districtDamage(s.depth,s.difficulty)*(p.risk==0?1.25f:1.f);
+        if(avoidable && poweredArena() && clockRank(s)<=4 && party==1)damage*=.78f;
+        damage*=(float(threatDamage(s))*.01f)*(p.risk==0?1.25f:1.f);
+        damage*=1.f-std::min(.46f,.06f*itemPower(p,ItemId::Kevlar));
         if(afflicted(p,Affix::Rupture))damage*=1.30f;
         if(p.diver==Diver::Rook && ((p.action==Action::Attack && p.phase<diverAttackEnd(p.diver,p.combo))
                                 || (p.action==Action::Cast && p.phase<diverCastPhase(p.diver)))) {
@@ -810,7 +841,7 @@ struct Sim::Impl {
         // Freeze the hit at the collision tick. Only a server-accepted dash
         // within a bounded one-way flight can cancel it. Continuous ground
         // damage, self-inflicted risks and uncancellable swings never wait.
-        if(avoidable && m.graceTicks && s.phase==RunPhase::Combat && dodgeAvailable(p,m)) {
+        if(avoidable && m.graceTicks && combatActive(s) && dodgeAvailable(p,m)) {
             m.pending={damage,element,from,affix,s.tick,m.graceTicks};
             ++dodges.held;
             return;
@@ -845,7 +876,7 @@ struct Sim::Impl {
         // on delivery. High RTT cannot lengthen it or swallow another hit.
         p.invuln = std::max(0.f,.36f-float(age)*TickDt);
         event(EventKind::Hurt,element,from,p.pos,damage,slot);
-        if (p.hp<=0 && !preventDeath(slot)) {
+        if (p.hp<=0 && !preventDeath(slot) && !spendHusk(slot)) {
             resetMutationSeat(slot);
             resetTeamSeat(slot);
             p.action = Action::Down;
@@ -854,7 +885,7 @@ struct Sim::Impl {
             motor[slot].requestCast = motor[slot].requestCut = motor[slot].requestDash = 0;
             motor[slot].drive={};motor[slot].requestUltimate=0;motor[slot].overdrive=false;p.castingUltimate=false;
             event(EventKind::Down,element,from,p.pos,damage,slot);
-        } else if(damage>0 && living(p))backlash(slot);
+        } else if(damage>0 && living(p)){backlash(slot);itemRetaliation(slot);}
     }
 
     void pickupAndRevive(const std::array<Input,MaxPlayers>& in) {
@@ -925,6 +956,16 @@ struct Sim::Impl {
         brain[i].burner = slot;
     }
 
+    void combatCharge(int slot,float amount) {
+        auto& m=motor[slot];
+        if(m.overdrive || amount<=0)return;
+        auto& p=s.players[slot];
+        const float gain=std::min({amount,m.chargeBudget,100.f-p.ultimate});
+        if(gain<=0)return;
+        p.ultimate+=gain;
+        m.chargeBudget-=gain;
+    }
+
     void fall(int i, int slot, Element element, Vec2 from, float damage) {
         Enemy& e = s.enemies[i];
         e.hp = 0;
@@ -942,15 +983,18 @@ struct Sim::Impl {
             auto& player=s.players[slot];
             ++player.kills;
             driveKill(slot,e.pos);
-            if(!motor[slot].overdrive)player.ultimate=std::min(100.f,player.ultimate+1.75f);
+            combatCharge(slot,1.75f);
         }
     }
 
     void defeatEnemy(int i, int slot, Element element, Vec2 from, float damage) {
         Enemy& e = s.enemies[i];
         fall(i,slot,element,from,damage);
+        // A guardian's infinite brood cannot be used as an item printer.
+        if(e.kind==EnemyKind::Boss || s.grid.raid || s.phase==RunPhase::Travel || s.room<RoomCount-1)
+            salvageDrop(e);
         if (e.kind==EnemyKind::Boss && s.room==RoomCount-1) {
-            // On INSANE all three guardians sustain the brood. Never
+            // On INSANE tiers all living guardians sustain the brood. Never
             // resolve another guardian as a summoned add.
             for(int j=0;j<s.enemyCount;++j)
                 if(s.enemies[j].kind==EnemyKind::Boss && s.enemies[j].hp>0)return;
@@ -967,10 +1011,11 @@ struct Sim::Impl {
                 heal(p,float(boonPower(p,Boon::Reclaim)));
                 recovery=60;
             }
+            itemKill(slot,e);
             cascadeKill(slot,e.pos);
             if (has(p,Boon::Detonator) && p.kills%5==0 && burstCount<MaxEnemies)
                 bursts[burstCount++]={e.pos,slot};
-            if ((e.burning>0 || element==Element::Fire) && has(p,Boon::Brushfire)) {
+            if ((e.burning>0 || (p.diver!=Diver::Mote && element==Element::Fire)) && has(p,Boon::Brushfire)) {
                 const float radius=boonFraction(p,Boon::Brushfire);
                 event(EventKind::Blast,Element::Fire,e.pos,e.pos,radius,slot);
                 for (int j=0; j<s.enemyCount; ++j) {
@@ -1009,6 +1054,7 @@ struct Sim::Impl {
         Enemy& e = s.enemies[i];
         if (e.hp<=0) return;
         Player& p = s.players[slot];
+        if(direct)amount*=itemAttack(p,e);
         if(isBot(slot))amount*=companionDamage();
         if(p.pact)amount*=1.25f;
         // A Warden can only brace against an ordinary strike from the front.
@@ -1026,20 +1072,19 @@ struct Sim::Impl {
         }
         if (e.corrupted>0) amount *= 1.16f;
         if (has(p,Boon::OpenCircuit) && (e.burning>0 || e.corrupted>0)) amount *= 1.f+boonFraction(p,Boon::OpenCircuit);
-        if (direct && elem==Element::Corruption) {
+        if (direct && p.diver!=Diver::Mote && elem==Element::Corruption) {
             if (e.corrupted<=0) event(EventKind::Corrupt,elem,from,e.pos,3,slot,e.id);
             e.corrupted = 3.0f;
             const float stolen = std::min(1.45f,motor[slot].siphon);
             heal(p,stolen * (1.f+boonFraction(p,Boon::BloodRoot)));
             motor[slot].siphon -= stolen;
         }
-        if (direct && elem==Element::Fire) ignite(i,slot,from);
+        if (direct && p.diver!=Diver::Mote && elem==Element::Fire) ignite(i,slot,from);
         e.hurt = direct ? 0.13f : 0.055f;
         if (direct) event(EventKind::Hit,elem,from,e.pos,amount,slot,e.id);
         // Credit health actually removed. Overkill and an ultimate's own
         // impact cannot immediately refill the ability that produced them.
-        if(!motor[slot].overdrive)
-            p.ultimate=std::clamp(p.ultimate+.068f*std::min(amount,e.hp),0.f,100.f);
+        combatCharge(slot,.068f*std::min(amount,e.hp));
         if(direct)cascadeContact(slot,i,elem);
         e.hp -= amount;
         if(e.hp>0 && e.kind!=EnemyKind::Boss && has(p,Boon::Execute) && e.hp<e.maxHp*boonFraction(p,Boon::Execute)) {
@@ -1239,16 +1284,16 @@ struct Sim::Impl {
         s.hazardCount = kept;
     }
 
-    void updateCombat() {
-        pathsLeft = 2;
-        updateTyrants();
-        updateRelayOrder();
+    void advanceEnemies() {
+        pathsLeft=2;
         const int before = s.enemyCount;
-        for (int i=0; i<before; ++i) updateEnemy(i);
-        updateHazards();
-        updateCascades();
-        resolveBursts();
-        updateStreet();
+        for (int i=0; i<before; ++i) {
+            const auto from=s.enemies[i].pos;
+            updateEnemy(i);
+            moteChillStep(i,from);
+        }
+    }
+    void compactEnemies() {
         int kept = 0;
         for (int i=0; i<s.enemyCount; ++i) {
             if (s.enemies[i].hp<=0 && s.enemies[i].phase>=1) continue;
@@ -1259,6 +1304,16 @@ struct Sim::Impl {
             ++kept;
         }
         s.enemyCount = kept;
+    }
+    void updateCombat() {
+        updateTyrants();
+        updateRelayOrder();
+        advanceEnemies();
+        updateHazards();
+        updateCascades();
+        resolveBursts();
+        updateStreet();
+        compactEnemies();
         const int lead = firstLiving();
         if(lead<0){defeat();return;}
         if(updateRaidObjective())return;
@@ -1300,13 +1355,26 @@ struct Sim::Impl {
                 saved={};
                 seatFreed=true;
             }
+        if(seatFreed && guardianRank)
+            for(int i=0;i<s.enemyCount;++i)
+                if(s.enemies[i].kind==EnemyKind::Boss)resizeGuardian(s.enemies[i]);
         if(seatFreed && requestedBots>botCount())refreshCrew();
         if (s.phase==RunPhase::Choice) { choice(inputs); return; }
-        masteryStep();
+        if(s.runTicks!=std::numeric_limits<std::uint32_t>::max())++s.runTicks;
         advanceGrid();
+        for(int i=0;i<MaxPlayers;++i) {
+            const int focus=inputs[i].lootFocus;
+            if(s.players[i].active && focus>=0 && focus<=int(LootFocus::Brawl))
+                s.players[i].items.focus=LootFocus(focus);
+        }
+        if(signalBoss(inputs))return;
+        masteryStep();
         updateTeam(inputs);
         for (int slot=0; slot<MaxPlayers; ++slot) {
-            motor[slot].ranks.advance();
+            auto& m=motor[slot];
+            m.chargeBudget=std::min(100.f,m.chargeBudget+30.f*TickDt);
+            m.ranks.advance();
+            itemStep(slot);
             updateHero(slot,inputs[slot]);
             mutationStep(slot,inputs[slot]);
             settleContact(slot);
@@ -1315,24 +1383,27 @@ struct Sim::Impl {
         readUse(inputs);
         if(!rescueWindow(inputs)){defeat();return;}
         pickupAndRevive(inputs);
+        if(combatActive(s)) {
+            updateDrives();
+            resolveBursts();
+        }
         if (s.phase==RunPhase::Travel) {
             if(people()>1 && siteOpen(s)){
                 for(int i=0;i<MaxPlayers;++i)
                     if(living(s.players[i]) && inputs[i].callRoute)
                         setRoadCall(s.grid,i,nextCall(roadCall(s.grid,i)));
             }
-            updateHazards();
+            huntRoad();
             updateTravel();
-        } else {
-            updateDrives();
-            resolveBursts();
-            updateCombat();
-        }
+        } else updateCombat();
     }
 };
 
 Sim::Sim(const Map& map,Diver local,bool alternate,std::uint32_t depth,std::uint32_t first,std::uint8_t tune,Difficulty difficulty)
-    : impl(std::make_unique<Impl>(map,state,local,alternate,depth,first,tune,difficulty)) {}
+    // Starting directly at a deep district is a benchmark/practice
+    // entry. Real runs always start at zero and carry their exact clock.
+    : impl(std::make_unique<Impl>(map,state,local,alternate,depth,first,tune,difficulty,
+            std::min(1000u,extraDepth(depth))*clockRankTicks)) {}
 Sim::~Sim() = default;
 void Sim::setRoster(std::uint8_t mask, std::uint8_t resumeMask, Party picks,PartyKits alternates,std::uint8_t dropped) {
     impl->crewRoster(mask,resumeMask,false,picks,alternates,dropped);
@@ -1340,8 +1411,8 @@ void Sim::setRoster(std::uint8_t mask, std::uint8_t resumeMask, Party picks,Part
 void Sim::setRemoteRoster(std::uint8_t mask, std::uint8_t resumeMask, Party picks,PartyKits alternates,std::uint8_t dropped) {
     impl->crewRoster(mask,resumeMask,true,picks,alternates,dropped);
 }
-void Sim::setBots(int count,bool otherCompanion) {
-    impl->otherCompanion=count==1 && otherCompanion;
+void Sim::setBots(int count,int partnerIndex) {
+    impl->partnerIndex=count==1?std::clamp(partnerIndex,0,2):0;
     impl->requestedBots=std::clamp(count,0,MaxPlayers-1);
     impl->refreshCrew();
 }
@@ -1360,12 +1431,23 @@ bool Sim::nextDistrict(Map& storage) {
     // hazards, AI, buffered input or queued rewards. Only a live transport
     // reservation may follow the party into the very next district.
     const auto old=state.players;
+    const auto elapsed=state.runTicks;
+    unsigned arsenal=0;
+    const auto dryKills=impl->dryKills;
     const auto bots=state.bots;
     const auto grudge=state.grudge, trophies=state.trophies;
     const auto requested=impl->requestedBots;
-    const bool otherCompanion=impl->otherCompanion;
+    const int partnerIndex=impl->partnerIndex;
     const auto held=impl->reservations;
     const auto endTick=state.tick;
+    for(int i=0;i<MaxPlayers;++i) {
+        const auto& kept=held[i];
+        const bool returning=kept.dropped && !kept.crossed && kept.fighter.active &&
+                             endTick-kept.tick<guestReservationTicks;
+        if(!old[i].active && !returning)continue;
+        const auto& survivor=old[i].active?old[i]:kept.fighter;
+        arsenal=std::max(arsenal,std::min(255u,unsigned(itemTotal(survivor))));
+    }
     // The last captured hardware survives one crossing. An inherited
     // drive never propagates on its own when the crew skips all raids.
     Drive legacy=Drive::None;
@@ -1383,12 +1465,13 @@ bool Sim::nextDistrict(Map& storage) {
     }
     storage=generateMap(districtSeed(seed,depth));
     state={};
-    impl=std::make_unique<Impl>(storage,state,party[0],old[0].alternate,depth,seed,old[0].tune,difficulty);
+    impl=std::make_unique<Impl>(storage,state,party[0],old[0].alternate,depth,seed,old[0].tune,difficulty,elapsed,arsenal);
+    impl->dryKills=dryKills;
     state.grid.legacy=legacy;
     state.grudge=grudge;
     state.trophies=trophies;
     impl->requestedBots=requested;
-    impl->otherCompanion=otherCompanion;
+    impl->partnerIndex=partnerIndex;
     impl->setRoster(mask,0,remote,party,variants,0,bots);
     for(int i=0;i<MaxPlayers;++i) {
         const auto& saved=held[i];
@@ -1408,6 +1491,8 @@ bool Sim::nextDistrict(Map& storage) {
         p.reactor=previous.reactor;
         p.scrap=previous.scrap;
         p.bonusRanks=previous.bonusRanks;
+        p.items=previous.items;
+        p.items.spent=false;
         p.hp=p.maxHp=diverHp(p.diver)+float(boonPower(p,Boon::Carapace));
         p.reach=diverReach(p.diver)+boonFraction(p,Boon::Longwave);
         p.element=previous.element;

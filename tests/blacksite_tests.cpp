@@ -245,7 +245,9 @@ void timeAndStrength() {
     assert(heatLevel(s)==0 && !cues(s,Reaction::Overload));
     sim.setRoster(3);
     sim.setRoster(1);
-    for(int k=0;k<60*31;++k)sim.step({});
+    // Keep this clock test alive through the new road patrols.
+    for(int k=0;k<60*31;++k){s.players[0].invuln=2.f;sim.step({});}
+    assert(s.enemyCount && s.players[0].hp>0);
     assert(!heatLevel(s));
     s.players[0].pos=m.rooms[1].center;
     sim.step({});

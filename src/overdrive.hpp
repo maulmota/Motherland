@@ -4,9 +4,11 @@
 #include "themes.hpp"
 #include <cstdint>
 #include <bit>
+#include <iterator>
 
 namespace ml {
-enum class Mutation : std::uint8_t { None, Scissor, Guillotine, Scrap, Foundry, Recall, Ricochet };
+enum class Mutation : std::uint8_t { None, Scissor, Guillotine, Scrap, Foundry, Recall, Ricochet,
+    Satellite, Eclipse };
 struct ModSpec { const char* name; const char* hint; };
 inline constexpr ModSpec mutationNames[]={
     {"Stock","Clear the first sector to modify your weapon."},
@@ -15,13 +17,36 @@ inline constexpr ModSpec mutationNames[]={
     {"Scrap Cannon","Cash in shield on a charged power to launch a foe."},
     {"Foundry","Your hammer leaves a delayed blast at impact."},
     {"Recall Rail","Step aside and release fire to recall your third shot."},
-    {"Bank Shot","Bounce your third shot into a second target."}
+    {"Bank Shot","Bounce your third shot into a second target."},
+    {"Satellite","Your third bolt bursts around its first impact."},
+    {"Eclipse","Spend a star to pull distant foes into Starfall before it hits."}
 };
 constexpr const ModSpec& modSpec(Mutation m){
-    return mutationNames[unsigned(m)<=unsigned(Mutation::Ricochet)?unsigned(m):0u];
+    return mutationNames[unsigned(m)<std::size(mutationNames)?unsigned(m):0u];
 }
 constexpr Mutation diverMod(Diver d,bool second){
     return Mutation(1u+2u*unsigned(d)+unsigned(second));
+}
+static_assert(std::size(mutationNames)==1u+2u*diverCount);
+
+// The sight, prediction and authority share Mote's spell geometry. The
+// outward lanes on the Trident never extend beyond the central bolt.
+constexpr float moteReach(float reach,bool alternate){return reach-(alternate?2.f:0.f);}
+constexpr float moteHeading(float heading,int lane){return heading+.30f*float(lane);}
+constexpr float moteCastRadius(unsigned stars){return 3.1f+.35f*float(stars);}
+inline constexpr float moteBeamReach=12.5f, moteBeamWidth=1.1f, moteNovaRadius=6.f;
+inline constexpr float moteBlinkPhase=.36f, moteChannelEnd=.96f;
+inline Vec2 moteBlink(const Map& map,Vec2 from,Vec2 heading) {
+    // A blink crosses the whole segment in one tick, including the hero's
+    // footprint. Stop at the first wall without sliding around its corner.
+    float lo=0.f, hi=diverDashDistance(Diver::Mote);
+    if(map.clearSegment(from,from+heading*hi,.38f))return from+heading*hi;
+    for(int pass=0;pass<14;++pass) {
+        const float mid=.5f*(lo+hi);
+        if(map.clearSegment(from,from+heading*mid,.38f))lo=mid;
+        else hi=mid;
+    }
+    return from+heading*lo;
 }
 inline constexpr unsigned arcologyReward=100;
 inline constexpr int linkWindowTicks=90;

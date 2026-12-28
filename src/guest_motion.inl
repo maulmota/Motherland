@@ -10,8 +10,15 @@ float dashTravel(Diver diver, float from, float to) {
     return (a*a - b*b) * diverDashDistance(diver);
 }
 
+Vec2 dashOffset(const Map& map, const Player& p, float from, float to) {
+    const Vec2 axis = dir(p.yaw);
+    if (p.diver == Diver::Mote)
+        return from < moteBlinkPhase && to >= moteBlinkPhase ? moteBlink(map,p.pos,axis) - p.pos : Vec2{};
+    return axis * dashTravel(p.diver,from,to);
+}
+
 float lunge(const Player& p, float from) {
-    if (p.diver == Diver::Sable) return 0;
+    if (diverRanged(p.diver)) return 0;
     constexpr float travel[]{.94f, .77f, 1.12f};
     const float distance = p.diver == Diver::Rook ? (p.combo == 0 ? .74f : .58f)
                                                   : travel[std::clamp(p.combo, 0, 2)];
@@ -63,13 +70,13 @@ struct Motor {
         selected = p.element;
         float steer = p.action == Action::Run ? 1.f : 0.f;
         if (p.action == Action::Cast) steer = diverSteerCast(p.diver);
-        if (p.action == Action::Attack && p.diver == Diver::Sable)
+        if (p.action == Action::Attack && diverRanged(p.diver))
             steer = diverSteerAttack(p.diver, p.combo, p.phase);
         if (steer > 0.f) drive = limited(p.vel / (walkSpeed(p) * steer), 1.f);
     }
 
     bool step(Player& p, const Input& input, const Map& map, const State& world) {
-        const bool hammer = p.diver == Diver::Rook, rifle = p.diver == Diver::Sable;
+        const bool hammer = p.diver == Diver::Rook, ranged = diverRanged(p.diver);
         constexpr float chainWindow = .34f;
         consumed = remaining(consumed);
         p.chain = remaining(p.chain);
@@ -92,7 +99,11 @@ struct Motor {
         // never happened. A different action or a larger error wins outright.
         const bool cancelRepeat = repeating && canCancelRepeat(p) && dash > 0 && p.dashCd <= 0;
         const float incomingPhase = p.phase;
+        // Never move an ACKed blink to the opposite side of its crossing.
+        // Its position already includes all or none of the displacement.
+        const bool blink = p.diver == Diver::Mote && p.action == Action::Dash;
         if (!walking(p.action) && action == p.action && combo == p.combo &&
+            (!blink || (p.phase < moteBlinkPhase) == (phase < moteBlinkPhase)) &&
             std::abs(p.phase - phase)*p.duration <= 2.1f*TickDt) p.phase = phase;
 
         const bool neutral = walking(p.action);
@@ -111,6 +122,7 @@ struct Motor {
                 if (p.action == Action::Attack) p.chain = chainWindow;
                 started = true;
                 p.action = Action::Dash;
+                p.castingUltimate = false;
                 consumed = dash;
                 p.phase = dash = 0;
                 p.duration = diverDashTime(p.diver);
@@ -156,19 +168,23 @@ struct Motor {
             // The wire rounds phase to 1/16384 and duration to 1/1024.
             // A rounded 0.4 s swing must still finish on tick 24.
             if (p.phase > .998f) p.phase = 1;
-            if (rifle && !dashing) p.yaw = input.aim;
+            if (ranged && !dashing) p.yaw = input.aim;
         }
         Vec2 delta{};
         if (dashing) {
-            delta = dir(p.yaw) * dashTravel(p.diver, std::min(old,p.phase), p.phase);
+            delta = dashOffset(map,p,std::min(old,p.phase),p.phase);
         } else if (p.action == Action::Attack) {
             delta = walk * diverSteerAttack(p.diver, p.combo, p.phase) + dir(p.yaw) * lunge(p, std::min(old,p.phase));
         } else if (p.action == Action::Cast) {
             delta = walk * diverSteerCast(p.diver);
-            if (p.phase >= diverCastPhase(p.diver)) p.castingUltimate = false;
+            const float release = diverCastPhase(p.diver);
+            // Rewind can make a buffered dodge legal before another
+            // snapshot arrives. Only the private motor spends that credit.
+            if (old < release && p.phase >= release && !p.castingUltimate) rewindDash(p);
+            if (p.diver != Diver::Mote && p.phase >= release) p.castingUltimate = false;
         } else {
             p.action = lengthSq(drive) > .001f ? Action::Run : Action::Idle;
-            const float heading = !rifle && lengthSq(input.move) > .001f ? yaw(input.move) : input.aim;
+            const float heading = !ranged && lengthSq(input.move) > .001f ? yaw(input.move) : input.aim;
             p.yaw = locomotion::face(p.yaw, heading);
             delta = walk;
         }
@@ -177,7 +193,7 @@ struct Motor {
             p.pos = separateFromChoir(map, world, p.pos, .225f);
             p.stride = wrap(p.stride + dist(before,p.pos), HeroStride);
         }
-        p.vel = (p.pos - before) / TickDt;
+        p.vel = dashing && p.diver == Diver::Mote ? Vec2{} : (p.pos - before) / TickDt;
         if (p.phase >= 1.f) {
             if (p.action == Action::Attack) p.chain = chainWindow;
             p.action = Action::Idle;

@@ -20,7 +20,7 @@
         for(int slot=0;slot<MaxPlayers;++slot) {
             const auto& p=s.players[slot];
             const auto& m=motor[slot];
-            if(s.phase!=RunPhase::Combat || !living(p)) {
+            if(!combatActive(s) || !living(p)) {
                 resetMasterySeat(slot);
                 continue;
             }
@@ -66,7 +66,7 @@
     void masteryBlade(int slot,int i,int firstEvent) {
         const auto& p=s.players[slot];
         auto& e=s.enemies[i];
-        if(s.phase!=RunPhase::Combat || e.kind!=EnemyKind::Warden || e.hp<=0 ||
+        if(!combatActive(s) || e.kind!=EnemyKind::Warden || e.hp<=0 ||
            e.action==EnemyAction::Stagger || e.action==EnemyAction::Recover ||
            dot(dir(e.yaw),normalized(p.pos-e.pos))<=.30f)return;
         auto& latch=shieldCatch[slot];

@@ -29,10 +29,14 @@ struct Reach {
     size_t tris=0;
     float lo=50.f,hi=-50.f,radius=0.f;
 };
-constexpr std::array<unsigned,11> triangleLimits{1500,1800,2300,3150,15000,1900,2300,1900,3100,2300,2300};
-static_assert(triangleLimits.size()==unsigned(EnemyKind::Hexer)+1);
+constexpr std::array<unsigned,enemyKindCount> triangleLimits{
+    1500,1800,2300,3150,15000,1900,2300,1900,3100,2300,2300,900,1500,750,1150};
+static_assert(triangleLimits.back()>0);
 bool drone() { return actor.kind==EnemyKind::Drone; }
 bool hoveringBoss() { return actor.kind==EnemyKind::Boss&&actor.bossForm==BossForm::Obelisk; }
+bool regionalBoss(const Enemy& e) {
+    return e.kind==EnemyKind::Boss&&(e.bossForm==BossForm::Whiteout||e.bossForm==BossForm::Maelstrom);
+}
 void contact(float low) {
     if(hoveringBoss()) {
         CHECK(low>=-.001f&&low<1.41f);
@@ -49,6 +53,7 @@ void inspect(Geo& geo,Reach& span,float clock,Theme theme=Theme::Salt) {
     drawMonster(geo,actor,clock,theme);
     ++samples;
     const bool dying=actor.action==EnemyAction::Dead;
+    const bool regional=actor.kind>=EnemyKind::Skater||regionalBoss(actor);
     if(dying&&actor.phase>=1) CHECK(geo.vertices.empty());
     if(dying&&geo.vertices.empty()) {
         CHECK(actor.phase>.5f);
@@ -57,7 +62,8 @@ void inspect(Geo& geo,Reach& span,float clock,Theme theme=Theme::Salt) {
     CHECK(!geo.vertices.empty()&&geo.vertices.size()%3==0);
     CHECK(geo.vertices.size()/3<=triangleLimits[unsigned(actor.kind)]);
     span.tris=std::max(span.tris,geo.vertices.size()/3);
-    bool glow=false;
+    bool glow=false,litSocket=false;
+    const auto socket=monsterMuzzle(actor,clock);
     float low=100,high=-100;
     for(const auto& v:geo.vertices) {
         CHECK(finite(v.pos)&&finite(v.normal));
@@ -65,6 +71,7 @@ void inspect(Geo& geo,Reach& span,float clock,Theme theme=Theme::Salt) {
         CHECK(v.color.a==255);
         CHECK(v.emission>=0&&v.emission<15);
         glow|=v.emission>1.8f;
+        litSocket|=v.emission>1.8f&&d2(v.pos,socket)<1.e-7f;
         low=std::min(v.pos.y,low);
         high=std::max(v.pos.y,high);
         const float dx=v.pos.x-actor.pos.x,dz=v.pos.z-actor.pos.z;
@@ -78,7 +85,12 @@ void inspect(Geo& geo,Reach& span,float clock,Theme theme=Theme::Salt) {
     contact(low);
     if(actor.action==EnemyAction::Idle) CHECK(high<=monsterHeight(actor)+.05f);
     CHECK(high>=(dying?0.f:.59f)&&high<7.f);
-    CHECK(finite(monsterMuzzle(actor,clock)));
+    CHECK(finite(socket));
+    if(regional&&!dying) {
+        CHECK(litSocket&&high<=monsterHeight(actor)+.01f);
+        if(regionalBoss(actor))CHECK(geo.vertices.size()<=8000*3);
+        else CHECK(span.radius<2.3f);
+    }
     CHECK(monsterHeight(actor)>0&&monsterHeight(actor)<=monsterHeight(actor.kind));
 }
 
@@ -107,9 +119,11 @@ void checkRotation(Theme theme=Theme::Salt) {
     Geo zero,rotated;
     actor.action=EnemyAction::Strike; actor.phase=.05f; actor.hurt=0;
     actor.pos={}; actor.yaw=0;
+    if(regionalBoss(actor))actor.target={8,0};
     drawMonster(zero,actor,1.02f,theme);
     auto source=monsterMuzzle(actor,1.02f);
     actor.pos={63,38}; actor.yaw=1.57079633f;
+    if(regionalBoss(actor))actor.target={63,46};
     drawMonster(rotated,actor,1.02f,theme);
     auto turn=[](Vector3 v) { return Vector3{63-v.z,v.y,38+v.x}; };
     CHECK(d2(turn(source),monsterMuzzle(actor,1.02f))<1e-8f);
@@ -130,7 +144,7 @@ void checkRotation(Theme theme=Theme::Salt) {
             CHECK(std::abs(source.z)<.055f&&source.y>1.11f&&source.y<1.83f);
         }
     }
-    if(actor.kind==EnemyKind::Brute||(actor.kind==EnemyKind::Boss&&actor.pattern==0)) {
+    if(actor.kind==EnemyKind::Brute||(actor.kind==EnemyKind::Boss&&actor.pattern==0&&!regionalBoss(actor))) {
         float nearest=1000.f;
         float center=actor.kind==EnemyKind::Brute?1.65f:2.40f;
         for(const auto& v:zero.vertices) if(v.pos.y<.095f)
@@ -161,6 +175,7 @@ void checkSupport(EnemyAction action=EnemyAction::Chase) {
     actor.id=0;
     actor.action=action;
     if(action==EnemyAction::Windup)actor.phase=.79f;
+    if(action==EnemyAction::Strike)actor.phase=.36f;
     actor.yaw=.734f;
     for(int direction=0;direction<4;++direction) {
         const auto heading=dir(actor.yaw+direction*1.570796327f);
@@ -256,6 +271,14 @@ void checkVisibility() {
         CHECK(total>0);
         if(e.kind==EnemyKind::Elite&&e.affix!=Affix::None)CHECK(signal>40);
         viewsWithSkin+=flesh>4;
+        if(e.kind>=EnemyKind::Skater||regionalBoss(e)) {
+            // The vertical collector, tooth disc and mortar must all have
+            // a readable signal from behind as well as at the attack end.
+            CHECK(metal*100>=total*14);
+            CHECK(lit>3&&lit*100<=total*21);
+            if(e.kind==EnemyKind::Leech)CHECK(flesh*100>=total*5);
+            continue;
+        }
         if(e.kind>=EnemyKind::Raider) {
             if(e.kind!=EnemyKind::Breaker&&e.kind!=EnemyKind::Drone) {
                 CHECK(cloth*100>=total*7);
@@ -281,6 +304,11 @@ void checkAnatomy(const Geo& idle) {
         const auto* v=&idle.vertices[i];
         if(v->surface==float(Surface::Skin)&&
            std::max(d2(v[0].normal,v[1].normal),d2(v[1].normal,v[2].normal))>.012f) ++curved;
+    }
+    if(actor.kind>=EnemyKind::Skater) {
+        if(actor.kind==EnemyKind::Leech) CHECK(curved>=100);
+        else CHECK(curved>=20);
+        return;
     }
     if(actor.kind>=EnemyKind::Raider) {
         if(actor.kind==EnemyKind::Drone) CHECK(!curved);
@@ -528,9 +556,9 @@ void checkCrowd() {
         for(int i=0;i<n;++i) {
             auto& e=actors[i];
             e={};
-            e.kind=EnemyKind((i+frame)%11);
+            e.kind=EnemyKind((i+frame)%enemyKindCount);
             if(e.kind==EnemyKind::Boss)e.kind=EnemyKind::Raider;
-            if(i==boss){e.kind=EnemyKind::Boss;e.bossForm=BossForm(frame%4);}
+            if(i==boss){e.kind=EnemyKind::Boss;e.bossForm=BossForm(frame%bossFormCount);}
             e.action=i==boss?EnemyAction::Windup:EnemyAction((i+frame)%7);
             e.id=113u+unsigned(i);
             e.pos={.6f*i,.25f*frame};
@@ -768,6 +796,200 @@ void checkOutlawMotion() {
     actor=saved;
 }
 
+void checkRegionalMotion() {
+    const Enemy saved=actor;
+    actor.pos=actor.vel={}; actor.yaw=0; actor.hurt=actor.duration=0;
+    auto sample=[](EnemyAction action,float phase) {
+        actor.action=action; actor.phase=phase;
+        return monsterMuzzle(actor,2.35f);
+    };
+    const auto wind=sample(EnemyAction::Windup,.68f);
+    const auto hit=sample(EnemyAction::Strike,0);
+    const auto follow=sample(EnemyAction::Strike,1);
+    const auto launch=sample(EnemyAction::Windup,.18f);
+    const auto kick=sample(EnemyAction::Windup,.24f);
+    switch(actor.kind) {
+        case EnemyKind::Skater:
+            CHECK(std::abs(wind.z)>1.f&&wind.z*follow.z<0);
+            CHECK(std::abs(hit.x-.95f)<.065f&&std::abs(hit.z)<.035f);
+            CHECK(hit.y>.55f&&hit.y<.98f);
+            break;
+        case EnemyKind::Howitzer: {
+            CHECK(launch.y-kick.y>.28f&&kick.x<launch.x-.1f);
+            const float second=.18f+.55f/1.35f;
+            const auto secondLaunch=sample(EnemyAction::Windup,second);
+            CHECK(secondLaunch.y-sample(EnemyAction::Windup,second+.059f).y>.28f);
+            break;
+        }
+        case EnemyKind::Leech:
+            CHECK(wind.y>hit.y+.18f&&wind.x<hit.x-.37f);
+            CHECK(std::abs(hit.x-1.05f)<.02f&&std::abs(hit.z)<.02f);
+            CHECK(follow.x<hit.x-.091f);
+            checkSupport(EnemyAction::Windup);
+            checkSupport(EnemyAction::Strike);
+            break;
+        case EnemyKind::Conduit:
+            CHECK(launch.y>kick.y+.087f);
+            CHECK(wind.y-hit.y>.67f&&hit.x>wind.x+.353f);
+            break;
+        default: CHECK(false);
+    }
+    actor=saved;
+}
+
+void checkRegionalCrowd() {
+    const auto saved=actor;
+    Geo crowd;
+    crowd.reserve(maxLiveWave*3u*1100u);
+    for(auto theme:{Theme::Frost,Theme::Rain}) {
+        const bool snow=theme==Theme::Frost;
+        crowd.clear();
+        for(int i=0;i<maxLiveWave;++i) {
+            actor={}; actor.id=143u+i; actor.hp=actor.maxHp=56;
+            actor.kind=snow?(i%2?EnemyKind::Skater:EnemyKind::Howitzer):
+                            (i%2?EnemyKind::Leech:EnemyKind::Conduit);
+            actor.pos={3.f*(i%12),3.f*(i/12)};
+            actor.action=i%3?EnemyAction::Chase:EnemyAction::Windup;
+            actor.phase=(i%11)*.1f; actor.yaw=.47f*i; actor.stride=.173f*i;
+            actor.vel=dir(actor.yaw)*3.5f;
+            const auto start=crowd.vertices.size();
+            drawMonster(crowd,actor,3.17f,theme,1.f);
+            CHECK(crowd.vertices.size()>start);
+            CHECK(crowd.vertices.size()-start<=3*triangleLimits[unsigned(actor.kind)]);
+            float floor=10;
+            for(size_t j=start;j<crowd.vertices.size();++j) {
+                const auto& v=crowd.vertices[j];
+                CHECK(finite(v.pos)&&finite(v.normal));
+                floor=std::min(floor,v.pos.y);
+            }
+            contact(floor);
+        }
+        CHECK(crowd.vertices.size()<=maxLiveWave*3u*1100u);
+        std::printf("%d %s enemies in one pass, %zu tris\n",
+                    maxLiveWave,themeName(theme),crowd.vertices.size()/3);
+    }
+    actor=saved;
+}
+
+void checkRegionalBosses() {
+    const auto saved=actor;
+    Geo geo,previous;
+    for(auto theme:{Theme::Frost,Theme::Rain}) {
+        const bool snow=theme==Theme::Frost;
+        const auto seed=snow?24021u:24022u;
+        CHECK(themeFor(seed)==theme);
+        actor={}; actor.kind=EnemyKind::Boss; actor.bossForm=districtBoss(seed,1);
+        CHECK(actor.bossForm==(snow?BossForm::Whiteout:BossForm::Maelstrom));
+        actor.id=1305; actor.radius=1.72f; actor.hp=actor.maxHp=600;
+        checkVisibility();
+        checkLifecycle(theme);
+        checkStride();
+        if(!snow)checkSupport();
+        else {
+            // The return run moves over the wheels. The bottom cleats
+            // on both sides must stay put as the drill advances.
+            actor.action=EnemyAction::Chase;
+            actor.vel={2,0}; actor.pos={}; actor.yaw=0; actor.stride=.13f;
+            previous.clear(); drawMonster(previous,actor,1.7f,theme);
+            actor.stride+=.03f; actor.pos.x+=.03f;
+            geo.clear(); drawMonster(geo,actor,1.715f,theme);
+            CHECK(previous.vertices.size()==geo.vertices.size());
+            unsigned planted=0;
+            for(size_t i=0;i<geo.vertices.size();++i) {
+                const auto at=geo.vertices[i].pos;
+                if(at.y<.043f&&std::abs(at.z)>.84f&&d2(at,previous.vertices[i].pos)<1.e-7f)
+                    planted|=at.z>0?1u:2u;
+            }
+            CHECK(planted==3);
+        }
+        Reach reach{};
+        size_t last=0;
+        for(int stage=0;stage<3;++stage) {
+            actor.stage=stage;
+            for(int pattern=0;pattern<4;++pattern) {
+                actor.pattern=pattern;
+                for(int action=0;action<=int(EnemyAction::Dead);++action) {
+                    actor.action=EnemyAction(action);
+                    for(int j=0;j<=8;++j) {
+                        actor.phase=j/8.f;
+                        actor.pos={24.5f,73.125f}; actor.yaw=.47f*j+.73f*stage;
+                        actor.target=actor.pos+dir(actor.yaw)*(2.f+j);
+                        actor.vel=dir(actor.yaw+1.26f)*2.6f; actor.stride=.727f*j;
+                        actor.hurt=j%3?0.f:.13f;
+                        inspect(geo,reach,.253f*j+.113f*stage,theme);
+                    }
+                }
+                handoff(EnemyAction::Idle,EnemyAction::Windup,theme);
+                handoff(EnemyAction::Windup,EnemyAction::Strike,theme);
+                handoff(EnemyAction::Strike,EnemyAction::Recover,theme);
+                handoff(EnemyAction::Recover,EnemyAction::Idle,theme);
+                checkRotation(theme);
+            }
+            actor.pos=actor.vel={}; actor.yaw=actor.phase=actor.hurt=0;
+            actor.action=EnemyAction::Idle;
+            previous.clear();
+            drawMonster(previous,actor,1.37f,theme);
+            CHECK(previous.vertices.size()>last);
+            last=previous.vertices.size();
+            if(stage<2) {
+                ++actor.stage;
+                actor.action=EnemyAction::Stagger;
+                geo.clear(); drawMonster(geo,actor,1.37f,theme);
+                samePose(previous,geo);
+            }
+        }
+        // Check the paired actuators independently of the centre lamp.
+        actor.stage=2; actor.target={8,0};
+        auto strike=[&](int pattern,float t) {
+            actor.pattern=pattern; actor.phase=t; actor.action=EnemyAction::Strike;
+            inspect(geo,reach,2.14f,theme);
+            return monsterMuzzle(actor,2.14f);
+        };
+        auto lit=[&](Vector3 at) {
+            return std::any_of(geo.vertices.begin(),geo.vertices.end(),[at](const Vertex& v) {
+                return v.emission>1.8f&&d2(v.pos,at)<1.e-6f;
+            });
+        };
+        if(snow) {
+            CHECK(std::abs(strike(0,0).x-3.f)<.01f);
+            CHECK(strike(2,0).y<.053f);
+            strike(3,0);
+            for(float sign:{-1.f,1.f}) CHECK(lit({1.817f,.909f,sign*2.95f}));
+            // The delayed bridge collapse drives both side hammers down.
+            strike(3,.70f/.80f);
+            for(float sign:{-1.f,1.f}) CHECK(std::any_of(geo.vertices.begin(),geo.vertices.end(),
+                [sign](const Vertex& v){return v.pos.y<.121f&&sign*v.pos.z>2.91f;}));
+        } else {
+            strike(0,0);
+            for(float sign:{-1.f,1.f}) CHECK(lit({2.547f,.441f,sign*.686f}));
+            strike(0,.60f/.75f);
+            for(float sign:{-1.f,1.f}) CHECK(lit({.715f,1.062f,sign*2.471f}));
+            // Follow the two long gates above the rotating blades. The
+            // first beam goes across the mark, then along the attack axis.
+            auto gateSpan=[&](float phase) {
+                strike(1,phase);
+                Vec2 span{};
+                for(const auto& v:geo.vertices) {
+                    if(v.pos.y<3.74f||v.emission<1.9f||v.color.g<=v.color.r)continue;
+                    span.x=std::max(span.x,std::abs(v.pos.x));
+                    span.z=std::max(span.z,std::abs(v.pos.z));
+                }
+                return span;
+            };
+            const auto first=gateSpan(0),next=gateSpan(.65f/.80f);
+            CHECK(first.z>2.f&&first.x<first.z-.42f);
+            CHECK(next.x>2.f&&next.z<next.x-.42f);
+            strike(3,0);
+            for(float sign:{-1.f,1.f}) CHECK(lit({0,1.583f,sign*1.5f}));
+            const auto quiet=strike(2,.5f);
+            CHECK(strike(2,.55f/.65f).x>quiet.x+.17f);
+        }
+        std::printf("%s up to %zu tris, y %.3f m, radius %.3f m\n",
+                    bossName(theme,actor.bossForm),reach.tris,reach.hi,reach.radius);
+    }
+    actor=saved;
+}
+
 unsigned liveRun(unsigned players,std::uint32_t seed) {
     auto map=generateMap(seed);
     Sim sim(map);
@@ -830,8 +1052,9 @@ unsigned liveRun(unsigned players,std::uint32_t seed) {
 }
 }
 int main(int argc,char** argv) {
-    constexpr std::array<const char*,11> names{"hound","spitter","brute","elite","boss",
-                                                  "raider","gunner","drone","breaker","warden","hexer"};
+    constexpr std::array<const char*,enemyKindCount> names{"hound","spitter","brute","elite","boss",
+        "raider","gunner","drone","breaker","warden","hexer","skater","howitzer","leech","conduit"};
+    static_assert(names.back()!=nullptr);
     Geo geo; geo.reserve(45000);
     for(int k=0;k<int(names.size());++k) {
         Reach span{};
@@ -866,10 +1089,13 @@ int main(int argc,char** argv) {
         }
         checkFinish();
         checkLifecycle();
-        if(actor.kind>=EnemyKind::Raider) checkOutlawMotion();
+        if(actor.kind>=EnemyKind::Raider&&actor.kind<=EnemyKind::Hexer) checkOutlawMotion();
+        if(actor.kind>=EnemyKind::Skater)checkRegionalMotion();
         std::printf("%s up to %zu tris, extent y %.3f..%.3f m, radius %.3f m\n",names[k],span.tris,span.lo,span.hi,span.radius);
     }
     checkCrowns();
+    checkRegionalBosses();
+    checkRegionalCrowd();
     checkAffixes();
     checkRaiderProfiles();
     checkCrew();
@@ -918,10 +1144,10 @@ int main(int argc,char** argv) {
     checkSupport(EnemyAction::Windup);
     if(argc>1) {
         CHECK(argc==2&&std::string_view(argv[1])=="--runs");
-        // A four-seed block visits Salt, Brineworks, Glass Reach and Iron Wake.
+        // Include the regional packs on Rime Array and Floodline.
         for(unsigned players:{1u,4u}) {
             unsigned seen=0;
-            for(std::uint32_t seed=24017;seed<24021;++seed)seen|=liveRun(players,seed);
+            for(std::uint32_t seed=24017;seed<24017+themeCount;++seed)seen|=liveRun(players,seed);
             CHECK(seen==(1u<<names.size())-1u);
         }
     }

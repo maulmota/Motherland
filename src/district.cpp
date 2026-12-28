@@ -1,4 +1,5 @@
 #include "district.hpp"
+#include "atmosphere.hpp"
 #include "themes.hpp"
 #include <algorithm>
 #include <array>
@@ -44,6 +45,8 @@ constexpr C brass=ink(0xdc9447), vitrified=ink(0x162a36), dirt=ink(0x88604c);
 constexpr C cyan=ink(0x32e4fe), frost=ink(0xb9fbff), amber=ink(0xff8236);
 constexpr C rose=ink(0xff306b), gold=ink(0xffca76);
 constexpr C jade=ink(0x39ffc0), scarlet=ink(0xff3322);
+constexpr C heater=ink(0xffa453), signalIce=ink(0x91edff), polarPaint=ink(0xcc5521);
+constexpr C floodLamp=ink(0x70e5ff), ferryPaint=ink(0xf1ae45), neonLilac=ink(0xcc89ff);
 // Keep the static Motherwell inlays distinct from the pink warning circles.
 constexpr C spentAmber=ink(0xb46b30);
 
@@ -102,7 +105,7 @@ Tile surface(const Map& m, Vec2 p) { return m.tile(int(std::floor(p.x)),int(std:
 // its own use for the plan. Neighbouring sites never repeat a plan, and a
 // run of three layouts in the same set shows all three versions of a site.
 int worksPlan(const Map& m,int room) {
-    const unsigned run=(m.seed-1u)/4u;
+    const unsigned run=m.seed/themeCount;
     const unsigned order=Noise::hash((run/3u)^0xc00d56a7u);
     return int((run%3u+order%3u+unsigned(room)*(1u+((order>>8)&1u)))%3u);
 }
@@ -311,8 +314,14 @@ void shard(Shop& a,const Frame& f,float w,float h,float depth,Mat m) {
     const V p=f.at({-.4f*w,0,-.45f*depth});
     const V q=f.at({-.5f*w,0,.42f*depth});
     const V r=f.at({.39f*w,0,.48f*depth});
-    const V s=f.at({w*.5f,0,-depth*.31f});
     const V u=f.at({-.08f*w,h,.12f*depth});
+    // A sub-decimetre stone resolves to only a few pixels in play. Keep
+    // its angular top and three lit flanks, omitting the second fracture.
+    if(w<.1f && depth<.1f && m.surface==Surface::Concrete) {
+        a.geo.tri(p,q,u,m); a.geo.tri(q,r,u,m); a.geo.tri(r,p,u,m);
+        return;
+    }
+    const V s=f.at({w*.5f,0,-depth*.31f});
     const V v=f.at({.31f*w,h*.65f,-.23f*depth});
     a.geo.tri(p,q,u,m); a.geo.tri(q,r,u,m);
     a.geo.tri(r,v,u,m); a.geo.tri(r,s,v,m); a.geo.tri(s,p,v,m); a.geo.tri(p,u,v,m);
@@ -349,7 +358,7 @@ void spall(Shop& a,const Frame& f,float w,float d,float h,C c,bool rebar) {
         float reach=d*.19f+a.n.range(.13f,.31f);
         V bend{0,0,reach},tip{a.n.range(-.08f,.081f),a.n.range(-.16f,.26f),reach+.22f};
         a.rod(arm,{0,0,0},bend,.016f,alloy(rust),4,false);
-        a.rod(arm,bend,tip,.016f,alloy(oxblood),4);
+        a.rod(arm,bend,tip,.016f,alloy(oxblood),4,false);
     }
 }
 
@@ -380,7 +389,16 @@ void spillScrap(Shop& a,const Frame& f,float extent,float depth,int count) {
         float r=.024f+.18f*std::pow(a.n.u(),2.f);
         C c=scraps[a.n.index(7)];
         if(j%5==1) {
-            a.box(g.roll(a.n.range(-.21f,.23f)),{0,.014f,0},{1.5f*r,.022f,.62f*r},alloy(c));
+            const Frame foil=g.roll(a.n.range(-.21f,.23f));
+            if(r<.111f) {
+                // A kinked strip of sheet metal, with the two sides of the
+                // fold catching different highlights. No buried box faces.
+                const V left=foil.at({-.75f*r,.026f,0}),right=foil.at({.75f*r,.026f,0});
+                for(float sideSign:{-1.f,1.f}) {
+                    const V edge=foil.axis({0,-.017f,.31f*r*sideSign});
+                    a.geo.quad(left,right,right+edge,left+edge,alloy(c));
+                }
+            } else a.box(foil,{0,.014f,0},{1.5f*r,.022f,.62f*r},alloy(c));
         } else shard(a,g,r,r*a.n.range(.36f,.81f),r*.8f,stone(c));
     }
 }
@@ -516,6 +534,7 @@ constexpr Vec2 ventOffset[]={{4.69f,1.33f},{4.25f,2.28f},{4.46f,3.48f},{5.05f,-2
 // controls its broad extent only. Material alpha stores exposed pavement so
 // the shader can vary wetness without a visible boundary between metre cells.
 Corner roadPoint(const Map& m,Vec2 p) {
+    const Theme theme=themeFor(m.seed);
     int x=int(std::floor(p.x)),z=int(std::floor(p.z));
     float covered=0,total=0,metal=0,slab=0,edge=1;
     for(int dz=-2;dz<=2;++dz) for(int dx=-2;dx<=2;++dx) {
@@ -536,6 +555,12 @@ Corner roadPoint(const Map& m,Vec2 p) {
     float broad=grainAt(.39f*u,.77f*v,m.seed);
     float ripple=grainAt(.71f*u+broad,2.44f*v+broad,m.seed+71);
     float profile=covered/total+.52f*(broad-.51f)+.28f*(ripple-.5f);
+    // The plough clears the traffic lane, leaving long ridges in the lee of
+    // banks and a wind-scoured crust across the more sheltered hardstand.
+    if(theme==Theme::Frost) {
+        const float sweep=grainAt(.17f*u+.41f*broad,1.03f*v+.23f*ripple,m.seed+829u);
+        profile+=.315f+.51f*(sweep-.5f)+.32f*(1.f-smooth(.0f,.96f,edge));
+    }
     Vec2 arrival=p-m.rooms[0].center;
     float median=std::abs((arrival.x-arrival.z)*rootHalf+.56f*(broad-.5f));
     float along=std::abs((arrival.x+arrival.z)*rootHalf);
@@ -553,16 +578,18 @@ Corner roadPoint(const Map& m,Vec2 p) {
     // and wetness can change independently of the aftermath placement mesh.
     float sand=smooth(.12f,.74f,profile);
     float depth=smooth(.16f,.93f,profile);
-    // Same heights and deposit coverage for the game and the aftermath
-    // mesh. Only the pigments depend on which district produced the road.
+    // Aftermath placement uses the same height function as the visible mesh.
     struct Pigment { C asphalt,slab,metal,low,high; };
     static constexpr Pigment deck[] {
         {ink(0x222a34),ink(0x43474e),ink(0x34404c),ink(0x83583f),ink(0xb58358)},
         {ink(0x1e313b),ink(0x35505a),ink(0x29434d),ink(0x465953),ink(0x7f9180)},
         {ink(0x292536),ink(0x51465e),ink(0x352f46),ink(0x765576),ink(0xba9dbb)},
-        {ink(0x322b29),ink(0x504038),ink(0x473931),ink(0x644337),ink(0x976144)}
+        {ink(0x322b29),ink(0x504038),ink(0x473931),ink(0x644337),ink(0x976144)},
+        {ink(0x37485d),ink(0x677987),ink(0x465d73),ink(0x9ab8cf),ink(0xf3fcff)},
+        {ink(0x23273a),ink(0x394456),ink(0x2c3752),ink(0x4a464e),ink(0x71645c)}
     };
-    const auto climate=unsigned(themeFor(m.seed));
+    static_assert(std::size(deck)==themeCount);
+    const auto climate=unsigned(theme);
     const auto& mix=deck[climate];
     C base=mixInk(mix.asphalt,mix.slab,slab/total);
     base=mixInk(base,mix.metal,metal/total);
@@ -573,13 +600,26 @@ Corner roadPoint(const Map& m,Vec2 p) {
         {ink(0x8a4634),ink(0xa2967b),ink(0x77553d)},
         {ink(0x2e6765),ink(0x89976f),ink(0x415d6c)},
         {ink(0x754c82),ink(0xae7978),ink(0x655688)},
-        {ink(0x78402f),ink(0x69544e),ink(0x9c6a34)}
+        {ink(0x78402f),ink(0x69544e),ink(0x9c6a34)},
+        {ink(0xdef5ff),ink(0xb8dbf5),ink(0xd0e4fc)},
+        {ink(0x66544d),ink(0x445166),ink(0x34465f)}
     };
+    static_assert(std::size(mineral)==themeCount);
     if(sand>.0f) dust=mixInk(dust,mineral[climate][Noise::hash(m.seed^0x237d1u)%3u],.31f);
     C color=mixInk(base,dust,sand);
     color=tint(color,.86f+.24f*grainAt(p.x*.52f,p.z*.42f,m.seed+131));
     color.a=static_cast<unsigned char>(255.f*(1.f-sand)+.5f);
     float height=depth*depth*(.021f+.059f*ripple+.037f*broad)*smooth(0,.71f,edge);
+    if(theme==Theme::Rain) {
+        // Floodline stores water depth in the road's alpha channel. A broad
+        // depression can span many slabs. A second, finer field splits its
+        // shallows and the fragment shader picks out the last wet millimetres.
+        const float pool=grainAt(.29f*u+.23f*ripple,.35f*v+.31f*broad,m.seed+347u);
+        const float runoff=grainAt(.92f*u+.8f*pool,.51f*v,m.seed+179u);
+        const float water=.57f*pool+.26f*runoff+.17f*broad-.041f*metal/total;
+        color.a=static_cast<unsigned char>(255.f*smooth(.29f,.693f,water)+.5f);
+        height*=.056f; // Silt stays under the rain sheet and ten millimetre lip.
+    }
     return {lifted(p,height),color};
 }
 
@@ -2527,7 +2567,12 @@ void tenement(Shop& a,const Frame& f,float w,float d,float height,int room) {
                     Mat m=a.n.rolls(.122f)?glass(hue,a.n.range(.24f,1.61f)):glass(a.n.rolls(.36f)?steelBlue:vitrified);
                     a.plaque(unit,{k,y,.018f},step*.255f,.69f,m);
                 }
-                a.box(unit,{0,y-.44f,.062f},{step,.09f,.147f},alloy(steelBlue));
+                // A run of adjacent windows shares a single continuous sill.
+                // Stop at the next service column, keeping the exposed ends.
+                if(b==0 || (b+sideIndex)%4==1) {
+                    const int run=std::min(bays-b,4-(b+sideIndex)%4);
+                    a.box(unit,{.5f*(run-1)*step,y-.44f,.062f},{step*run,.09f,.147f},alloy(steelBlue));
+                }
                 if(a.n.rolls(.14f)) a.plaque(unit,{0,y+.27f,.028f},step*.87f,.044f,glow(amber,.83f));
             }
         }
@@ -2631,7 +2676,7 @@ std::vector<Vector3> districtVents(const Map& map) {
     result.reserve(RoomCount*2+map.props.size());
     for(int room=0;room<RoomCount;++room) for(float s:{-1.f,1.f})
         result.push_back(streetVent(map,room,s).at({0,0,.061f}));
-    // The other three districts use the ten deck vents. Their tall
+    // The other districts use the ten deck vents. Their tall
     // structures do not have the Kilns' stack openings.
     if(themeFor(map.seed)!=Theme::Salt)return result;
     for(size_t index=0;index<map.props.size();++index) {

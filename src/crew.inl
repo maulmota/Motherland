@@ -1,7 +1,7 @@
     // Human admissions belong to the transport. The controller can only
     // occupy an unclaimed slot and cannot mint a rejoin ticket or a save.
     int requestedBots{}, rescueClock{};
-    bool otherCompanion{};
+    int partnerIndex{};
     // A group of helpers shares a damage budget with diminishing returns.
     // Their knockback, interrupts, rescue and control still have full effect.
     float companionDamage() const {
@@ -60,7 +60,7 @@
             if(leader<0)leader=int(d);
         }
         // Keep the surviving companions' kits and health when a friend
-        // joins. New companions prefer the two missing combat roles.
+        // joins. Fill missing roles before duplicating any of the crew.
         for(int pass=0;pass<2 && openings;++pass){
             for(int i=MaxPlayers-1;i>=0 && openings;--i){
                 const auto bit=std::uint8_t(1u<<i);
@@ -75,14 +75,14 @@
                 --openings;
                 if(isBot(i))picks[i]=s.players[i].diver;
                 else{
-                    for(int delta=1;delta<=3;++delta){
-                        // Alternate recruitment reverses the first two choices.
-                        // If another human is already covering that role the
-                        // next new helper fills the open one, as usual.
-                        const int offset=otherCompanion?3-delta:delta;
-                        const auto candidate=unsigned(leader+offset)%3u;
-                        if((used&(1u<<candidate)) && delta!=3)continue;
-                        picks[i]=Diver(candidate);
+                    // Respect the host's pick. If that role is taken,
+                    // fill a missing role in the original party order.
+                    const auto captain=leader<0 ? Diver::Vesper : Diver(leader);
+                    for(auto candidate:{diverPartner(captain,partnerIndex),
+                                        diverPartner(captain,0),diverPartner(captain,1),
+                                        diverPartner(captain,2)}){
+                        if(used&(1u<<unsigned(candidate)))continue;
+                        picks[i]=candidate;
                         break;
                     }
                 }
@@ -101,7 +101,7 @@
 
     // A call is a direction only. Resolve the mark from what the caller
     // can see right now, preferring a body under the ray over aim assist.
-    std::uint32_t aimOrder(const Player& caller,float heading) const {
+    std::uint32_t aimOrder(const Player& captain,float heading) const {
         if(!std::isfinite(heading))return 0;
         const auto axis=dir(heading);
         std::uint32_t target=0;
@@ -109,43 +109,48 @@
         for(int i=0;i<s.enemyCount;++i) {
             const auto& enemy=s.enemies[i];
             if(enemy.hp<=0 || enemy.action==EnemyAction::Dead)continue;
-            const auto rel=enemy.pos-caller.pos;
+            const auto rel=enemy.pos-captain.pos;
             const float reach=dot(rel,axis);
             if(reach<=0 || reach>16.f+enemy.radius)continue;
             const float side=std::abs(rel.x*axis.z-rel.z*axis.x);
             const float miss=std::max(0.f,side-enemy.radius);
             if(miss>.12f+.095f*reach)continue;
             const float score=reach+miss*15.f+side*.2f;
-            if(score>=best || !map.clearSegment(caller.pos,enemy.pos))continue;
+            if(score>=best || !map.clearSegment(captain.pos,enemy.pos))continue;
             target=enemy.id;
             best=score;
         }
         return target;
     }
 
-    void callFocus(const std::array<Input,MaxPlayers>& inputs) {
+    void callFocus(std::array<Input,MaxPlayers>& inputs) {
         auto& order=s.focusOrder;
-        if(s.phase!=RunPhase::Combat || party<2){order={};return;}
+        if(!combatActive(s) || party<2){order={};return;}
         if(order.ticks && !--order.ticks)order={};
+        bool marked=false;
         for(int i=0;i<MaxPlayers;++i) {
             // Two fast taps can still place and cancel. One new call
             // refills every 12 ticks so held pulses cannot force 60 Hz
             // snapshot broadcasts for everyone on the server.
             auto& credit=motor[i].focusCredit;
             credit=std::min(24,credit+1);
-            if(isBot(i) || credit<12 || !inputs[i].callRoute || !living(s.players[i]))continue;
+            if(isBot(i) || !inputs[i].callRoute || !living(s.players[i]))continue;
             const auto target=aimOrder(s.players[i],inputs[i].aim);
             if(!target)continue;
+            // On a road, a tap on a patrol marks a foe. A tap on open
+            // ground still votes for a route. Never spend a tap twice.
+            if(s.phase==RunPhase::Travel)inputs[i].callRoute=false;
+            if(credit<12 || marked)continue;
             credit-=12;
             if(order.owner==i+1 && order.target==target)order={};
             else order={target,std::uint8_t(i+1),focusTicks};
-            break;
+            marked=true;
         }
     }
     void checkFocus() {
         auto& order=s.focusOrder;
         if(!order.target)return;
-        if(party>=2 && s.phase==RunPhase::Combat && order.owner && order.owner<=MaxPlayers &&
+        if(party>=2 && combatActive(s) && order.owner && order.owner<=MaxPlayers &&
             !isBot(order.owner-1) && living(s.players[order.owner-1])) {
             for(int i=0;i<s.enemyCount;++i) {
                 const auto& e=s.enemies[i];

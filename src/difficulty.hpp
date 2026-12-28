@@ -4,10 +4,11 @@
 #include <iterator>
 #include <string_view>
 namespace ml {
-enum class Difficulty : std::uint8_t { Story, Standard, Onslaught, Cataclysm, Insane=4 };
-inline constexpr int difficultyCount=5;
-// District 1, then percentage points per clear. At the end of the first
-// circuit, taper the steep curves so the horde keeps growing before every
+enum class Difficulty : std::uint8_t { Story, Standard, Onslaught, Cataclysm, Insane=4, InsaneII=5, InsaneIII=6 };
+inline constexpr Difficulty lastDifficulty=Difficulty::InsaneIII;
+inline constexpr int difficultyCount=int(lastDifficulty)+1;
+// Opening values, then percentage points per two minutes of active play.
+// Taper the steep curves after four ranks so the horde grows before every
 // ordinary hit becomes lethal.
 struct AttackCurve { int start, firstCircuit, later; };
 struct WaveCurve {
@@ -21,13 +22,23 @@ struct DifficultyTuning {
     int life, reward;
     AttackCurve attack;
     WaveCurve waves;
+    int multiplier{1};
 };
+// Each INSANE step adds one Cataclysm wave and one simultaneous guardian.
+// Preserve damage, health and the seeded wave draw. Extra bodies must not
+// turn the same street into a more plentiful source of medpacks.
+constexpr DifficultyTuning insaneTier(const char* name,int count) {
+    return {name,114,175+50*(count-1),{230,34,20},
+            {54,17,8+2*(count-3),42-4*(count-3),21,8,120*count},count};
+}
 inline constexpr DifficultyTuning difficulties[]={
     {"Story",      80, 80, { 65, 7, 7}, {10, 2,0, 192,73,4, 24}},
     {"Standard",  100,100, {100,12,12}, {18, 7,0, 145,61,4, 48}},
     {"Onslaught", 107,135, {160,24,16}, {34,12,2,  96,49,6, 80}},
     {"Cataclysm", 114,175, {230,34,20}, {54,17,5,  64,37,8,120}},
-    {"INSANE",    114,275, {230,34,20}, {54,17,8,  42,21,8,360}}
+    insaneTier("INSANE",3),
+    insaneTier("INSANE II",4),
+    insaneTier("INSANE III",5)
 };
 static_assert(std::size(difficulties)==difficultyCount);
 constexpr bool validDifficulty(Difficulty d){return unsigned(d)<difficultyCount;}
@@ -38,8 +49,10 @@ constexpr const char* difficultyName(Difficulty d){return difficultyTuning(d).na
 constexpr int healDropLimit(Difficulty d,int humans) {
     return 1+int(d==Difficulty::Story)+int(humans>=3);
 }
-inline constexpr int maxBaseWave=248, maxWave=3*maxBaseWave, maxLiveWave=116, maxLiveRaid=15, waveSpread=3;
-constexpr int waveMultiplier(Difficulty d) { return d==Difficulty::Insane ? 3 : 1; }
+constexpr int waveMultiplier(Difficulty d) { return difficultyTuning(d).multiplier; }
+inline constexpr int maxGuardians=waveMultiplier(lastDifficulty);
+inline constexpr int maxBaseWave=248, maxWave=maxGuardians*maxBaseWave, maxLiveWave=116, maxLiveRaid=15, waveSpread=3;
+static_assert(maxWave+36*maxGuardians<=65535 && maxGuardians*36<=255);
 // Keep the seed draw, special openings and party rounding in single-wave
 // units. Only multiply the final capped plan, including in the preview.
 constexpr int baseWave(std::uint32_t depth,Difficulty d) {
@@ -56,9 +69,11 @@ constexpr int partyWave(int base,Difficulty d,int players,int bots,bool raid=fal
     return waveMultiplier(d)*std::min(maxBaseWave,base+base*weight*share/32);
 }
 constexpr bool parseDifficulty(std::string_view value,Difficulty& out) {
-    constexpr std::string_view ids[]{"story","standard","onslaught","cataclysm","insane"};
+    constexpr std::string_view ids[]{"story","standard","onslaught","cataclysm","insane","insane-ii","insane-iii"};
     static_assert(std::size(ids)==difficultyCount);
     if(value=="Insane")value="insane";
+    if(value=="insane2" || value=="insane-2" || value=="Insane II" || value=="insane ii")value="insane-ii";
+    if(value=="insane3" || value=="insane-3" || value=="Insane III" || value=="insane iii")value="insane-iii";
     for(unsigned i=0;i<difficultyCount;++i) {
         if(value==ids[i]||value==difficulties[i].name||(value.size()==1&&value.front()=='0'+int(i))){
             out=Difficulty(i);return true;

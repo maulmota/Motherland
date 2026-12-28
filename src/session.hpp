@@ -83,7 +83,8 @@ struct Session {
     double accumulator{};
     float clock{},motionTime{};
     int bots{};
-    bool otherCompanion{};
+    int partnerIndex{};
+    std::int8_t lootFocus{-1};
     std::uint8_t selectedDeal{};
     int endHold{},slot{-1},selection{-1},frame{},drawn{},maxTeam{},peak{},maxTris{},initialTicks{},peakTick{},observedPeers{};
     bool active{},online{},quit{},ready{},skipClock{},lost{},changed{},testMenu{},pausedLast{},started{};
@@ -143,7 +144,7 @@ struct Session {
             UiCommand cmd;
             cmd.action=opts.host?UiAction::Host:!opts.join.empty()?UiAction::Join:UiAction::Solo;
             cmd.address=opts.join;cmd.key=opts.key;cmd.port=opts.port;cmd.seed=opts.seed;cmd.diver=selected;
-            cmd.alternate=opts.alternate;cmd.bots=opts.bots;cmd.otherCompanion=opts.otherCompanion;
+            cmd.alternate=opts.alternate;cmd.bots=opts.bots;cmd.partnerIndex=opts.partnerIndex;
             cmd.difficulty=difficulty;
             if(!apply(cmd))throw std::runtime_error(std::string("Could not start game. ")+std::string(net.status()));
             pilot=opts.autopilot;
@@ -167,10 +168,11 @@ struct Session {
             (online && ready && !net.hosting())?float(secondsSince(lastSnapshot)):0.f,net.dedicated()||remoteResults,net.startParty(),&career,remoteResults,justUnlocked,unlockedSwaps,pilot||opts.autopilot,prefs.motion,
             remoteResults && authority.phase==RunPhase::Victory && net.canResume(),remoteResults && returning,
             useProfile && !pilot ? &records : nullptr,
-            linked,internet.invite(),internet.status(),internet.failed(),history.enabled()};
+            linked,internet.invite(),internet.status(),internet.failed(),history.enabled(),lootFocus};
     }
     void resetPresentation(){
         remoteResults=returning=false;proceed=false;finishTicks=endHold=0;
+        lootFocus=-1;
         targeting.clear();
         guest.reset();fx.reset();scars.reset();impact.clear();finale.clear();duel.clear();crowd.clear();spacing.clear();numbers.clear();follow.reset();
         mixer.reset();controls.clear();selection=-1;selectedDeal=0;clock=motionTime=0;accumulator=0;
@@ -184,11 +186,11 @@ struct Session {
     }
     void localRun(std::optional<uint32_t> seed,int theme=-1){
         uint32_t firstSeed=seed.value_or(static_cast<uint32_t>(rng()));
-        if(!seed && theme>=0 && theme<4)firstSeed=(firstSeed&~3u)|((static_cast<unsigned>(theme)+1u)&3u);
+        if(!seed && theme>=0 && unsigned(theme)<themeCount)firstSeed=seedForTheme(firstSeed,Theme(theme));
         setupMap(firstSeed);
         sim=std::make_unique<Sim>(map,selected,alternate,1,0,tune,difficulty);
         slot=0;sim->setRoster(online?net.roster():1,0,online?net.party():Party{},online?net.alternates():0);
-        sim->setBots(bots,otherCompanion);
+        sim->setBots(bots,partnerIndex);
         beginDistrict(false);
     }
     void beginDistrict(bool crossing){
@@ -240,13 +242,14 @@ struct Session {
         ui.toTitle();
     }
     bool apply(const UiCommand& cmd){
+        if(active && ready && cmd.lootFocus>=0)lootFocus=cmd.lootFocus;
         if(cmd.action==UiAction::Solo||cmd.action==UiAction::Host||cmd.action==UiAction::Join){
             if(!validDiver(cmd.diver))return false;
             selected=cmd.diver;
             if(cmd.action!=UiAction::Join) {
                 if(!validDifficulty(cmd.difficulty))return false;
                 bots=std::clamp(cmd.bots,0,MaxPlayers-1);
-                otherCompanion=bots==1 && cmd.otherCompanion;
+                partnerIndex=bots==1?cmd.partnerIndex:0;
                 difficulty=cmd.difficulty;
                 ui.setDifficulty(difficulty);
             }
@@ -559,6 +562,9 @@ struct Session {
                     }
                 }
             }
+            // Repeat an absolute preference through lost packets. Gameplay
+            // buttons remain neutral while the co-op inventory is open.
+            if(!pilot)cmd.lootFocus=lootFocus;
             if(selection>=0){cmd.choice=int8_t(selection);cmd.deal=selectedDeal;selection=-1;selectedDeal=0;}
             if(proceed){cmd.proceed=true;cmd.deal=selectedDeal;proceed=false;selectedDeal=0;}
             if(sim){
@@ -617,7 +623,7 @@ struct Session {
             renderer.render(shown,fx,camera,{clock,kick,p.hurt/.18f,prefs.motion?1.f:0.f,1.f,slot,prefs.high,scale},&scars);
             auto metrics=renderer.metrics();
             maxTris=std::max(maxTris,metrics.staticTris+metrics.dynamicTris+metrics.fxTris);
-            if(!opts.clean && !finale.hidden() && prefs.numbers && shown.phase==RunPhase::Combat)numbers.draw(camera,shown);
+            if(!opts.clean && !finale.hidden() && prefs.numbers && (shown.phase==RunPhase::Combat || shown.phase==RunPhase::Travel))numbers.draw(camera,shown,slot);
             if((!useProfile || pilot || cursorHidden) && !opts.clean && !finale.hidden() &&
                ui.screen==UiScreen::Playing && !ui.capturesInput(uiData(shown)))
                 targeting.draw(camera,shown,map,slot,pilot?pilotAim:controls.heading(),pilot||controls.usingPad(),
@@ -657,7 +663,7 @@ struct Session {
             if(active)advancedOptions();
         }
         const bool alone=!online || (net.hosting() && net.roster()==1);
-        const bool pauseSolo=active&&alone&&(ui.screen==UiScreen::Pause||(!focused&&!opts.hidden&&!opts.fixed));
+        const bool pauseSolo=active&&alone&&(ui.screen==UiScreen::Pause||ui.inventoryOpen()||(!focused&&!opts.hidden&&!opts.fixed));
         if(pausedLast!=pauseSolo){controls.clear();skipClock=true;pausedLast=pauseSolo;}
         if(skipClock){dt=0;skipClock=false;}
         mixer.frame(dt,active,pauseSolo,ready&&bossFight(shown),prefs.mute);
@@ -717,6 +723,8 @@ struct Session {
           <<"  \"siege\": "<<int(shown.siege)<<", \"tyrant\": \""<<tyrantName(shown.tyrant)<<"\",\n"
           <<"  \"diver\": \""<<diverName(slot>=0&&slot<MaxPlayers?shown.players[slot].diver:selected)
           <<"\", \"peakCharge\": "<<peakCharge<<", \"rails\": "<<rails<<", \"quakes\": "<<quakes<<",\n"
+          <<"  \"items\": "<<itemTotal(diver)<<", \"runTicks\": "<<shown.runTicks
+          <<", \"skippedSectors\": "<<int(shown.skipped)<<", \"arsenal\": "<<int(shown.arsenal)<<",\n"
           <<"  \"difficulty\": "<<int(shown.difficulty)<<", \"bossForm\": "<<int(shown.bossForm)
           <<", \"sites\": "<<int(shown.grid.taken)<<", \"heat\": "<<heatLevel(shown)
           <<", \"traceTicks\": "<<shown.grid.traceTicks<<", \"relays\": "<<int(shown.grid.relays)

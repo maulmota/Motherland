@@ -1,7 +1,7 @@
 // Included inside fx_detail, after the ordinary weapon effects. All motion
 // is sampled at release-relative time. No extra simulation ticks, fragment
 // pool entries or random state are needed to reconstruct a storm mid-frame.
-enum class Signature : U { Tempest, Undertow, FaultLine, Meltdown, Skywire, Crossfire };
+enum class Signature : U { Tempest, Undertow, FaultLine, Meltdown, Skywire, Crossfire, Beam, Nova };
 
 // A chipped, two-tone sliver. The raised spine catches stage lights and casts
 // a real shadow. The hot edge also survives in the wet-street reflection.
@@ -71,13 +71,15 @@ struct UltimateFx {
     std::array<Ray,12> rays{};
     int count{};
     float radius{},age{},duration{};
+    Element school{};
+    float lastPulse{};
 
     bool active() const { return age<duration; }
 
     int begin(const State& frame, int at, const BladePose& weapon, U seed) {
         const auto& event=frame.events[at];
         const auto& player=frame.players[event.slot];
-        constexpr float seconds[]{.96f,1.10f,.91f,1.03f,.76f,.72f};
+        constexpr float seconds[]{.96f,1.10f,.91f,1.03f,.76f,.72f,.446f,.446f};
         kind=Signature(event.id);
         key=seed;
         origin=lift(event.from);
@@ -86,6 +88,8 @@ struct UltimateFx {
         emitter=player.active && player.action!=Action::Down ? P(weapon.tip) : origin+Up;
         circuit=energy(event.element);
         radius=event.value;
+        school=event.element;
+        lastPulse=0.f;
         age=0.f;
         duration=seconds[event.id];
         count=0;
@@ -110,6 +114,20 @@ struct UltimateFx {
         return 0;
     }
 
+    void pulse(const Event& event,const Player& p,const BladePose& weapon,U seed) {
+        const bool radial=event.to==event.from && (!p.active || p.altUltimate());
+        const auto next=radial ? Signature::Nova : Signature::Beam;
+        if (!active() || kind!=next || school!=event.element) {
+            kind=next; key=seed; school=event.element; age=0.f;
+        }
+        origin=lift(event.from); target=lift(event.to);
+        radius=radial ? moteNovaRadius : mag(target-origin);
+        emitter=p.active && p.diver==Diver::Mote && p.action!=Action::Down ?
+            P(weapon.tip)+lift(event.from-p.pos,0.f) : origin+Up;
+        lastPulse=age;
+        duration=age+.446f;
+    }
+
     void draw(Canvas& c) const {
         switch (kind) {
             case Signature::Tempest: tempest(c); break;
@@ -118,6 +136,10 @@ struct UltimateFx {
             case Signature::Meltdown: meltdown(c); break;
             case Signature::Skywire: skywire(c); break;
             case Signature::Crossfire: crossfire(c); break;
+            case Signature::Beam:
+            case Signature::Nova:
+                mote::channel(c,kind==Signature::Nova,school,origin,target,emitter,radius,age,age-lastPulse,key);
+                break;
         }
     }
 

@@ -100,6 +100,39 @@ struct Trial {
     }
 };
 
+void patrolTeam() {
+    Trial t;
+    t.s.phase=RunPhase::Travel;t.s.wave=0;t.s.room=1;
+    t.m.rooms[1].center=t.m.spawn+Vec2{30.f,0.f};
+    const auto& enemy=t.add(t.m.spawn);
+    Commands call{};
+    call[0].callRoute=call[1].callRoute=true;
+    call[0].aim=0;call[1].aim=pi;
+    t.sim.step(call);
+    CHECK(t.s.focusOrder.target==enemy.id && !t.s.grid.calls);
+    call[0].aim=pi;call[1].callRoute=false;
+    t.sim.step(call);
+    CHECK(t.s.focusOrder.target==enemy.id && t.s.grid.calls);
+    t.release(3);
+    CHECK(t.cues(Reaction::Link)==1 && enemy.hp==896);
+    t.down();
+    CHECK(droneActive(t.s,0));
+    t.zap();
+    CHECK(t.cues(Reaction::Drone)==1 && enemy.hp<896);
+    Trial r;
+    r.s.phase=RunPhase::Travel;r.s.room=1;r.s.wave=0;
+    r.m.rooms[1].center=r.m.spawn+Vec2{30.f,0.f};
+    r.add(r.m.spawn);
+    r.s.players[1].level=2;
+    r.sim.setRoster(1,0,squad,0,2);
+    r.sim.setRoster(3,2,squad);
+    CHECK(r.s.players[1].invuln>=1.09f);
+    r.s.players[1].invuln=0;
+    r.sim.setRoster(1,0,squad,0,2);
+    r.sim.setRoster(3,2,squad);
+    CHECK(r.s.players[1].invuln==0);
+}
+
 void releaseWindow() {
     for (int gap:{0,1,linkWindowTicks-1,linkWindowTicks,linkWindowTicks+1}) {
         Trial t;
@@ -344,6 +377,7 @@ void dedicatedCrew() {
 } // namespace
 
 int main() {
+    patrolTeam();
     releaseWindow();
     footprints();
     lifetime();

@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace ml {
@@ -14,6 +17,9 @@ namespace {
 
 constexpr int N = MapSize;
 constexpr int Area = N*N;
+static_assert(Area<0xffff); // The navigation queue stores indices and parent+1 in 16 bits.
+constexpr int Inset = 22;
+constexpr int MinSpan = 42, MaxSpan = 58;
 constexpr float Pi = 3.14159265358979323846f;
 
 // The floor plan uses only integer geometry and integer random streams. Network
@@ -44,7 +50,8 @@ constexpr bool overlaps(Cell p, Cell a, Cell b, int diameter) {
     const int t=inner(v,w), n=norm(v);
     if(t<=0) return 4*norm(w)<=sq(diameter);
     if(t>=n) return 4*norm(p-b)<=sq(diameter);
-    return 4LL*sq(cross(w,v))<=std::int64_t(n)*sq(diameter);
+    const int side=cross(w,v);
+    return 4LL*side*side<=std::int64_t(n)*sq(diameter);
 }
 constexpr bool crosses(Cell a,Cell b,Cell c,Cell d) {
     const bool s=cross(b-a,c-a)<0, t=cross(b-a,d-a)<0;
@@ -83,17 +90,17 @@ struct District {
     std::array<Cell,RoomCount-1> middle{};
 
     explicit District(std::uint32_t seed):theme(themeFor(seed)),
-        family(int((mix((seed-1u)>>2u)>>2u)&3u)),rng{seed} {
+        family(int((mix((seed+1u)/themeCount)>>8u)&3u)),rng{seed} {
         map.seed=seed;
         map.props.reserve(64);
     }
 
     bool candidate(int i, Cell p) const {
         const Cell a=center[i-1];
-        if(norm(a-p)<sq(31) || norm(a-p)>sq(43)) return false;
+        if(norm(a-p)<sq(MinSpan) || norm(a-p)>sq(MaxSpan)) return false;
         for(int k=0;k<i-1;++k) {
             const Cell b=center[k], c=center[k+1];
-            if(norm(p-b)<sq(30) || overlaps(b,a,p,39) || overlaps(p,b,c,39)) return false;
+            if(norm(p-b)<sq(40) || overlaps(b,a,p,52) || overlaps(p,b,c,52)) return false;
             if(k<i-2 && crosses(b,c,a,p)) return false;
         }
         return true;
@@ -118,66 +125,96 @@ struct District {
         dockWalk(0,{rng.between(0,2),rng.between(0,2)},path);
         // Independent row and column spacing keeps every bridge square to
         // both decks while changing the length and position of each span.
-        const int x[]={rng.between(17,22),rng.between(54,57),rng.between(89,94)};
-        const int z[]={rng.between(17,22),rng.between(54,57),rng.between(89,94)};
+        const int x[]={rng.between(23,30),rng.between(73,78),rng.between(121,128)};
+        const int z[]={rng.between(23,30),rng.between(73,78),rng.between(121,128)};
         for(int i=0;i<RoomCount;++i) center[i]={x[path[i].x],z[path[i].z]};
     }
 
-    void collectors() {
-        // Five of six collectors orbit an open heat sink. The gap changes
-        // direction with the seed. Integer vectors avoid platform trig drift.
+    void orbit() {
+        // Glass leaves one collector missing on a six-station ring. The
+        // observatory follows a wider angular sweep, then heads inward to
+        // the Polar Eye. Integer vectors avoid platform trig drift.
         constexpr Cell ring[]={{1000,0},{966,259},{866,500},{707,707},{500,866},{259,966}};
-        const Cell hub{rng.between(54,57),rng.between(54,57)};
-        const int start=rng.between(0,23), step=rng.coin() ? 4 : -4;
-        for(int i=0;i<RoomCount;++i) {
+        const bool frost=theme==Theme::Frost;
+        const Cell hub{rng.between(73,78),rng.between(73,78)};
+        const int start=rng.between(0,23), step=(rng.coin() ? 1 : -1)*(frost ? 5 : 4);
+        center.back()=hub;
+        for(int i=0;i<RoomCount-int(frost);++i) {
             const int angle=(start+i*step+24)%24;
             Cell v=ring[angle%6];
             for(int k=0;k<angle/6;++k) v=perp(v);
-            center[i]=hub+divide(v*rng.between(34,37),1000);
+            center[i]=hub+divide(v*(frost ? rng.between(43,47) : rng.between(46,51)),1000);
         }
     }
 
     void berths() {
         // Each fight crosses the keel to the opposite bank. A pair of
-        // adjacent berths on one bank must still be at least 30 m apart.
+        // adjacent berths on one bank must still be at least 40 m apart.
         const bool swap=rng.coin();
         const int along=rng.coin() ? 1 : -1;
         const int side=rng.coin() ? 1 : -1;
-        const int keel=rng.between(37,74);
+        const int keel=rng.between(47,104);
         for(int i=0;i<RoomCount;++i) {
-            const int u=56+along*((i-2)*18+rng.between(-2,2));
-            const int v=keel+(i%2 ? side : -side)*rng.between(15,18);
+            const int u=76+along*((i-2)*24+rng.between(-3,3));
+            const int v=keel+(i%2 ? side : -side)*rng.between(20,24);
             center[i]=swap ? Cell{v,u} : Cell{u,v};
+        }
+    }
+
+    void floodplain() {
+        // Three raised islands on the near levee. The channel then doubles
+        // back along the opposite bank, downstream of the first two islands.
+        const int high=rng.between(25,64);
+        const int low=high+rng.between(47,53);
+        const int x=rng.between(23,29), bend=rng.between(46,50);
+        center={Cell{x,high+rng.between(0,6)},Cell{x+bend,high},
+                Cell{x+bend*2,high+rng.between(2,5)},
+                Cell{x+bend*2-rng.between(12,16),low},Cell{x+bend-rng.between(12,16),low+rng.between(4,10)}};
+        const bool mirror=rng.coin(), transpose=rng.coin();
+        for(auto& p:center) {
+            if(mirror) p.x=N-1-p.x;
+            if(transpose) std::swap(p.x,p.z);
         }
     }
 
     void survey() {
         // A guide sets the turns of a route, never the exact play space.
         // Walk the sites in either direction, mirror across either axis,
-        // then move each site independently within a four metre allowance.
+        // then move each site independently within a five metre allowance.
         // The original generators supply the fourth family of each district.
-        constexpr Cell guides[4][3][RoomCount]{
+        constexpr Cell guides[][3][RoomCount]{
             { // Salt: folded viaduct, open beltway, street through the blocks.
-                {{18,29},{52,17},{88,33},{56,53},{75,86}},
-                {{22,38},{24,77},{57,93},{88,72},{77,34}},
-                {{18,22},{21,61},{53,82},{54,43},{90,30}}
+                {{24,39},{71,23},{120,45},{76,72},{102,117}},
+                {{30,52},{33,105},{78,126},{120,98},{105,46}},
+                {{24,30},{29,83},{72,112},{73,58},{122,41}}
             },
             { // Brine: returning quay, stepped locks, outside breakwater.
-                {{18,18},{55,18},{92,18},{92,57},{53,57}},
-                {{18,18},{18,51},{56,51},{56,91},{93,91}},
-                {{21,18},{21,55},{21,91},{57,91},{91,91}}
+                {{24,24},{75,24},{125,24},{125,78},{72,78}},
+                {{24,24},{24,69},{76,69},{76,124},{126,124}},
+                {{29,24},{29,75},{29,124},{78,124},{124,124}}
             },
             { // Glass: overlapping reflector rows, open fan, divided array.
-                {{18,41},{44,68},{73,45},{48,18},{88,18}},
-                {{18,54},{44,28},{80,19},{90,58},{68,90}},
-                {{30,20},{18,54},{35,87},{61,60},{90,82}}
+                {{24,56},{60,92},{99,61},{65,24},{120,24}},
+                {{24,73},{60,38},{109,26},{122,79},{92,122}},
+                {{41,27},{24,73},{48,118},{83,82},{122,112}}
             },
             { // Iron: twin slipways, scissor cut, dry dock around the bay.
-                {{18,19},{20,54},{55,36},{90,54},{90,17}},
-                {{20,46},{44,76},{73,52},{47,20},{86,20}},
-                {{34,18},{21,52},{39,88},{75,91},{75,52}}
+                {{24,26},{27,73},{75,49},{122,73},{122,23}},
+                {{27,63},{60,103},{99,71},{64,27},{117,27}},
+                {{46,24},{29,71},{53,120},{102,124},{102,71}}
+            },
+            { // Rime: two meridians, folded telescope arm, polar spiral.
+                {{25,77},{62,39},{101,77},{63,115},{119,124}},
+                {{24,32},{73,51},{119,26},{122,78},{85,118}},
+                {{27,122},{25,69},{64,30},{111,53},{76,91}}
+            },
+            { // Floodline: tidal basin, braided sluices, switchback levee.
+                {{25,37},{73,56},{116,29},{124,82},{79,110}},
+                {{22,87},{65,116},{108,91},{82,48},{32,32}},
+                {{24,29},{77,29},{56,77},{109,77},{85,124}}
             }
         };
+        static_assert(std::size(guides)==themeCount);
         const auto& guide=guides[unsigned(theme)][family-1];
         const bool reverse=rng.coin(), mirrorX=rng.coin(), mirrorZ=rng.coin(), swap=rng.coin();
         for(int i=0;i<RoomCount;++i) {
@@ -193,7 +230,7 @@ struct District {
             const auto original=center;
             const Cell origin=original[i];
             for(int attempt=0;attempt<16;++attempt) {
-                const Cell p=origin+Cell{rng.between(-4,4),rng.between(-4,4)};
+                const Cell p=origin+Cell{rng.between(-5,5),rng.between(-5,5)};
                 if(theme==Theme::Brine) {
                     // A corner slides together with its row or column.
                     const bool row=rng.coin();
@@ -210,26 +247,27 @@ struct District {
 
     bool validSurvey() const {
         for(int i=0;i<RoomCount;++i)
-            if(!inside(center[i],17) || (i && !candidate(i,center[i]))) return false;
+            if(!inside(center[i],Inset) || (i && !candidate(i,center[i]))) return false;
         return true;
     }
 
     void plan() {
         if(family) return survey();
         if(theme==Theme::Brine) return docks();
-        if(theme==Theme::Glass) return collectors();
+        if(theme==Theme::Glass || theme==Theme::Frost) return orbit();
         if(theme==Theme::Graveyard) return berths();
+        if(theme==Theme::Rain) return floodplain();
         // Sample the street graph in traversal order. A route may wrap around
         // itself but no later node is allowed to swallow an earlier street.
         for(int attempt=0;attempt<32;++attempt) {
-            center[0]={rng.between(17,26),rng.between(17,N-18)};
+            center[0]={rng.between(Inset,35),rng.between(Inset,N-1-Inset)};
             if(rng.coin()) center[0].x=N-1-center[0].x;
             if(rng.coin()) std::swap(center[0].x,center[0].z);
             int placed=1;
             for(;placed<RoomCount;++placed) {
                 bool found=false;
                 for(int k=0;k<160;++k) {
-                    Cell q{rng.between(17,N-18), rng.between(17,N-18)};
+                    Cell q{rng.between(Inset,N-1-Inset), rng.between(Inset,N-1-Inset)};
                     if(candidate(placed,q)) { center[placed]=q; found=true; break; }
                 }
                 if(!found) break;
@@ -237,7 +275,7 @@ struct District {
             if(placed==RoomCount) return;
         }
         // Deterministic bounded fallback for particularly unlucky streams.
-        center={Cell{20,79},Cell{29,42},Cell{61,23},Cell{86,51},Cell{66,87}};
+        center={Cell{27,107},Cell{39,57},Cell{83,31},Cell{117,69},Cell{90,118}};
     }
 
     int dune(Cell p) const {
@@ -310,6 +348,35 @@ struct District {
                 if(n<=sq(i==4 ? 5 : 2) || (z<=1 && x<=r-2)) tile=Tile::Asphalt;
                 else if(hex==12 || hex==13 || (i==4 && n>=81 && n<=100)) tile=Tile::Metal;
                 else if(std::abs(2*x-z)<=1 || (n<=64 && noise<88)) tile=Tile::Concrete;
+            } else if(theme==Theme::Frost) {
+                // The lip of each observatory is cut by radial instrument
+                // rails. A pair of sighting arms runs past the circular rim.
+                const int spoke=std::min({x,z,std::abs(x-z)});
+                switch(i) {
+                case 0: in=x+z<=r+5 || (x<=r+2 && z<=4); break;
+                case 1: in=(x<=r && z<=r && x+z<=r+4) || (x<=4 && z<=r+3); break;
+                case 2: in=n<=sq(r) || (x<=r+2 && std::abs(w-u/2)<=3); break;
+                case 3: in=n<=sq(r+2) && (n<sq(r-2) || spoke<=3); break;
+                default: in=n<=sq(r) || (n<=sq(r+3) && spoke<=2); break;
+                }
+                tile=Tile::Concrete;
+                if((n>=sq(6) && n<sq(7)) || (n>=sq(r-3) && n<sq(r-1))) tile=Tile::Metal;
+                else if(spoke==0 || n<=sq(i==4 ? 4 : 2)) tile=Tile::Asphalt;
+                else if(noise>142 || n>sq(r-2)) tile=Tile::Sand;
+            } else if(theme==Theme::Rain) {
+                // Sluice mouths and offset banks taper into the floodway.
+                // The grated drains cross the direction of the current.
+                const int bank=std::abs(w-u/3);
+                switch(i) {
+                case 0: in=x<=r+2 && bank<=r-x/3; break;
+                case 1: in=(x<=r && z<=8) || (z<=r+2 && std::abs(u-w/3)<=6); break;
+                case 2: in=x<=r+1 && z<=r+1 && (bank<=8 || (x+z<=r+5)); break;
+                case 3: in=(x<=r && bank<=7) || (z<=r && std::abs(u+w/2)<=7); break;
+                default: in=n<=sq(r+1) && (x<=r-2 || z<=4); break;
+                }
+                tile=bank<=3 ? Tile::Asphalt : Tile::Concrete;
+                if(x%6==0 || bank==5 || (i==4 && n>=sq(8) && n<=sq(10))) tile=Tile::Metal;
+                else if(bank>=7 && noise>98) tile=Tile::Sand;
             } else {
                 // Sky-facing cutaways along the bulkheads, staggered loading
                 // ramps and exposed keel create pockets along each flank.
@@ -335,9 +402,9 @@ struct District {
 
     void arena(int i) {
         const Cell c=center[i];
-        const int r=radius[i]=(i==4 ? 14 : rng.between(10,family ? 13 : 12));
+        const int r=radius[i]=(i==RoomCount-1 ? 17 : rng.between(13,15));
         map.rooms[i]={c.center(),float(r)};
-        const int safe=i==4 ? 11 : 8;
+        const int safe=i==RoomCount-1 ? 13 : 10;
         const int flip=rng.coin() ? -1 : 1;
         if(theme!=Theme::Salt) return yard(i,c,r,safe,flip);
         region(c,c,r+4,[&](Cell p){
@@ -390,14 +457,14 @@ struct District {
     void lane(Cell a,Cell b,int width,bool primary) {
         region(a,b,width/2+3,[&](Cell p) {
             const int j=p.index();
-            // Square-ended traffic bends need the diagonal tile beyond the
-            // elbow reserved too. A 2.5 m envelope protects a 2 m turn.
-            const bool hard=overlaps(p,a,b,theme==Theme::Brine && primary ? 5 : width-2);
+            // Reserve the road core through the elbows. Leave the outside
+            // metre on both shoulders available for vehicles and debris.
+            const bool hard=overlaps(p,a,b,width-2);
             if(hard) keepOpen[j]=true;
             if(raised[j] || (!primary && traffic[j])) return;
-            const int drift=dune(p);
             if(!overlaps(p,a,b,width)) {
-                if(theme!=Theme::Brine && overlaps(p,a,b,width+3) && drift>111 && !isFloor(map.tiles[j]))
+                if(theme!=Theme::Brine && theme!=Theme::Frost && !isFloor(map.tiles[j]) &&
+                   overlaps(p,a,b,width+3) && dune(p)>111)
                     map.tiles[j]=Tile::Sand;
                 return;
             }
@@ -409,13 +476,20 @@ struct District {
                 } else if(theme==Theme::Glass) {
                     // Flat unobstructed sightline along the service track.
                     map.tiles[j]=primary && overlaps(p,a,b,3) ? Tile::Asphalt :
-                        (overlaps(p,a,b,5) && drift<94 ? Tile::Metal : Tile::Sand);
+                        (overlaps(p,a,b,5) && dune(p)<94 ? Tile::Metal : Tile::Sand);
+                } else if(theme==Theme::Frost) {
+                    map.tiles[j]=!hard ? Tile::Sand :
+                        (primary && overlaps(p,a,b,3) ? Tile::Metal : Tile::Concrete);
+                } else if(theme==Theme::Rain) {
+                    map.tiles[j]=!hard ? Tile::Sand :
+                        (primary ? Tile::Asphalt : (p.x+p.z)%5==0 ? Tile::Metal : Tile::Concrete);
                 } else {
                     map.tiles[j]=!hard ? Tile::Sand :
                         (primary && overlaps(p,a,b,4) ? Tile::Concrete : Tile::Metal);
                 }
                 return;
             }
+            const int drift=dune(p);
             Tile floor=drift>133 ? Tile::Sand : Tile::Concrete;
             if(hard) {
                 if(primary) {
@@ -432,23 +506,54 @@ struct District {
         if(theme==Theme::Brine) {
             // A wide conveyor bridge and a parallel, narrower return path.
             // The elbows sit on the deck so both exits lead to open water.
-            const Cell along=divide(v,maxAxis(v)), end=along*6;
+            const Cell along=divide(v,maxAxis(v)), end=along*8;
             Cell side=perp(along)*(rng.coin() ? 1 : -1);
             if(compact && inner(side,a-Cell{N/2,N/2})>0) side=side*(-1);
-            const Cell out=side*rng.between(4,5), back=side*4;
+            const Cell out=side*rng.between(5,6), back=side*5;
             const Cell c=a+end, d=b-end;
             middle[i]=divide(c+d,2)+out;
             map.roads[i]={a.center(),c.center(),(c+out).center(),
                           (d+out).center(),d.center(),b.center()};
-            lane(a,c,6,true); lane(c,c+out,6,true); lane(c+out,d+out,6,true);
-            lane(d+out,d,6,true); lane(d,b,6,true);
-            lane(c,c-back,4,false); lane(c-back,d-back,4,false); lane(d-back,d,4,false);
+            lane(a,c,8,true); lane(c,c+out,8,true); lane(c+out,d+out,8,true);
+            lane(d+out,d,8,true); lane(d,b,8,true);
+            lane(c,c-back,5,false); lane(c-back,d-back,5,false); lane(d-back,d,5,false);
             return;
         }
         if(theme==Theme::Glass) {
             middle[i]=divide(a+b,2);
             map.roads[i]={a.center(),b.center()};
             lane(a,b,rng.between(12,14),true);
+            return;
+        }
+        if(theme==Theme::Frost) {
+            // Two faceted galleries surround a long crevasse. Either arc
+            // reaches the next observatory without retracing a step.
+            const int sign=rng.coin() ? 1 : -1;
+            const int shift=compact ? 5 : rng.between(5,7);
+            const Cell off=divide(perp(v)*(sign*shift),maxAxis(v));
+            const Cell c=a+divide(v,3), d=b-divide(v,3);
+            middle[i]=divide(c+d,2)+off;
+            map.roads[i]={a.center(),(c+off).center(),(d+off).center(),b.center()};
+            lane(a,c+off,9,true); lane(c+off,d+off,9,true); lane(d+off,b,9,true);
+            lane(a,c-off,7,false); lane(c-off,d-off,7,false); lane(d-off,b,7,false);
+            region(c,d,4,[&](Cell p) {
+                if(map.tiles[p.index()]==Tile::Void && overlaps(p,c,d,8))
+                    map.tiles[p.index()]=Tile::Pit;
+            });
+            return;
+        }
+        if(theme==Theme::Rain) {
+            // Follow one bank, ford the channel, then follow the other.
+            // A wide central crossing gives a horde room to fan out.
+            const int sign=rng.coin() ? 1 : -1;
+            const int shift=compact ? 3 : rng.between(4,6);
+            const Cell off=divide(perp(v)*(sign*shift),maxAxis(v));
+            const Cell c=a+divide(v,5)+off, d=a+divide(v*2,5)+off;
+            const Cell e=b-divide(v*2,5)-off, f=b-divide(v,5)-off;
+            middle[i]=divide(d+e,2);
+            map.roads[i]={a.center(),c.center(),d.center(),e.center(),f.center(),b.center()};
+            lane(a,c,9,true); lane(c,d,9,true); lane(d,e,11,true);
+            lane(e,f,9,true); lane(f,b,9,true);
             return;
         }
         if(theme==Theme::Graveyard) {
@@ -474,12 +579,19 @@ struct District {
     }
 
     using Sites=std::array<Cell,RoomCount-1>;
-    struct Fork { Cell site; int score; };
-    static constexpr std::array shifts{0,-2,2,-5,5}, steps{9,11,13,16,19};
+    using Banks=std::array<std::uint64_t,RoomCount-1>;
+    struct Fork {
+        Cell site;
+        int score;
+        std::optional<Banks> links{}; // Compatible choices on each later road.
+    };
+    static constexpr std::array shifts{0,-3,3,-6,6}, steps{14,17,20,23,26};
+    static_assert(2*shifts.size()*steps.size()<64);
     struct Options {
         std::array<Fork,2*shifts.size()*steps.size()> forks{};
         int count{};
     };
+    using Survey=std::array<Options,RoomCount-1>;
 
     // Survey either bank of each link. Both legs have to clear a seven
     // metre closure of the main road, including bends in the boulevard.
@@ -494,75 +606,131 @@ struct District {
         const Cell mid=middle[edge];
         for(int side:{-1,1}) for(int shift:shifts) for(int step:steps) {
             Cell c=divide(a+b,2)+divide(perp(v)*(side*step)+v*shift,maxAxis(v));
-            c.x=std::clamp(c.x,7,N-8);
-            c.z=std::clamp(c.z,7,N-8);
+            c.x=std::clamp(c.x,9,N-10);
+            c.z=std::clamp(c.z,9,N-10);
             if(overlaps(doubledMid,a*2,c*2,28) || overlaps(doubledMid,c*2,b*2,28)) continue;
-            if(norm(c-mid)>sq(32) || overlaps(c,a,b,16)) continue;
+            if(norm(c-mid)<sq(18) || norm(c-mid)>sq(32) || overlaps(c,a,b,22)) continue;
             // Leave the full combat disc outside every room trigger,
             // including the last room. Keep both legs off unrelated stages.
             bool clear=true;
             for(int k=0;k<RoomCount;++k) {
                 const Cell p=center[k];
-                if(norm(c-p)<sq(19)) clear=false;
-                if(k!=edge && k!=edge+1 && (overlaps(p,a,c,28) || overlaps(p,c,b,28)))
+                if(norm(c-p)<sq(22) || overlaps(p,mid,c,34)) clear=false;
+                if(k!=edge && k!=edge+1 && (overlaps(p,a,c,34) || overlaps(p,c,b,34)))
                     clear=false;
             }
             for(const auto& road:map.roads) for(std::size_t k=1;k<road.size();++k) {
                 const Cell u{int(road[k-1].x),int(road[k-1].z)};
                 const Cell w{int(road[k].x),int(road[k].z)};
-                if(overlaps(c,u,w,16)) clear=false;
+                if(overlaps(c,u,w,20)) clear=false;
                 for(Cell end:{a,b})
                     if(norm(end-u) && norm(end-w) && crosses(c,end,u,w)) clear=false;
             }
             if(!clear) continue;
-            int score=rng.between(0,32)-std::abs(norm(c-mid)-sq(17))/6;
+            int score=rng.between(0,32)-std::abs(norm(c-mid)-sq(23))/8;
             region(c,c,6,[&](Cell p){ if(isFloor(map.tiles[p.index()])) --score; });
             out.forks[out.count++]={c,score};
         }
-        std::sort(out.forks.begin(),out.forks.begin()+out.count,[](Fork l,Fork r){
+        std::sort(out.forks.begin(),out.forks.begin()+out.count,[](const Fork& l,const Fork& r){
             return l.score!=r.score ? l.score>r.score : l.site.index()<r.site.index();
         });
         return out;
     }
 
-    // Joint choice prevents two good cuts around a hairpin from meeting
-    // in the same alley. Only four links, with a fixed survey per link.
-    bool choose(const std::array<Options,RoomCount-1>& choices,Sites& sites,int i=0) const {
+    bool separate(int i,Cell c,int k,Cell p) const {
+        if(norm(c-p)<sq(21)) return false;
+        for(int end:{0,1}) {
+            const Cell a=center[i+end];
+            if(overlaps(p,c,a,22) || overlaps(c,p,center[k+end],22)) return false;
+            for(int other:{k,k+1})
+                if(other!=i+end && crosses(c,a,p,center[other])) return false;
+        }
+        return true;
+    }
+
+    // Visit candidates in score order. Cache the compatible sites only for
+    // forks we try, then intersect their masks before descending. A blocked
+    // final bend never needs testing again for each pair of earlier rooms.
+    bool choose(Survey& choices,Sites& sites,Banks available,int i=0) const {
         if(i==RoomCount-1) return true;
-        for(int j=0;j<choices[i].count;++j) {
-            const Cell c=choices[i].forks[j].site;
+        for(auto bank=available[i];bank;bank&=bank-1) {
+            auto& fork=choices[i].forks[std::countr_zero(bank)];
+            if(!fork.links) {
+                auto& links=fork.links.emplace(Banks{});
+                for(int k=i+1;k<RoomCount-1;++k) for(int j=0;j<choices[k].count;++j)
+                    if(separate(i,fork.site,k,choices[k].forks[j].site)) links[k]|=1ULL<<j;
+            }
+            Banks next=available;
             bool clear=true;
-            for(int k=0;k<i;++k) {
-                const Cell p=sites[k];
-                if(norm(c-p)<sq(18)) clear=false;
-                for(int end:{0,1}) {
-                    const Cell a=center[i+end];
-                    if(overlaps(p,c,a,18) || overlaps(c,p,center[k+end],18)) clear=false;
-                    for(int other:{k,k+1})
-                        if(other!=i+end && crosses(c,a,p,center[other])) clear=false;
-                }
+            for(int k=i+1;k<RoomCount-1;++k) {
+                next[k]&=(*fork.links)[k];
+                if(!next[k]) { clear=false; break; }
             }
             if(!clear) continue;
-            sites[i]=c;
-            if(choose(choices,sites,i+1)) return true;
+            sites[i]=fork.site;
+            if(choose(choices,sites,next,i+1)) return true;
         }
         return false;
     }
 
-    bool surveySites(Sites& sites) {
-        std::array<Options,RoomCount-1> choices{};
+    bool surveySites(Sites& sites,Survey& choices) {
+        Banks available{};
         for(int i=0;i<RoomCount-1;++i) {
             choices[i]=options(i);
             if(!choices[i].count) return false;
+            available[i]=(1ULL<<choices[i].count)-1;
         }
-        return choose(choices,sites);
+        return choose(choices,sites,available);
+    }
+
+    // A second unused bank can carry an unmarked escape road. It must
+    // rejoin without crossing another route and carries no extra terminal.
+    std::optional<Cell> escape(int i,const Sites& sites,const Options& options,int previous,Cell bend) const {
+        const Cell a=center[i], b=center[i+1];
+        for(int j=0;j<options.count;++j) {
+            const Cell c=options.forks[j].site;
+            if((cross(b-a,c-a)<0)==(cross(b-a,sites[i]-a)<0)) continue;
+            if(previous>=0 && !separate(i,c,previous,bend)) continue;
+            bool free=true;
+            for(int k=0;k<RoomCount-1;++k)
+                if(!separate(i,c,k,sites[k])) { free=false; break; }
+            if(free) return c;
+        }
+        return {};
+    }
+
+    void sideRoads(const Sites& sites,const Survey& choices) {
+        // Give each road fight a turning space. In each half of the district
+        // a cross street closes a short circuit back to the previous room
+        // through the site, clear of the next room's activation radius.
+        for(Cell mid:middle) lane(mid,mid,13,false);
+        int previous=-1;
+        Cell bend{};
+        for(int first:{0,2}) {
+            int cut=first+int(rng.coin());
+            if(theme!=Theme::Brine && theme!=Theme::Frost) {
+                // Prefer to add a bypass on the neighbouring link. Swap
+                // their roles when only one bank has enough space.
+                for(int i:{cut^1,cut}) {
+                    const auto c=escape(i,sites,choices[i],previous,bend);
+                    if(!c) continue;
+                    lane(center[i],*c,7,false);
+                    lane(*c,center[i+1],7,false);
+                    previous=i;
+                    bend=*c;
+                    cut=i^1;
+                    break;
+                }
+            }
+            lane(middle[cut],sites[cut],8,false);
+        }
     }
 
     void detour(int i,Cell c) {
         const Cell a=center[i], b=center[i+1], v=b-a;
         map.sites[i]={c.center(),6.f};
-        lane(a,c,7,false);
-        lane(c,b,7,false);
+        lane(a,c,8,false);
+        lane(c,b,8,false);
         const bool swap=std::abs(v.x)<std::abs(v.z);
         const Cell out=c-middle[i];
         const int side=(swap ? out.x : out.z)<0 ? -1 : 1;
@@ -600,6 +768,16 @@ struct District {
                 if(z<=1) tile=Tile::Asphalt;
                 else if(x%3==0 || z==5) tile=Tile::Metal;
                 else if(n>36) tile=Tile::Sand;
+                break;
+            case Theme::Frost: // A compass rose in a ring of brushed ice.
+                if(n>sq(7) && std::min(x,z)>1) return;
+                if(x==z || x==0 || z==0) tile=Tile::Asphalt;
+                else if(n>=20 && n<=30) tile=Tile::Metal;
+                else if(n>36) tile=Tile::Sand;
+                break;
+            case Theme::Rain: // A dry loading island flanked by grated drains.
+                if(n>sq(7) && (x>5 || w<0)) return;
+                tile=x<3 ? Tile::Asphalt : (x==4 || z==4 ? Tile::Metal : Tile::Concrete);
                 break;
             }
             // One to four bright tally bars at the back of the deck.
@@ -678,10 +856,10 @@ struct District {
     }
 
     void ingress(Cell c) {
-        // Four guaranteed reinforcement lanes at 10 m. A 5-cell strip
+        // Four guaranteed reinforcement lanes at 12 m. A 5-cell strip
         // gives the leading heavy room to cross its threshold and turn.
         for(Cell axis:Axes) {
-            for(int depth=6;depth<=12;++depth) for(int w=-2;w<=2;++w) {
+            for(int depth=8;depth<=14;++depth) for(int w=-2;w<=2;++w) {
                 const Cell p=c+axis*depth+perp(axis)*w;
                 keepOpen[p.index()]=true;
                 Tile& t=map.tiles[p.index()];
@@ -695,7 +873,7 @@ struct District {
         // just beyond the open combat disc. The entrance at its inner corner
         // is shared with the stage. The two exits straddle the obstacle.
         const Cell c=center[i];
-        const int r=i==RoomCount-1 ? 10 : 8;
+        const int r=i==RoomCount-1 ? 11 : 9;
         const int start=rng.between(0,7);
         for(int j=0;j<16;++j) {
             const int side=(start+j)%8;
@@ -715,7 +893,9 @@ struct District {
                 Tile& t=map.tiles[q.index()];
                 if(!isFloor(t)) t=theme==Theme::Glass ? Tile::Sand : Tile::Metal;
             });
-            constexpr PropKind cover[]{PropKind::Vehicle,PropKind::Kiosk,PropKind::Rock,PropKind::Rubble};
+            constexpr PropKind cover[]{PropKind::Vehicle,PropKind::Kiosk,PropKind::Rock,
+                                       PropKind::Rubble,PropKind::Rock,PropKind::Vehicle};
+            static_assert(std::size(cover)==themeCount);
             return furniture(i,cover[unsigned(theme)],p,c,3,3,0);
         }
         return false;
@@ -759,6 +939,25 @@ struct District {
                 place(PropKind::Rock,5*side,r,3,2);
                 place(PropKind::Sign,-3,r,2,1);
                 place(PropKind::Sign,r,-3,2,1);
+            } else if(theme==Theme::Frost) {
+                // Low ice shelves between paired antenna masts.
+                place(PropKind::Pylon,-r,-4,2,2);
+                place(PropKind::Pylon,-4,-r,2,2);
+                place(PropKind::Kiosk,-r,6,3,2);
+                place(PropKind::Rock,r,4*side,4,2);
+                place(PropKind::Rock,-5*side,r,4,2);
+                place(PropKind::Sign,r-3,-8,2,1);
+                place(PropKind::Sign,7,r-3,2,1);
+            } else if(theme==Theme::Rain) {
+                // A canopy and market stalls above the bank, abandoned
+                // vehicles facing downstream along the lower embankment.
+                place(PropKind::Overpass,-r,3*side,5,2);
+                place(PropKind::Kiosk,3*side,-r,4,2);
+                place(PropKind::Kiosk,8,-r+2,3,2);
+                place(PropKind::Pylon,-r,-6,2,2);
+                place(PropKind::Vehicle,r,-4*side,4,2);
+                place(PropKind::Rubble,6,r,3,2);
+                place(PropKind::Sign,-4,r,2,1);
             } else if(theme==Theme::Graveyard) {
                 // Long broken hulls on the far bank, vehicle cover on the
                 // camera side, and a low piece of debris between the bays.
@@ -874,7 +1073,8 @@ struct District {
             for(Cell d:Axes) if(!isFloor(map.tile(p.x+d.x,p.z+d.z))) { edge=true; break; }
             if(edge) region(p,p,3,[&](Cell q) {
                 if(map.tiles[q.index()]==Tile::Void && norm(q-p)<=10) {
-                    const bool water=theme==Theme::Brine && (traffic[p.index()] || dune(q)<181);
+                    const bool water=(theme==Theme::Brine && (traffic[p.index()] || dune(q)<181)) ||
+                                     (theme==Theme::Rain && dune(q)<159);
                     map.tiles[q.index()]=water ? Tile::Pit : Tile::Ruin;
                 }
             });
@@ -886,18 +1086,20 @@ struct District {
         // bridges inward. Only re-plan if the compact roads still fail.
         constexpr int maxSurveys=8;
         Sites sites{};
+        Survey choices{};
         if(attempt>1) rng.stream=mix(map.seed^std::uint32_t(attempt)*0x7f4a7c15u);
         if(attempt<maxSurveys) plan();
         else {
             // A fixed right-angle quay can fit four separate outer decks
             // even with the widest offsets on the highway.
-            center={Cell{24,24},Cell{56,24},Cell{88,24},Cell{88,56},Cell{88,88}};
-            sites={Cell{40,8},Cell{72,8},Cell{103,40},Cell{103,72}};
+            center={Cell{32,32},Cell{76,32},Cell{119,32},Cell{119,76},Cell{119,120}};
+            sites={Cell{54,9},Cell{98,9},Cell{142,54},Cell{142,98}};
         }
         for(int i=0;i<RoomCount;++i) arena(i);
         map.spawn=(center[0]+Cell{4,4}).center();
         for(int i=0;i<RoomCount-1;++i) boulevard(i,attempt>0);
-        if(attempt<maxSurveys && !surveySites(sites)) return false;
+        if(attempt<maxSurveys && !surveySites(sites,choices)) return false;
+        sideRoads(sites,choices);
         for(int i=0;i<RoomCount-1;++i) detour(i,sites[i]);
         salvage(sites);
         dress();
@@ -916,7 +1118,7 @@ struct Impact {
 bool finite(Vec2 p) { return std::isfinite(p.x) && std::isfinite(p.z); }
 bool validRadius(float r) { return std::isfinite(r) && r>=0.0f && r<=N*0.5f; }
 
-Impact cast(const Map& map, Vec2 p, Vec2 d, float r) {
+Impact cast(const Map& map, Vec2 p, Vec2 d, float r, bool anyHit=false) {
     Impact hit;
     const float d2=lengthSq(d);
     if(d2<1e-14f) return hit;
@@ -930,41 +1132,56 @@ Impact cast(const Map& map, Vec2 p, Vec2 d, float r) {
         if(t>=-skinTime && t<hit.t && dot(d,n)<0.0f)
             hit={std::max(0.0f,t),n};
     };
-    for(int z=z0;z<=z1;++z) for(int x=x0;x<=x1;++x) {
-        if(isFloor(map.tile(x,z))) continue;
-        const float left=float(x), right=left+1, top=float(z), bottom=top+1;
-        if(d.x!=0) {
-            const float nx=d.x>0 ? -1.0f : 1.0f;
-            // Keep the expanded face and corner on the same contact plane.
-            // Float-rounding the plane before solving can leave a hairline seam.
-            const double t=((d.x>0 ? double(left) : right)+double(r)*nx-p.x)/d.x;
-            const double at=p.z+t*d.z;
-            if(at>=top && at<=bottom) consider(float(t),{nx,0});
+    // Intersect a long sweep with each row's expanded strip. Testing the
+    // whole bounding rectangle makes a diagonal visibility check quadratic.
+    // Round the strip outward by a tile to keep tangent contacts conservative.
+    const bool clip=std::abs(d.z)>6.f && std::abs(d.x)>6.f;
+    const double slope=clip ? double(d.x)/d.z : 0.0;
+    const double reach=(double(r)+.5)*std::abs(slope)+r;
+    for(int z=z0;z<=z1;++z) {
+        int begin=x0, end=x1;
+        if(clip) {
+            const double middle=p.x+(double(z)+.5-p.z)*slope;
+            begin=std::max(begin,int(std::floor(middle-reach))-1);
+            end=std::min(end,int(std::floor(middle+reach))+1);
         }
-        if(d.z!=0) {
-            const float nz=d.z>0 ? -1.0f : 1.0f;
-            const double t=((d.z>0 ? double(top) : bottom)+double(r)*nz-p.z)/d.z;
-            const double at=p.x+t*d.x;
-            if(at>=left && at<=right) consider(float(t),{0,nz});
+        for(int x=begin;x<=end;++x) {
+            if(isFloor(map.tile(x,z))) continue;
+            const float left=float(x), right=left+1, top=float(z), bottom=top+1;
+            if(d.x!=0) {
+                const float nx=d.x>0 ? -1.0f : 1.0f;
+                // Keep the expanded face and corner on the same contact plane.
+                // Float-rounding the plane before solving can leave a hairline seam.
+                const double t=((d.x>0 ? double(left) : right)+double(r)*nx-p.x)/d.x;
+                const double at=p.z+t*d.z;
+                if(at>=top && at<=bottom) consider(float(t),{nx,0});
+            }
+            if(d.z!=0) {
+                const float nz=d.z>0 ? -1.0f : 1.0f;
+                const double t=((d.z>0 ? double(top) : bottom)+double(r)*nz-p.z)/d.z;
+                const double at=p.x+t*d.x;
+                if(at>=left && at<=right) consider(float(t),{0,nz});
+            }
+            if(r==0) continue;
+            // Compute the discriminant from the perpendicular distance. This
+            // avoids catastrophic cancellation on long rays parallel to a wall.
+            const auto corner=[&](float x0c,float z0c,float sx,float sz) {
+                const double vx=double(p.x)-x0c, vz=double(p.z)-z0c;
+                const double along=vx*d.x+vz*d.z;
+                if(along>=0.0) return;
+                const double side=vx*d.z-vz*d.x;
+                const double a=double(d.x)*d.x+double(d.z)*d.z;
+                const double discriminant=double(r)*r*a-side*side;
+                if(discriminant<=0.0) return;
+                const double t=(-along-std::sqrt(discriminant))/a;
+                if(t>=hit.t || t< -skinTime) return;
+                const Vec2 n{float(vx+d.x*t),float(vz+d.z*t)};
+                if(n.x*sx>=0 && n.z*sz>=0) consider(float(t),normalized(n));
+            };
+            corner(left,top,-1,-1); corner(right,top,1,-1);
+            corner(left,bottom,-1,1); corner(right,bottom,1,1);
         }
-        if(r==0) continue;
-        // Compute the discriminant from the perpendicular distance. This
-        // avoids catastrophic cancellation on long rays parallel to a wall.
-        const auto corner=[&](float x0c,float z0c,float sx,float sz) {
-            const double vx=double(p.x)-x0c, vz=double(p.z)-z0c;
-            const double along=vx*d.x+vz*d.z;
-            if(along>=0.0) return;
-            const double side=vx*d.z-vz*d.x;
-            const double a=double(d.x)*d.x+double(d.z)*d.z;
-            const double discriminant=double(r)*r*a-side*side;
-            if(discriminant<=0.0) return;
-            const double t=(-along-std::sqrt(discriminant))/a;
-            if(t>=hit.t || t< -skinTime) return;
-            const Vec2 n{float(vx+d.x*t),float(vz+d.z*t)};
-            if(n.x*sx>=0 && n.z*sz>=0) consider(float(t),normalized(n));
-        };
-        corner(left,top,-1,-1); corner(right,top,1,-1);
-        corner(left,bottom,-1,1); corner(right,bottom,1,1);
+        if(anyHit && hit.t<1.0f) return hit;
     }
     return hit;
 }
@@ -1058,7 +1275,7 @@ bool Map::walkable(Vec2 p, float r) const {
 }
 
 bool Map::clearSegment(Vec2 from, Vec2 to, float r) const {
-    return walkable(from,r) && walkable(to,r) && cast(*this,from,to-from,r).t>=1.0f;
+    return walkable(from,r) && walkable(to,r) && cast(*this,from,to-from,r,true).t>=1.0f;
 }
 
 Vec2 Map::nearestFree(Vec2 p, float r) const {

@@ -623,6 +623,83 @@ void warningRims() {
     std::puts("Hostile rims, slam clocks, faint fills, lane caps and both annulus edges verified");
 }
 
+void stackedWarnings() {
+    State s{}; s.tick=90; s.seed=24017;
+    const Vec2 center{22,31};
+    const Hazard slam{1,HazardKind::Slam,Element::Corruption,center,center,{},2.f,.81f,.46f,true};
+    s.hazards.fill(slam); s.hazardCount=1;
+    for (int i=0;i<MaxHazards;++i) s.hazards[i].id=unsigned(i+1);
+    Image solo,stack,base,glow;
+    const int cut=drawDangerRims(solo.glow,s);
+    Fx fx; fx.update(s,0.f); base.draw(fx);
+    // An exact stack should present the same single footprint, whether
+    // the rest of a full packet is reordered or the IDs have gaps.
+    s.hazardCount=MaxHazards;
+    REQUIRE(drawDangerRims(stack.glow,s)==cut);
+    solo.compare(stack);
+    fx.update(s,0.f); glow.draw(fx); base.compare(glow);
+
+    // Ten repeated centres with distinct deadlines retain ten timer hands.
+    // The short attack with the *least* elapsed phase still lands first.
+    s.hazardCount=10;
+    for (int i=0;i<10;++i) {
+        auto& h=s.hazards[i]; h.duration=1.05f; h.phase=.14f+.074f*float(i);
+    }
+    s.hazards[4].duration=.12f; s.hazards[4].phase=.05f;
+    stack.glow.clear();
+    const int first=drawDangerRims(stack.glow,s);
+    REQUIRE(int(stack.glow.vertices.size())-first==int(solo.glow.vertices.size())-cut);
+    const auto& v=stack.glow.vertices;
+    REQUIRE(first>0 && first<int(v.size()));
+    const auto timer=[](const Hazard& h){return (h.radius-.113f-.076f)*(1.f-h.phase);};
+    for (int i=0;i<10;++i) {
+        const auto r=timer(s.hazards[i]);
+        REQUIRE(std::any_of(v.begin(),v.begin()+first,[&](const Vertex& p){
+            return p.color.r==255 && p.color.g==180 && p.color.a>210 &&
+                   std::abs(floorRadius(p.pos,center)-r)<.017f;
+        }));
+    }
+    REQUIRE(std::abs(floorRadius(v[first-1].pos,center)-timer(s.hazards[4]))<.017f);
+    std::swap(s.hazards[4],s.hazards[9]);
+    Image shuffled;
+    REQUIRE(drawDangerRims(shuffled.glow,s)==first); stack.compare(shuffled);
+
+    // Slightly displaced fangs expose small crescents. Check all their
+    // original perimeter samples, even on the quieter, overlapping spans.
+    for (int i=0;i<10;++i) {
+        s.hazards[i]=slam; s.hazards[i].id=unsigned(i+1);
+        if (i) s.hazards[i].pos+=dir(float(i)*2.4f)*.42f;
+    }
+    stack.glow.clear();
+    const int urgent=drawDangerRims(stack.glow,s);
+    REQUIRE(urgent>0 && int(v.size())-urgent<10*(int(solo.glow.vertices.size())-cut));
+    for (int i=0;i<10;++i) for (int j=0;j<48;++j) {
+        const Vec2 xy=s.hazards[i].pos+dir(2.f*PI*float(j)/48.f)*slam.radius;
+        REQUIRE(std::any_of(v.begin()+urgent,v.end(),[&](const Vertex& p) {
+            return p.color.g==71 && p.color.a>=150 && floorRadius(p.pos,xy)<.001f;
+        }));
+    }
+    fx.update(s,0.f); glow.draw(fx);
+    const auto energy=[](const Image& view) {
+        float sum=0;
+        for (const auto& p:view.glow.vertices) sum+=p.emission*float(p.color.a);
+        return sum;
+    };
+    const float ratio=energy(glow)/(10.f*energy(base));
+    REQUIRE(ratio<.31f && glow.lights.size()==base.lights.size());
+
+    // A separately timed strike and an oversized boss stamp both keep
+    // all three rails. Neither is eligible for the quieter inside spans.
+    const auto edges=int(v.size())-urgent;
+    s.hazards[10]=slam; s.hazards[10].pos.x+=.23f; s.hazards[10].phase=.29f;
+    s.hazards[11]=slam; s.hazards[11].radius=4.75f; s.hazards[11].duration=1.2f;
+    s.hazardCount=12;
+    stack.glow.clear();
+    const int withBoss=drawDangerRims(stack.glow,s);
+    REQUIRE(int(v.size())-withBoss==edges+(48+70)*18);
+    std::printf("Ten overlapping slams retain every perimeter with %.1f%% of additive vertex energy, ten timers and boss rails intact\n",ratio*100.f);
+}
+
 void fireRelease() {
     State s{};
     s.seed=24017;
@@ -1036,12 +1113,12 @@ void announce(State& s,int slot,unsigned id,bool rays=true) {
     auto& p=s.players[slot];
     p.diver=Diver(id/2); p.alternate=bool(id%2);
     p.reach=diverReach(p.diver);
-    constexpr float range[]={8.5f,7.2f,8.f,7.f,16.f,9.f};
+    constexpr float range[]={8.5f,7.2f,8.f,7.f,16.f,9.f,moteBeamReach,moteNovaRadius};
     const auto axis=dir(p.yaw);
     const Vec2 side{-axis.z,axis.x};
-    const auto target=p.pos+axis*(id==1?2.6f:(id==2 || id==4?range[id]:0.f));
+    const auto target=p.pos+axis*(id==1?2.6f:(id==2 || id==4 || id==6?range[id]:0.f));
     s.events[s.eventCount++]={EventKind::Ultimate,p.element,p.pos,target,range[id],slot,id};
-    if (!rays || id<4) return;
+    if (!rays || id<4 || id>=6) return;
     const int lanes=id==4?3:12;
     for (int i=1;i<=lanes;++i) {
         const int lane=i%lanes;
@@ -1050,6 +1127,194 @@ void announce(State& s,int slot,unsigned id,bool rays=true) {
         const auto end=from+d*(lane==1 ? 4.25f : range[id]);
         s.events[s.eventCount++]={EventKind::Rail,p.element,from,end,id==4?5.f:3.f,slot,0};
     }
+}
+
+bool litAt(const Image& img,Vec2 pos,float tolerance=.06f);
+
+void moteSpells() {
+    std::size_t peak=0;
+    for (const auto school:{Element::Arc,Element::Fire,Element::Corruption}) {
+        State s{};
+        s.tick=60; s.seed=24017;
+        auto& p=s.players[2];
+        p.active=true; p.pos={32,27}; p.yaw=.36f; p.element=school; p.diver=Diver::Mote;
+        p.reach=diverReach(p.diver); p.action=Action::Attack;
+        p.combo=2; p.charge=3; p.alternate=true;
+        const float phase=diverAttackPhase(p.diver,p.combo);
+        p.phase=phase+.14f; p.duration=diverAttackTime(p.diver,p.combo);
+        const auto tip=heroBlade(p,1.f,phase).tip;
+        const auto live=heroBlade(p,1.f).tip;
+        const auto palette=[&](const Light& l){
+            const auto c=l.color;
+            if (school==Element::Arc) return c.b>c.r && c.g>c.r;
+            if (school==Element::Fire) return c.b>c.r && c.r>c.g;
+            return c.r>c.g && c.g>c.b;
+        };
+        Fx fx;
+        Image image,again;
+        fx.update(s,0.f,2); image.draw(fx);
+        REQUIRE(image.lights.size()==1 && same(image.lights.front().pos,live));
+        REQUIRE(palette(image.lights.front()) && image.triangles()<210);
+        const auto point=p.pos+dir(p.yaw)*6.f;
+        for (int i:{0,-1,1}) {
+            const auto end=p.pos+dir(moteHeading(p.yaw,i))*6.f;
+            s.events[s.eventCount++]={EventKind::Spell,school,p.pos,end,1.f,2,unsigned(41+i)};
+        }
+        s.events[s.eventCount++]={EventKind::Spell,school,point,point+Vec2{0,3},2.f,2,55};
+        fx.update(s,0.f,2); image.draw(fx);
+        REQUIRE(image.contains(tip) && image.contains(live) && fx.kick()>.1f);
+        for (int i=0;i<s.eventCount;++i) {
+            const auto end=s.events[i].to;
+            REQUIRE(image.contains({end.x,.89f,end.z}));
+        }
+        REQUIRE(std::all_of(image.lights.begin(),image.lights.end(),palette));
+        fx.update(s,0.f,2); again.draw(fx); image.compare(again);
+        p.active=false; p.pos.x+=25.f; s.eventCount=0;
+        fx.update(s,.05f,2); image.draw(fx);
+        REQUIRE(image.contains(tip));
+        fx.update(s,.5f,2); image.draw(fx);
+        REQUIRE(image.triangles()==0 && image.lights.empty());
+
+        ++s.tick;
+        s.events[s.eventCount++]={EventKind::Trigger,school,point-Vec2{2.f,0.f},point,float(Reaction::Echo),2,41};
+        fx.update(s,0.f,2);
+        s.eventCount=0; fx.update(s,.09f,2); image.draw(fx);
+        REQUIRE(!image.glow.vertices.empty());
+        REQUIRE(std::any_of(image.glow.vertices.begin(),image.glow.vertices.end(),[&](const Vertex& v) {
+            return palette(Light{v.pos,v.color});
+        }));
+        fx.reset();
+        s.tick++; p.active=true; p.pos={32,27}; p.alternate=false;
+        p.action=Action::Cast; p.charge=0; p.phase=diverCastPhase(p.diver);
+        p.duration=diverCastTime(p.diver);
+        const float radius=moteCastRadius(3);
+        s.events[s.eventCount++]={EventKind::Cast,school,p.pos,point,radius,2};
+        fx.update(s,0.f,2); image.draw(fx);
+        REQUIRE(image.contains(heroBlade(p,float(s.tick)*TickDt).tip));
+        REQUIRE(std::all_of(image.lights.begin(),image.lights.end(),palette));
+        REQUIRE(std::any_of(image.glow.vertices.begin(),image.glow.vertices.end(),[&](const Vertex& v){
+            return std::abs(v.pos.y-.123f)<.006f && std::abs(floorRadius(v.pos,point)-radius)<.01f;
+        }));
+        s.eventCount=0; fx.update(s,.13f,2); image.draw(fx);
+        peak=std::max(peak,image.triangles());
+        REQUIRE(image.triangles()>180);
+        Geo low,halo; std::vector<Light> lights;
+        fx.draw(low,halo,lights,{-1,-1.28f,-1},nullptr,false);
+        REQUIRE(halo.vertices.size()<image.glow.vertices.size() && !halo.vertices.empty());
+
+        // A blink announces the clipped endpoint at takeoff, but arrival
+        // feedback is gated on the authored movement phase.
+        fx.reset(); p.action=Action::Dash; p.phase=0.f;
+        const Vec2 end=p.pos+Vec2{3.f,0.f};
+        s.events[s.eventCount++]={EventKind::Dash,school,p.pos,end,4.5f,2};
+        fx.update(s,0.f,2); image.draw(fx);
+        REQUIRE(!litAt(image,end));
+        s.eventCount=0; p.pos=end; p.phase=moteBlinkPhase;
+        fx.update(s,moteBlinkPhase*diverDashTime(p.diver),2); image.draw(fx);
+        REQUIRE(litAt(image,end));
+        REQUIRE(std::all_of(image.lights.begin(),image.lights.end(),palette));
+
+        for (unsigned id:{6u,7u}) {
+            fx.reset(); s.eventCount=0; p.pos={32,27}; p.yaw=0;
+            announce(s,2,id);
+            p.action=Action::Cast; p.phase=diverCastPhase(p.diver); p.castingUltimate=true;
+            const auto start=s.events[0];
+            s.events[s.eventCount++]={EventKind::Spell,school,p.pos,start.to,4.f,2};
+            fx.update(s,0.f,2); image.draw(fx);
+            REQUIRE(fx.kick()>.8f && image.triangles()>200);
+            REQUIRE(std::all_of(image.lights.begin(),image.lights.end(),palette));
+            if (id==6) REQUIRE(image.contains({start.to.x,1.06f,start.to.z}));
+            peak=std::max(peak,image.triangles());
+            s.eventCount=0; ++s.tick; p.yaw=PI*.5f; p.phase+=.12f;
+            const auto update=p.pos+Vec2{0,id==6?4.75f:0.f};
+            s.events[s.eventCount++]={EventKind::Spell,school,p.pos,update,4.f,2};
+            fx.update(s,.086f,2); image.draw(fx);
+            if (id==6) {
+                REQUIRE(image.contains({update.x,1.06f,update.z}));
+                REQUIRE(!image.contains({start.to.x,1.06f,start.to.z}));
+            }
+            s.eventCount=0; p.active=false;
+            fx.update(s,.49f,2); image.draw(fx);
+            REQUIRE(!image.triangles() && image.lights.empty());
+            p.active=true;
+        }
+    }
+    REQUIRE(peak<2300);
+    std::printf("Three Mote schools, staff contact, split, Starfall, blink and steered channels, peak %zu triangles\n",peak);
+}
+
+void moteFreeze() {
+    State s{}; s.seed=24017; s.tick=100;
+    auto& e=s.enemies[0];
+    s.enemyCount=1; e.id=79; e.hp=50.f; e.radius=.6f; e.pos={20,26}; e.action=EnemyAction::Stagger;
+    s.events[s.eventCount++]={EventKind::Spell,Element::Arc,e.pos,e.pos,6.f,0,e.id};
+    Fx fx; Image img;
+    fx.update(s,0.f); img.draw(fx);
+    REQUIRE(!img.opaque.vertices.empty());
+    s.eventCount=0; ++s.tick;
+    s.enemies[1]=e; s.enemies[1].pos.x+=3.f; ++s.enemyCount;
+    e.id=80;
+    fx.update(s,.11f); img.draw(fx);
+    REQUIRE(!img.opaque.vertices.empty());
+    REQUIRE(std::all_of(img.opaque.vertices.begin(),img.opaque.vertices.end(),
+        [&](const Vertex& v){return floorRadius(v.pos,s.enemies[1].pos)<1.2f;}));
+    const Vec2 point=s.enemies[1].pos;
+    s.events[s.eventCount++]={EventKind::Spell,Element::Arc,point,point,3.f,0,79};
+    fx.update(s,0.f); img.draw(fx);
+    REQUIRE(img.opaque.vertices.empty() && !img.glow.vertices.empty());
+    s.eventCount=0; fx.update(s,.48f); img.draw(fx);
+    REQUIRE(!img.triangles());
+    std::puts("Frost shell follows the enemy ID through compaction and retires on shatter");
+}
+
+void salvageFlight() {
+    for (const auto id:{ItemId::Foil,ItemId::Bell,ItemId::Kestrel}) {
+        Fx fx; Image img,again; State s{};
+        s.seed=24017; s.tick=50;
+        auto& p=s.players[1];
+        p.active=true; p.pos={35,28};
+        const Vec2 corpse{31,28};
+        s.events[s.eventCount++]={EventKind::Salvage,Element::Arc,corpse,p.pos,float(id),1,66};
+        fx.update(s,0.f,1); img.draw(fx);
+        REQUIRE(fx.kick()==0.f && litAt(img,corpse));
+        const auto col=img.lights.back().color;
+        switch(itemSpec(id).rarity) {
+            case Rarity::Common: REQUIRE(col.b>col.g && col.g>col.r); break;
+            case Rarity::Rare: REQUIRE(col.b>col.r && col.r>col.g); break;
+            case Rarity::Relic: REQUIRE(col.r>col.g && col.g>col.b); break;
+        }
+        fx.update(s,0.f,1); again.draw(fx); img.compare(again);
+        s.eventCount=0; p.pos.z+=1.5f;
+        fx.update(s,.25f,1); img.draw(fx);
+        REQUIRE(img.lights.back().pos.y>1.55f);
+        const auto receipt=p.pos;
+        if (itemSpec(id).rarity==Rarity::Rare) { p.diver=Diver::Sable; p.pos.x+=2.f; }
+        fx.update(s,.29f,1); img.draw(fx);
+        REQUIRE(img.contains({receipt.x,1.04f,receipt.z}));
+        p.active=false; fx.update(s,.2f,1); img.draw(fx);
+        REQUIRE(!img.triangles() && img.lights.empty());
+    }
+    Fx fx; State s{}; Image img;
+    for (auto k:{EventKind::Spell,EventKind::Salvage})
+        for (float x:{-1.f,1.1f,float(itemCount),std::numeric_limits<float>::quiet_NaN()})
+            s.events[s.eventCount++]={k,Element::Arc,{32,27},{36,27},x,0,1};
+    fx.update(s,0.f); img.draw(fx);
+    REQUIRE(!img.triangles() && img.lights.empty() && fx.kick()==0.f);
+    ++s.tick; s.eventCount=0;
+    constexpr int rolls=bossLoot(lastDifficulty,~0u);
+    static_assert(maxGuardians*MaxPlayers*rolls<=MaxEvents);
+    for (int g=0;g<maxGuardians;++g)
+        for (int seat=0;seat<MaxPlayers;++seat)
+            for (int j=0;j<rolls;++j)
+                s.events[s.eventCount++]={EventKind::Salvage,Element::Arc,{32.f+g,27},{30.f+seat,33},
+                                          float(j),seat,unsigned(g+1)};
+    fx.update(s,0.f); img.draw(fx);
+    const auto launched=img.triangles();
+    s.eventCount=0; fx.update(s,.34f); img.draw(fx);
+    REQUIRE(launched>0 && img.triangles()>launched*rolls && img.triangles()<2000 && img.lights.empty());
+    fx.update(s,1.f); img.draw(fx);
+    REQUIRE(!img.triangles() && img.lights.empty());
+    std::puts("Three salvage grades track the original recipient, reject invalid cues and scale to five guardians");
 }
 
 void signatures() {
@@ -1143,7 +1408,7 @@ void signatureBounds() {
     constexpr Vec2 p{20,32};
     for (int owner:{-1,MaxPlayers})
         s.events[s.eventCount++]={EventKind::Ultimate,Element::Arc,p,p,8.f,owner,0};
-    s.events[s.eventCount++]={EventKind::Ultimate,Element::Fire,p,p,8.f,1,6};
+    s.events[s.eventCount++]={EventKind::Ultimate,Element::Fire,p,p,8.f,1,8};
     for (float r:{0.f,-1.f,std::numeric_limits<float>::infinity()})
         s.events[s.eventCount++]={EventKind::Ultimate,Element::Arc,p,p,r,0,4};
     fx.update(s,0); frame.draw(fx);
@@ -1181,7 +1446,7 @@ void signatureBounds() {
     }
     // A kit index is never an enemy ID. No matching attack or status
     // event is needed for an announcement to produce its own effect.
-    for (unsigned id=0;id<6;++id) {
+    for (unsigned id=0;id<8;++id) {
         s={}; s.tick=101; s.players[0].pos=p;
         announce(s,0,id,false);
         fx.reset(); fx.update(s,0); frame.draw(fx);
@@ -1240,7 +1505,7 @@ void ultimateParty() {
     for (int i=0;i<RoomCount;++i) map.rooms[i]={{40.f+float(i)*12.f,40},10};
     std::size_t peak=0;
     Image view;
-    for (unsigned id=0;id<6;++id) {
+    for (unsigned id=0;id<8;++id) {
         Party party{};
         party.fill(Diver(id/2));
         Sim sim(map,party[0],bool(id%2));
@@ -1273,17 +1538,18 @@ void ultimateParty() {
                     ++casts;
                 }
                 if (event.kind==EventKind::Rail || event.kind==EventKind::Quake) ++paths;
+                if (event.kind==EventKind::Spell && event.value==4.f) ++paths;
             }
             if (!casts) continue;
             view.draw(fx);
             peak=std::max(peak,view.triangles());
-            if (id>=4) for (int i=0;i<s.eventCount;++i) {
+            if (id>=4 && id<6) for (int i=0;i<s.eventCount;++i) {
                 const auto& e=s.events[i];
                 if (e.kind==EventKind::Rail) REQUIRE(view.contains({e.to.x,1.03f,e.to.z}));
             }
         }
         REQUIRE(casts==MaxPlayers);
-        REQUIRE(paths==MaxPlayers*(id==5?12:id==4 || id==2?3:0));
+        REQUIRE(paths==MaxPlayers*(id>=6?5:id==5?12:id==4 || id==2?3:0));
         REQUIRE(s.kills>0);
         s.eventCount=s.enemyCount=s.hazardCount=s.pickupCount=0;
         s.players={}; fx.update(s,2.f); view.draw(fx);
@@ -1518,7 +1784,7 @@ void counterCrowd() {
 
 // Stolen hardware uses event-time coordinates, even after an owner leaves or a
 // target ID is recycled. These scenes contain no adjacent Hit or Dash to lean on.
-bool litAt(const Image& img,Vec2 pos,float tolerance=.06f) {
+bool litAt(const Image& img,Vec2 pos,float tolerance) {
     return std::any_of(img.glow.vertices.begin(),img.glow.vertices.end(),[&](const Vertex& v) {
         return v.color.a>56 && floorRadius(v.pos,pos)<tolerance;
     });
@@ -2009,22 +2275,36 @@ void newThreats() {
         [](const Vertex& v) { return v.pos.y>.6f; }));
     e.phase=1.f; fx.update(s,0); img.draw(fx);
     REQUIRE(floorRadius(img.lights[0].pos,e.target)<.01f);
-    e.kind=EnemyKind::Warden; e.phase=.94f; fx.update(s,0); img.draw(fx);
-    REQUIRE(img.contains(monsterMuzzle(e,1.f)));
-    for (auto form:{BossForm::Harvester,BossForm::Widow,BossForm::Obelisk}) {
+    for (auto k:{EnemyKind::Howitzer,EnemyKind::Conduit}) {
+        e.kind=k; e.phase=.59f; fx.update(s,0); img.draw(fx);
+        REQUIRE(img.lights.size()==1);
+        REQUIRE(img.lights.front().pos.x>e.pos.x+1.f && img.lights.front().pos.x<e.target.x-1.f);
+        REQUIRE(img.lights.front().pos.y>1.f);
+        e.phase=1.f; fx.update(s,0); img.draw(fx);
+        REQUIRE(floorRadius(img.lights.front().pos,e.target)<.01f);
+    }
+    for (auto k:{EnemyKind::Warden,EnemyKind::Skater,EnemyKind::Leech}) {
+        e.kind=k; e.phase=.94f; fx.update(s,0); img.draw(fx);
+        REQUIRE(img.contains(monsterMuzzle(e,1.f)));
+    }
+    for (auto form:{BossForm::Harvester,BossForm::Widow,BossForm::Obelisk,BossForm::Whiteout,BossForm::Maelstrom}) {
         e.kind=EnemyKind::Boss; e.bossForm=form; e.radius=1.72f; e.stage=2;
         for (int k=0;k<4;++k) {
             e.pattern=k; fx.update(s,0); img.draw(fx);
             const auto socket=monsterMuzzle(e,1.f);
             REQUIRE(img.contains(socket));
-            REQUIRE(img.lights.size()==1 && same(img.lights[0].pos,socket));
-            if (k==1) for (int j=-4;j<=4;++j) {
+            // Keep the projected lamp above raised sand when Whiteout's
+            // press touches the floor. Its halo still sits on the socket.
+            auto lamp=socket;
+            if (form==BossForm::Whiteout && k==2) lamp.y=std::max(.32f,lamp.y);
+            REQUIRE(img.lights.size()==1 && same(img.lights[0].pos,lamp));
+            if (k==1 && form!=BossForm::Whiteout && form!=BossForm::Maelstrom) for (int j=-4;j<=4;++j) {
                 const Vec2 end=e.pos+dir(float(j)*PI/15.f)*7.f;
                 REQUIRE(img.contains({end.x,.123f,end.z},.032f));
             } else for (const auto& v:img.glow.vertices) REQUIRE(Vector3Distance(v.pos,socket)<2.8f);
         }
     }
-    std::puts("Blue mine, unchanged danger pass, EMP flight, baton and three boss sockets verified");
+    std::puts("Blue mine, unchanged danger pass, three floor arcs, melee sockets and five roaming bosses verified");
 }
 
 
@@ -2062,11 +2342,11 @@ void projectileGuides() {
     std::puts("Floor guides match bolt offsets, fan angles and expiry beyond the target");
 }
 
-// The Guardian has a separate shrine behind its nozzle. The other three
+// The Guardian has a separate shrine behind its nozzle. The other five
 // forms short from their actual sockets. Sample the first isolated fork after
 // the victim has been removed, before any other bank fires.
 void roamingDischarge() {
-    for (auto form:{BossForm::Harvester,BossForm::Widow,BossForm::Obelisk}) {
+    for (auto form:{BossForm::Harvester,BossForm::Widow,BossForm::Obelisk,BossForm::Whiteout,BossForm::Maelstrom}) {
         State s{}; s.tick=60; s.enemyCount=1;
         auto& e=s.enemies[0]; e.kind=EnemyKind::Boss; e.bossForm=form; e.id=5372;
         e.pos={37,39}; e.target={31,39}; e.action=EnemyAction::Dead; e.stage=2;
@@ -2202,7 +2482,7 @@ int main() {
     ruptureContrast();
     hazards();
     outlawWeapons();
-    warningRims();imminentRims();
+    warningRims();imminentRims();stackedWarnings();
     fireRelease();
     events();
     contactAndWeave();
@@ -2211,6 +2491,9 @@ int main() {
     combatReadability();
     presentationClock();
     choirFall();
+    moteSpells();
+    moteFreeze();
+    salvageFlight();
     signatures();
     signatureBounds();
     signatureContrast();

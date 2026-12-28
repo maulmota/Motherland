@@ -39,20 +39,25 @@ struct Portrait {
         const int h=std::max(1,int(std::round(screen.height*sy)));
         const int x=int(std::round(screen.x*sx)),y=outputH-int(std::round(screen.y*sy))-h;
         const float aspect=float(w)/h;
-        const bool rook=d==Diver::Rook, sable=d==Diver::Sable;
+        const bool rook=d==Diver::Rook, sable=d==Diver::Sable, mote=d==Diver::Mote;
         Player p;
         p.active=true; p.diver=d; p.showcase=true; p.alternate=alternate;
         p.hp=p.maxHp=diverHp(d);p.reach=diverReach(d);
         p.charge=d==Diver::Vesper?0:3;
         p.element=rook?Element::Fire:sable?Element::Corruption:Element::Arc;
-        const Vector3 tint=rook?Vector3{1.f,.205f,.036f}:sable?Vector3{.51f,.145f,1.f}:Vector3{.027f,.73f,1.f};
+        const Vector3 tint=mote?Vector3{.245f,.824f,1.f}:rook?Vector3{1.f,.205f,.036f}:
+                           sable?Vector3{.51f,.145f,1.f}:Vector3{.027f,.73f,1.f};
         geo.clear();
         const auto weapon=drawHero(geo,p,time);
-        const float orbit=(rook?-.64f:sable?-.90f:-.52f)+.075f*std::sin(time*.49f);
-        const Vector3 eye=Vector3Normalize({std::cos(orbit),rook?.155f:.215f,std::sin(orbit)});
+        // Look under the bent brim and keep a little air around the staff
+        // and its moving counterweight, including the wider Trident.
+        const float orbit=(mote?-.343f:rook?-.64f:sable?-.90f:-.52f)
+                         +(mote?.058f:.075f)*std::sin(time*.49f);
+        const Vector3 eye=Vector3Normalize({std::cos(orbit),mote?.13f:rook?.155f:.215f,std::sin(orbit)});
         const Vector3 right=Vector3Normalize(Vector3CrossProduct(up,eye));
-        const float size=rook?2.45f:sable?2.47f:2.43f;
-        const Vector3 center=Vector3{0,(rook?.366f:.402f)*size,0}+right*(rook?.48f:sable?-.225f:.495f);
+        const float size=mote?std::max(2.78f,2.42f/aspect):rook?2.45f:sable?2.47f:2.43f;
+        const Vector3 center=mote?Vector3{0,1.18f,0}-right*.16f:
+            Vector3{0,(rook?.366f:.402f)*size,0}+right*(rook?.48f:sable?-.225f:.495f);
         const Camera3D view{center+eye*8.f,center,up,size,CAMERA_ORTHOGRAPHIC};
         const auto camera=ortho(view,aspect);
         const Vector3 key=Vector3Normalize(eye*.63f-right*.80f+up*.99f);
@@ -80,7 +85,8 @@ struct Portrait {
         paint.texture("sunMap",0,depth.depth);
         paint.set("mirror",1.f);paint.set("viewProjection",camera);paint.set("sunProjection",shadow);
         paint.set("eye",eye);paint.set("key",key);paint.set("rightAxis",right);
-        paint.set("tone",tint);paint.set("lamp",weapon.base+(weapon.tip-weapon.base)*(sable?.86f:rook?.91f:.44f));
+        paint.set("tone",tint);
+        paint.set("lamp",mote?weapon.tip:weapon.base+(weapon.tip-weapon.base)*(sable?.86f:rook?.91f:.44f));
         body.draw();
         rlDisableDepthTest();rlDisableDepthMask();
         blur(scene,tmp,{1.28f/tmp.w,0},.95f);blur(tmp,tight,{0,1.28f/tight.h},0);

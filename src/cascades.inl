@@ -46,7 +46,7 @@
     void cascadeContact(int slot,int i,Element elem) {
         const auto& player=s.players[slot];
         auto& seat=cascades[slot];
-        if(party<2 || s.phase!=RunPhase::Combat || seat.assistCd || !living(player))return;
+        if(party<2 || !combatActive(s) || seat.assistCd || !living(player))return;
         if(!cascadeEquipped(player) && std::none_of(s.players.begin(),s.players.end(),
             [](const Player& p){return living(p) && cascadeEquipped(p);}))return;
 
@@ -90,7 +90,7 @@
     // the next discharge, but never fire on an empty site seconds later.
     void cascadeKill(int slot,Vec2 pos) {
         const auto& p=s.players[slot];
-        if(resolvingCascades || !p.reactor || !living(p) || s.phase!=RunPhase::Combat)return;
+        if(resolvingCascades || !p.reactor || !living(p) || !combatActive(s))return;
         auto& seat=cascades[slot];
         if(seat.kills<3){++seat.kills;return;}
         if(seat.recovery || seat.queued>=int(seat.starts.size()))return;
@@ -225,7 +225,7 @@
         }
     }
     void updateCascades() {
-        if(s.phase!=RunPhase::Combat)return;
+        if(!combatActive(s))return;
         if(!s.remaining)cascadeMarkCount=0;
         for(int n=cascadeMarkCount-1;n>=0;--n) {
             const auto& m=cascadeMarks[n];

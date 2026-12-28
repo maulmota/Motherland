@@ -1,7 +1,7 @@
 // Hero selection is deliberately separate from mode selection. Gallery owns
 // only menu state. The launch command remains the single simulation boundary.
 struct GalleryPortraits {
-    std::array<RenderTexture2D,3> pictures{};
+    std::array<RenderTexture2D,diverCount> pictures{};
     bool ready{};
     ~GalleryPortraits() {
         if(IsWindowReady()) for(auto& p:pictures) if(p.id)UnloadRenderTexture(p);
@@ -11,13 +11,15 @@ struct GalleryPortraits {
         // the live preview. A cropped viewport avoids readback and extra assets.
         if(ready)return;
         ready=true;
-        constexpr float side=288, full=1034;
-        constexpr Vector2 eye[]={{.307f,.238f},{.302f,.238f},{.537f,.224f}};
-        for(int i=0;i<3;++i) {
+        constexpr float side=288;
+        constexpr Vector2 eye[]={{.307f,.238f},{.302f,.238f},{.537f,.224f},{.550f,.337f}};
+        static_assert(std::size(eye)==diverCount);
+        for(int i=0;i<diverCount;++i) {
             auto& target=pictures[i];
             target=LoadRenderTexture(int(side),int(side));
             if(!IsRenderTextureValid(target))continue;
             const auto d=Diver(i);
+            const float full=d==Diver::Mote?865.f:1034.f;
             const auto tone=kit(d).accent;
             BeginTextureMode(target);
             ClearBackground({13,22,30,255});
@@ -36,7 +38,7 @@ struct GalleryPortraits {
     void stamp(const Canvas& c,Diver d,const Rectangle& r)const {
         const auto& texture=pictures[int(d)].texture;
         if(!texture.id) {
-            c.icon(kit(d).weapon,r.x+57,r.y+57,66,kit(d).accent);
+            c.icon(kit(d).weapon,r.x+r.height*.5f,r.y+r.height*.5f,r.height*.58f,kit(d).accent);
             return;
         }
         DrawTexturePro(texture,{0,0,float(texture.width),-float(texture.height)},
@@ -52,12 +54,12 @@ struct Gallery {
     Difficulty difficulty{Difficulty::Standard};
     int opener{-1};
     int bots{};
-    bool otherCompanion{};
+    int partnerIndex{};
     double switchedAt{-1};
     bool pick(Diver& d,Diver next) {
         if(d!=next) {
             d=next;
-            otherCompanion=false;
+            partnerIndex=0;
             switchedAt=GetTime();
         }
         return true;
@@ -79,38 +81,41 @@ struct Gallery {
             case Diver::Sable:return {"SNIPER","LOCK-ON","Focus fire to mark a target.",
                                       "The fourth hit detonates the mark.",
                                       "Marks fade after 2.15 s."};
+            case Diver::Mote:return {"MAGE","STARLIGHT","Hits build stars for a wider, stronger Starfall.",
+                                     "Land a 3-star cast to gain 14 shield.",
+                                     "Casting slows your movement."};
             default:return {"SKIRMISHER","CADENCE","Cut through groups to build tempo.",
                             "At full tempo, your third hit fires a shockwave.",
                             "Single targets give no tempo."};
         }
     }
-    static constexpr Diver step(Diver d,int delta) {return Diver((int(d)+3+delta)%3);}
+    static constexpr Diver step(Diver d,int delta) {return Diver((int(d)+diverCount+delta)%diverCount);}
     void crewSize(int count) {
-        if(count!=bots)otherCompanion=false;
+        if(count!=bots)partnerIndex=0;
         bots=count;
     }
     static Rectangle partnerArea(const GalleryLayout& g) {return {g.x+1042,g.y+666,484,65};}
-    Diver partner(Diver current)const {return step(current,otherCompanion?2:1);}
+    Diver partner(Diver current)const {return diverPartner(current,partnerIndex);}
     const char* allyTip(Diver current)const {
         if(bots!=1)return "AI allies can fight and revive you.";
         switch(partner(current)) {
             case Diver::Rook:return "Rook can hold the front line and revive you.";
             case Diver::Sable:return "Sable can snipe targets and revive you.";
+            case Diver::Mote:return "Mote can freeze foes and revive you.";
             default:return "Vesper can clear crowds and revive you.";
         }
     }
     bool withAlly(Diver current,Diver role)const {
         // Show the initial formation. A human joining later can take an AI
         // seat, and the host then fills missing roles around the new party.
-        if(mode==Item::Join)return false;
+        if(mode==Item::Join || !bots || role==current)return false;
         if(bots==1)return partner(current)==role;
-        for(int i=1;i<=bots;++i)if(step(current,i)==role)return true;
-        return false;
+        return bots==MaxPlayers-1 || role==diverPartner(current,false) || role==diverPartner(current,true);
     }
     bool update(const Canvas& c,const Controls& k,const std::string& seed,Diver& d) {
         const GalleryLayout g(c);
         auto tapped=[&](Rectangle rect){return k.click && CheckCollisionPointRec(c.mouse(),rect);};
-        for(int i=0;i<3;++i)if(tapped(g.diver(i)))return pick(d,Diver(i));
+        for(int i=0;i<diverCount;++i)if(tapped(g.diver(i)))return pick(d,Diver(i));
         const bool pad=IsGamepadAvailable(0);
         int dir=tapped(g.cycle(-1))?-1:tapped(g.cycle(1))?1:k.dx;
         // Arrow keys follow the vertical portraits. Read the keys explicitly
@@ -131,7 +136,7 @@ struct Gallery {
         }
         if(bots==1 && (tapped(partnerArea(g)) || IsKeyPressed(KEY_F) ||
                        (pad && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_RIGHT_TRIGGER_2)))) {
-            otherCompanion=!otherCompanion;
+            partnerIndex=(partnerIndex+1)%(diverCount-1);
             return true;
         }
         for(int i=0;i<difficultyCount;++i) {
@@ -145,7 +150,11 @@ struct Gallery {
         dir=IsKeyPressed(KEY_RIGHT_BRACKET)-IsKeyPressed(KEY_LEFT_BRACKET);
         if(pad && IsGamepadButtonPressed(0,GAMEPAD_BUTTON_LEFT_THUMB))dir=1;
         if(tapped(g.district()))dir=c.mouse().x<g.district().x+49?-1:1;
-        if(dir){opener=(opener+dir+6)%5-1;return true;}
+        if(dir) {
+            constexpr int choices=int(themeCount)+1; // The first choice is "Any district".
+            opener=(opener+1+dir+choices)%choices-1;
+            return true;
+        }
         return false;
     }
     std::string districtName(const std::string& seed)const {
@@ -193,14 +202,15 @@ struct Gallery {
             if(active)c.box(r.x,r.y+r.height-4,r.width,4,amber);
             c.text(text,r.x+r.width*.5f,r.y+r.height*.5f,25,active?amber:hot?ivory:silver,.15f,.5f,false,r.width-10);
         };
-        c.tag("DIFFICULTY",x,y+443,22,silver,1.2f);
-        c.key(pad?"Y":"1-5",x+183,y+443,amber);
-        c.tag(format("%u%% RENOWN",renownPercent(1,difficulty)),x+484,y+443,21,silver,.6f,1);
+        c.tag("DIFFICULTY",x,y+422,22,silver,1.2f);
+        c.key(pad?"Y":"1-7",x+183,y+422,amber);
+        c.tag(format("%u%% RENOWN",renownPercent(1,difficulty)),x+484,y+422,21,silver,.6f,1);
         for(int i=0;i<difficultyCount;++i)segment(g.level(i),i==int(difficulty),difficultyName(Difficulty(i)));
-        const bool insane=difficulty==Difficulty::Insane;
-        c.text("Wave 1   "+openingRange(1,difficulty,1+bots,bots)+format(" foes   /   %d%% damage",attackPercent(1,difficulty)),
-               x,y+559,24,silver,0,0,false,insane?333.f:484.f);
-        if(insane)c.tag("3 BOSSES",x+484,y+559,23,life,1,1,136);
+        const int guardians=waveMultiplier(difficulty);
+        const auto preview=openingRange(1,difficulty,1+bots,bots);
+        c.text("Wave 1   "+preview+format(" foes   /   %d%% damage",attackPercent(1,difficulty)),
+               x,y+568,24,silver,0,0,false,guardians>1?337.f:484.f);
+        if(guardians>1)c.tag(format("%d BOSSES",guardians),x+484,y+568,23,life,1,1,136);
         c.tag("AI CREW",x,y+627,22,silver,1.2f);
         c.key(pad?"VIEW":"G",x+143,y+627,amber);
         for(int i=0;i<MaxPlayers;++i)segment(g.crew(i),i==bots,std::to_string(i));
@@ -240,29 +250,28 @@ struct Gallery {
             bool hot=!pad && !editing && CheckCollisionPointRec(c.mouse(),r);
             c.key(side<0?(pad?"LB":"W/A"):(pad?"RB":"S/D"),r.x+r.width*.5f,y+153,hot?amber:ivory);
         }
-        for(int i=0;i<3;++i) {
+        for(int i=0;i<diverCount;++i) {
             const Diver d=Diver(i);
             bool active=d==current;
             auto a=g.diver(i);
             const bool hover=!pad && !editing && CheckCollisionPointRec(c.mouse(),a);
             const auto accent=kit(d).accent;
             c.box(x,a.y,a.width,a.height,tint(ink,.67f));
-            c.fadeH(x+110,a.y,a.width-110,a.height,tint(accent,active?.45f:hover?.28f:.11f),
+            c.fadeH(x+a.height,a.y,a.width-a.height,a.height,tint(accent,active?.45f:hover?.28f:.11f),
                     tint(accent,active?.12f:0.f));
             portraits.stamp(c,d,a);
-            c.fadeH(x+75,a.y,39,a.height,tint(ink,0),tint(ink,.51f));
-            const float tx=x+133;
-            c.text(capitals(diverName(d)),tx,a.y+41,40,active||hover?ivory:silver,.65f);
-            c.tag(brief(d).role,tx,a.y+80,21,active||hover?accent:silver,1.6f);
+            c.fadeH(x+a.height*.67f,a.y,a.height*.33f,a.height,tint(ink,0),tint(ink,.51f));
+            const float tx=x+a.height+17,cy=a.y+a.height*.5f;
+            c.text(capitals(diverName(d)),tx,cy-13,36,active||hover?ivory:silver,.65f);
+            c.tag(brief(d).role,tx,cy+19,21,active||hover?accent:silver,1.6f);
             if(withAlly(current,d)) {
-                const float w=active?62.f:45.f;
-                c.shard(x+a.width-w-7,a.y+65,w,29,7,tint(aqua,.21f));
-                c.tag(active?"+ AI":"AI",x+a.width-w*.5f-10,a.y+80,20,aqua,.8f,.5f);
+                c.shard(x+a.width-52,cy+4,45,29,7,tint(aqua,.21f));
+                c.tag("AI",x+a.width-32,cy+19,20,aqua,.8f,.5f);
             }
             c.box(x,a.y,active?5.f:2.f,a.height,tint(accent,active?1.f:.57f));
             if(active) {
                 c.box(x,a.y+a.height-3,a.width,3,accent);
-                c.icon(Mark::Check,x+a.width-24,a.y+40,23,accent);
+                c.icon(Mark::Check,x+a.width-24,cy-13,23,accent);
             }
         }
         const auto& stats=profileFor(f);

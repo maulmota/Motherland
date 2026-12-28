@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <limits>
 #include <set>
+#include <string_view>
 
 namespace {
 using namespace ml;
@@ -16,6 +17,35 @@ using namespace ml;
 #define REQUIRE(condition) do { if (!(condition)) { \
     std::fprintf(stderr,"director_tests.cpp line %d: %s\n",__LINE__,#condition); \
     std::exit(1); } } while (false)
+
+static_assert(difficultyCount==7 && unsigned(Difficulty::Insane)==4 &&
+              unsigned(Difficulty::InsaneII)==5 && unsigned(Difficulty::InsaneIII)==6);
+static_assert(lastDifficulty==Difficulty::InsaneIII && !validDifficulty(Difficulty(7)));
+static_assert(maxBaseWave==248 && maxWave==1240 && maxLiveWave==116 && maxLiveRaid==15);
+constexpr int counts[]{1,1,1,1,3,4,5};
+constexpr Difficulty insaneTiers[]{Difficulty::Insane,Difficulty::InsaneII,Difficulty::InsaneIII};
+static_assert(std::size(counts)==difficultyCount);
+
+void difficultyIds() {
+    constexpr std::string_view names[]{"Story","Standard","Onslaught","Cataclysm","INSANE","INSANE II","INSANE III"};
+    constexpr std::string_view ids[]{"story","standard","onslaught","cataclysm","insane","insane-ii","insane-iii"};
+    static_assert(std::size(names)==difficultyCount && std::size(ids)==difficultyCount);
+    Difficulty parsed{};
+    for(int i=0;i<difficultyCount;++i) {
+        const auto tier=Difficulty(i);
+        REQUIRE(validDifficulty(tier) && difficultyName(tier)==names[i]);
+        REQUIRE(waveMultiplier(tier)==counts[i]);
+        const auto number=std::string_view("0123456").substr(i,1);
+        for(auto value:{ids[i],names[i],number})REQUIRE(parseDifficulty(value,parsed) && parsed==tier);
+    }
+    REQUIRE(parseDifficulty("Insane",parsed) && parsed==Difficulty::Insane);
+    for(auto id:{"insane2","insane-2","Insane II","insane ii"})
+        REQUIRE(parseDifficulty(id,parsed) && parsed==Difficulty::InsaneII);
+    for(auto id:{"insane3","insane-3","Insane III","insane iii"})
+        REQUIRE(parseDifficulty(id,parsed) && parsed==Difficulty::InsaneIII);
+    for(auto id:{"","-1","7","05","6x","insane-iv","insane4","insane-","insane-iii "})
+        REQUIRE(!parseDifficulty(id,parsed) && parsed==Difficulty::InsaneIII);
+}
 
 void checkArrival(const Map& map,const State& s,const Enemy& e,bool waiting) {
     const auto& room = map.rooms[s.room];
@@ -80,7 +110,8 @@ Opening opening(const Map& map,Difficulty tier,unsigned depth,bool squad=false) 
         result.peak=std::max(result.peak,s.remaining);
         if ((!s.reinforcements || result.peak==maxLiveWave) && result.attacked) break;
     }
-    REQUIRE(result.firstTick>=(tier==Difficulty::Insane ? 30:48) && result.firstTick<270);
+    constexpr int earliest[]{48,48,48,48,30,27,24};
+    REQUIRE(result.firstTick>=earliest[int(tier)] && result.firstTick<270);
     REQUIRE(result.attacked && grenadier);
     REQUIRE(s.reinforcements==std::max(0,result.total-maxLiveWave));
     return result;
@@ -93,8 +124,11 @@ void pressure() {
     const auto repeat = opening(map,Difficulty::Standard,1);
     const auto assault = opening(map,Difficulty::Onslaught,1);
     const auto cat = opening(map,Difficulty::Cataclysm,1);
-    const auto insane = opening(map,Difficulty::Insane,1);
-    REQUIRE(insane.total==3*cat.total && insane.peak==maxLiveWave && insane.firstTick<cat.firstTick);
+    for(auto tier:insaneTiers) {
+        const auto insane=opening(map,tier,1);
+        REQUIRE(insane.total==counts[int(tier)]*cat.total);
+        REQUIRE(insane.peak==maxLiveWave && insane.firstTick<cat.firstTick);
+    }
     const auto deep = opening(map,Difficulty::Cataclysm,8);
     const auto squad = opening(map,Difficulty::Standard,1,true);
     REQUIRE(story.total<standard.total && standard.total<assault.total && assault.total<cat.total);
@@ -112,7 +146,7 @@ void pressure() {
 // A future preview must reflect the wave actually paid for, even if a
 // human replaces a companion without changing the number of occupied seats.
 void gateBudgets() {
-    constexpr int initial[]={10,18,34,54,54}, gain[]={2,7,12,17,17};
+    constexpr int initial[]={10,18,34,54}, gain[]={2,7,12,17};
     for(unsigned seed=24017;seed<24033;++seed) {
         const Map map=generateMap(seed);
         for(int t=0;t<difficultyCount;++t)for(unsigned depth:{1u,2u,5u,8u,10001u}) {
@@ -120,17 +154,18 @@ void gateBudgets() {
             Sim sim(map,Diver::Vesper,false,depth,seed,0,tier);
             auto& s=sim.state;
             auto due=[&](){return s.remaining+s.reinforcements+s.kills;};
-            const int base=std::min(248,initial[t]+gain[t]*int(depth-1));
-            const int multiplier=t==4 ? 3:1;
+            const int curve=std::min(t,3);
+            const int base=std::min(248,initial[curve]+gain[curve]*int(depth-1));
+            const int multiplier=counts[t];
             const int solo=due()/multiplier;
             REQUIRE(due()==solo*multiplier);
-            if(t==4) {
+            if(multiplier>1) {
                 Sim cat(map,Diver::Vesper,false,depth,seed,0,Difficulty::Cataclysm);
                 REQUIRE(solo==cat.state.remaining+cat.state.reinforcements);
             }
             REQUIRE(solo>=base && solo<=std::min(248,base+3));
             REQUIRE(s.remaining>=4 && s.reinforcements>0);
-            if(depth==1 && t==3) {
+            if(depth==1 && curve==3) {
                 REQUIRE(s.enemies[4].kind==EnemyKind::Elite);
                 REQUIRE(s.remaining>=24);
             }
@@ -200,21 +235,24 @@ Sector sector(const Map& map,Difficulty tier,unsigned depth,int room,bool robbed
 }
 
 void insaneBudgets() {
-    constexpr auto tier=Difficulty::Insane;
-    static_assert(difficultyCount==5 && unsigned(tier)==4 && !validDifficulty(Difficulty(5)));
-    static_assert(heatInterval(tier)==32*60 && maxWave==744 && maxLiveWave==116);
-    static_assert(hpPercent(1,tier)==114 && renownPercent(1,tier)==275);
-    static_assert(attackPercent(1,tier)==230 && attackPercent(5,tier)==366 && attackPercent(6,tier)==386);
-    static_assert(partyWave(baseWave(1,tier),tier,1,0)==162);
-    static_assert(partyWave(baseWave(1,tier)+waveSpread,tier,1,0)==171);
-    REQUIRE(std::string_view(difficultyName(tier))=="INSANE");
-    Difficulty parsed{};
-    for(auto id:{"insane","Insane","INSANE","4"})REQUIRE(parseDifficulty(id,parsed) && parsed==tier);
-    REQUIRE(!parseDifficulty("5",parsed));
-    for(int players=1;players<=MaxPlayers;++players)for(int bots=0;bots<players;++bots)
-        for(int base=54;base<=250;++base)for(bool raid:{false,true})
-            REQUIRE(partyWave(base,tier,players,bots,raid)==
-                    3*partyWave(base,Difficulty::Cataclysm,players,bots,raid));
+    constexpr unsigned rewards[]{275,325,375};
+    for(auto tier:insaneTiers) {
+        const int count=counts[int(tier)];
+        REQUIRE(heatInterval(tier)==32*60 && renownPercent(1,tier)==rewards[count-3]);
+        REQUIRE(hpPercent(1,tier)==114 && attackPercent(1,tier)==230);
+        REQUIRE(attackPercent(5,tier)==366 && attackPercent(6,tier)==386);
+        REQUIRE(partyWave(baseWave(1,tier),tier,1,0)==54*count);
+        REQUIRE(partyWave(baseWave(1,tier)+waveSpread,tier,1,0)==57*count);
+        // Party fractions round down and cap in single-wave units, including
+        // on the small decks where each seat buys half its street share.
+        for(int players=1;players<=MaxPlayers;++players)for(int bots=0;bots<players;++bots)
+            for(int base=1;base<=250;++base)for(bool raid:{false,true}) {
+                const int weight=2*(players-1)-bots;
+                const int paid=std::min(248,base+base*weight/(raid?8:4));
+                REQUIRE(partyWave(base,Difficulty::Cataclysm,players,bots,raid)==paid);
+                REQUIRE(partyWave(base,tier,players,bots,raid)==count*paid);
+            }
+    }
     unsigned lengths=0;
     for(unsigned seed=24017;seed<24026;++seed) {
         const auto map=generateMap(seed);
@@ -222,14 +260,18 @@ void insaneBudgets() {
             const unsigned depth=seed==24025 ? 10001u : 1u;
             const int seats=1+int(seed%4);
             const auto cat=sector(map,Difficulty::Cataclysm,depth,room,robbed,seats);
-            const auto insane=sector(map,tier,depth,room,robbed,seats);
-            REQUIRE(cat.waves==insane.waves && cat.callWave && cat.callWave==insane.callWave);
-            REQUIRE(insane.strength==3*cat.strength && insane.strength<=108);
-            REQUIRE(insane.elites>cat.elites);
-            lengths|=1u<<insane.waves;
-            for(int i=0;i<cat.waves;++i) {
-                REQUIRE(cat.bodies[i]>0 && insane.bodies[i]==3*cat.bodies[i]);
-                REQUIRE(insane.bodies[i]<=744 && (depth==1 || insane.bodies[i]==744));
+            REQUIRE(cat.callWave && cat.strength==(depth==1 ? 18:36));
+            for(auto tier:insaneTiers) {
+                const int count=counts[int(tier)];
+                const auto insane=sector(map,tier,depth,room,robbed,seats);
+                REQUIRE(cat.waves==insane.waves && cat.callWave==insane.callWave);
+                REQUIRE(insane.strength==count*cat.strength);
+                REQUIRE(insane.elites>cat.elites);
+                lengths|=1u<<insane.waves;
+                for(int i=0;i<cat.waves;++i) {
+                    REQUIRE(cat.bodies[i]>0 && insane.bodies[i]==count*cat.bodies[i]);
+                    REQUIRE(insane.bodies[i]<=248*count && (depth==1 || insane.bodies[i]==248*count));
+                }
             }
         }
     }
@@ -274,11 +316,13 @@ void saturation(Difficulty tier) {
     for (int i=0; i<MaxPlayers; ++i)
         s.players[i].pos=map.rooms[0].center+dir(float(i)*1.570796327f)*4.8f;
     int total=0, retired=0;
-    for (int t=0; t<2500; ++t) {
+    const int expected=248*counts[int(tier)];
+    // The longest queue needs 47 full retirement cycles after the gate fills.
+    for (int t=0; t<std::max(2500,310+65*(expected/24+2)); ++t) {
         for (Player& p:s.players) p.invuln=2;
         sim.step({});
         if (t==0) total=s.remaining+s.reinforcements;
-        REQUIRE(total==(tier==Difficulty::Insane ? 744:248));
+        REQUIRE(total==expected);
         REQUIRE(s.remaining<=116);
         REQUIRE(s.remaining+retired+s.reinforcements==total);
         REQUIRE(s.remaining<=s.enemyCount && s.enemyCount<=MaxEnemies);
@@ -330,10 +374,12 @@ Tour tour(const Map& map,Difficulty tier,unsigned depth) {
             REQUIRE(s.wave>=1 && s.wave<=s.waveTotal && s.waveTotal<=3);
             REQUIRE(s.enemyCount==s.remaining);
             if (s.room==RoomCount-1) {
-                REQUIRE(s.remaining==1 && !s.reinforcements && s.waveTotal==1);
-                const auto& boss=s.enemies[0];
-                checkArrival(map,s,boss,false);
-                REQUIRE(boss.kind==EnemyKind::Boss && boss.bossForm==s.bossForm);
+                REQUIRE(s.remaining==counts[int(tier)] && !s.reinforcements && s.waveTotal==1);
+                for(int i=0;i<s.remaining;++i) {
+                    const auto& boss=s.enemies[i];
+                    checkArrival(map,s,boss,false);
+                    REQUIRE(boss.kind==EnemyKind::Boss && boss.bossForm==s.bossForm);
+                }
                 return result;
             }
             if (outstanding>0) REQUIRE(s.remaining+s.reinforcements==outstanding);
@@ -364,8 +410,8 @@ Tour tour(const Map& map,Difficulty tier,unsigned depth) {
 // Traverse ordinary wave transitions while clearing unrelated enemies in
 // one tick. Leave the radio crew in play to exercise the full countdown.
 void calls() {
-    for(bool stop:{false,true})for(auto tier:{Difficulty::Story,Difficulty::Standard,
-                                               Difficulty::Onslaught,Difficulty::Cataclysm,Difficulty::Insane}){
+    for(bool stop:{false,true})for(int index=0;index<difficultyCount;++index) {
+        const auto tier=Difficulty(index);
         auto map=generateMap(24021);
         Sim sim(map,Diver::Vesper,false,1,map.seed,0,tier);
         sim.setRoster(3,0,Party{Diver::Vesper,Diver::Sable});
@@ -386,7 +432,7 @@ void calls() {
                 REQUIRE(s.room>0 && s.room<RoomCount-1 && sectors.insert(s.room).second);
                 ++seen;
                 const auto radio=s.call;
-                REQUIRE(radio.strength==(tier==Difficulty::Insane ? 54:6+4*int(tier)));
+                REQUIRE(radio.strength==counts[index]*(6+4*std::min(3,index)));
                 auto begin=s.enemies.begin();
                 auto caller=std::find_if(begin,begin+s.enemyCount,[&](const Enemy& e){return radio.marks(e.id);});
                 REQUIRE(caller!=begin+s.enemyCount && caller->hp>0);
@@ -429,6 +475,39 @@ void calls() {
     }
 }
 
+// Leave a deep street full through the radio countdown. Backup can exceed
+// the wave ceiling but must never increase the number admitted at once.
+void fullRadioQueue() {
+    const auto map=generateMap(24017);
+    for(auto tier:insaneTiers) {
+        Sim sim(map,Diver::Vesper,false,10001,map.seed,0,tier);
+        auto& s=sim.state;
+        s.phase=RunPhase::Travel;
+        s.room=3;
+        s.wave=s.remaining=s.enemyCount=s.reinforcements=s.pickupCount=0;
+        s.players[0].pos=map.rooms[s.room].center;
+        s.players[0].invuln=60;
+        const int count=counts[int(tier)];
+        for(int t=0;t<1000 && s.call.phase!=CallPhase::Answered;++t) {
+            sim.step({});
+            REQUIRE(s.phase==RunPhase::Combat && s.remaining<=116);
+            for(int i=0;i<s.enemyCount;++i)s.enemies[i].duration=60;
+            if(s.call.phase==CallPhase::Quiet && s.remaining==116) {
+                // Callers arrive with one of the first two groups.
+                s.enemyCount=s.remaining=s.reinforcements=0;
+            }
+            if(s.call.phase==CallPhase::Calling)
+                REQUIRE(s.remaining+s.reinforcements==248*count);
+        }
+        REQUIRE(s.call.phase==CallPhase::Answered && s.call.strength==36*count);
+        for(int t=0;t<110;++t) {
+            REQUIRE(s.remaining==116 && s.remaining+s.reinforcements==(248+36)*count);
+            sim.step({});
+        }
+        REQUIRE(s.call.phase==CallPhase::Quiet);
+    }
+}
+
 void districts() {
     unsigned kinds=0, affixes=0, lengths=0;
     for (unsigned seed=24017; seed<=24032; ++seed) {
@@ -444,6 +523,13 @@ void districts() {
             REQUIRE(deep.elites>standard.elites);
             REQUIRE(deep.bodies>900 && deep.bodies>standard.bodies*4);
         }
+        if(seed==24021 || seed==24022) {
+            const auto cat=tour(m,Difficulty::Cataclysm,1);
+            for(auto tier:insaneTiers) {
+                const auto run=tour(m,tier,1);
+                REQUIRE(run.waves==cat.waves && run.bodies==counts[int(tier)]*cat.bodies);
+            }
+        }
     }
     REQUIRE((lengths&14u)==14u);
     REQUIRE((affixes&30u)==30u);
@@ -456,7 +542,8 @@ void districts() {
 // Count unique pickup ids, not frames spent on the ground. A pack can be
 // consumed during the same tick as the killing blow.
 void medicine() {
-    constexpr int odds[]{24,48,80,120,360};
+    constexpr int odds[]{24,48,80,120,360,480,600};
+    static_assert(std::size(odds)==difficultyCount);
     for(int i=0;i<difficultyCount;++i) {
         const auto tier=Difficulty(i);
         const int cap=i==0?2:1;
@@ -470,7 +557,8 @@ void medicine() {
             auto& s=sim.state;
             std::set<std::uint32_t> seen;
             int count[2]{};
-            for(int t=0;t<12000 && s.phase==RunPhase::Combat;++t) {
+            const int timeout=std::max(12000,4000*counts[i]);
+            for(int t=0;t<timeout && s.phase==RunPhase::Combat;++t) {
                 s.players[0].invuln=1;
                 const int wave=s.wave;
                 REQUIRE(wave==1 || wave==2);
@@ -499,14 +587,16 @@ void medicine() {
 } // namespace
 
 int main() {
+    difficultyIds();
     pressure();
     gateBudgets();
     insaneBudgets();
     houndDamage();
     saturation(Difficulty::Cataclysm);
-    saturation(Difficulty::Insane);
+    for(auto tier:insaneTiers)saturation(tier);
     districts();
     medicine();
     calls();
+    fullRadioQueue();
     std::puts("Director: timed flanks, district crews, escalation, safe entry and queue recovery passed.");
 }

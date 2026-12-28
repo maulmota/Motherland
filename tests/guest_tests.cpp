@@ -409,7 +409,7 @@ void confirmedBlade() {
 
 void diverMotion() {
     const auto map = arena();
-    for (Diver diver : {Diver::Rook,Diver::Sable,Diver::Vesper}) {
+    for (Diver diver : {Diver::Rook,Diver::Sable,Diver::Vesper,Diver::Mote}) {
         GuestView view;
         auto s = example();
         auto& p = s.players[1];
@@ -424,7 +424,7 @@ void diverMotion() {
         auto copy = view.sample(map,TickDt);
         // The authority and guest launch at half speed on the first tick.
         CHECK(std::abs((copy.players[1].pos.x-p.pos.x) - .5f*diverWalk(diver)*TickDt) < .00002f);
-        CHECK(std::abs(copy.players[1].yaw-(diver==Diver::Sable?i.aim:0.f)) < .00002f);
+        CHECK(std::abs(copy.players[1].yaw-(diverRanged(diver)?i.aim:0.f)) < .00002f);
         CHECK(copy.players[1].charge==p.charge);
         // A body change at similar coordinates is still a cut. Never apply
         // another pilot's pending inputs, stride or buffered position.
@@ -444,7 +444,7 @@ void diverMotion() {
         view.sample(map,TickDt);
         copy=view.sample(map,TickDt);
         const float remain=1.f-copy.players[1].phase;
-        const float intended=diverDashDistance(diver)*(.6f*.6f-remain*remain);
+        const float intended=diver==Diver::Mote?0.f:diverDashDistance(diver)*(.6f*.6f-remain*remain);
         const float moved=copy.players[1].pos.x-p.pos.x;
         CHECK(std::abs(moved-intended*(1.f-std::exp(-76.f*TickDt)))<.000035f);
     }
@@ -507,7 +507,7 @@ void steering() {
 void walkWithAuthority() {
     Map map=arena();
     for(int i=0;i<RoomCount;++i)map.rooms[i]={map.spawn+Vec2{16.f*i,0},10.f};
-    for(Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable}) {
+    for(Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote}) {
         Sim sim(map,d);
         auto& s=sim.state;
         // Keep the first encounter open while walking on an empty range.
@@ -539,7 +539,7 @@ void walkWithAuthority() {
         auto old=p.pos;
         command[0].move={1,0};command[0].dash=true;
         sim.step(command);
-        CHECK(p.action==Action::Dash && p.pos.x>old.x+.40f);
+        CHECK(p.action==Action::Dash && (d==Diver::Mote ? p.pos==old : p.pos.x>old.x+.40f));
         CHECK(std::abs(p.pos.z-old.z)<.0001f && std::abs(p.yaw)<.0001f);
     }
 }
@@ -630,7 +630,7 @@ void jitter(int fps, int pingMs) {
 void previewsAndRejections() {
     Map map = arena();
     for (int i=0;i<RoomCount;++i) map.rooms[i] = {map.spawn + Vec2{float(i*8),0}, 10.f};
-    for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable}) {
+    for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote}) {
         // Primary, dash, secondary and ultimate must respond on the same
         // command as the authority. No events or resource changes may leak.
         for (int rank=1; rank<=3; ++rank) for (int button=0; button<4; ++button) {
@@ -701,6 +701,28 @@ void previewsAndRejections() {
         }
         CHECK(p.action==(rank==1 ? Action::Idle : Action::Cast));
         CHECK(p.energy==(rank==1 ? 38.f : 1.f));
+    }
+
+    // A Rewind Coil refunds a regular power at release. Preview only
+    // the newly available blink, leaving the displayed cooldown alone.
+    for(bool coil:{false,true}){
+        Sim sim(map,Diver::Mote);
+        auto& p=sim.state.players[0];
+        p.items.copies[unsigned(ItemId::Rewind)]=std::uint16_t(coil);
+        p.dashCd=.9f;
+        sim.step({Input{.cast=true}});
+        for(int i=1;i<18;++i)sim.step({});
+        const float cooldown=p.dashCd;
+        GuestView guest;
+        guest.receive(sim.state,0,18);guest.sample(map,0);
+        for(int tick=19;tick<=29;++tick){
+            Input c{};c.dash=tick==22;
+            guest.submit(c,tick);sim.step({c});
+            const auto shown=guest.sample(map,TickDt).players[0];
+            CHECK(shown.dashCd==cooldown && shown.action==p.action);
+            CHECK(dist(shown.pos,p.pos)<.0001f);
+        }
+        CHECK(p.action==(coil?Action::Dash:Action::Cast));
     }
 
     // A dead uplink with a live downstream must still retire unconfirmed
@@ -873,7 +895,7 @@ bool sameEvent(const Event& a, const Event& b) {
 
 bool launch(const Event& e,int local) {
     return e.slot==local && (e.kind==EventKind::Swing || e.kind==EventKind::Dash ||
-                             (e.kind==EventKind::Rail && e.value<2));
+                             ((e.kind==EventKind::Rail || e.kind==EventKind::Spell) && e.value<2));
 }
 
 int launchTag(const Event& e) {
@@ -1062,11 +1084,120 @@ void railCues() {
     full.restoreEvents(shown);
 }
 
+void moteCues() {
+    auto map=arena();
+    for (int i=0;i<RoomCount;++i)map.rooms[i]={map.spawn+Vec2{float(i*8),0},10.f};
+    // A blink clipped by a corner still moves as one step. A guest may
+    // miss the whole dash animation between two ordinary walking poses.
+    for(bool dropped:{false,true}){
+        auto blocked=map;
+        for(int z=0;z<MapSize;++z)blocked.tiles[z*MapSize+15]=Tile::Block;
+        auto s=example();
+        auto& p=s.players[1];
+        p.diver=Diver::Mote;p.yaw=.31f;
+        const auto end=moteBlink(blocked,p.pos,dir(p.yaw));
+        CHECK(dist(end,p.pos)<diverDashDistance(p.diver) && blocked.walkable(end));
+        GuestView guest;
+        guest.receive(s,0,0);guest.sample(blocked,0);
+        if(!dropped){
+            p.action=Action::Dash;p.phase=.27f;p.duration=diverDashTime(p.diver);
+            p.dashCd=diverDashCd(p.diver);
+            s.tick+=3;
+            guest.receive(s,0,0);
+            CHECK(guest.sample(blocked,TickDt).players[1].pos==p.pos);
+            p.phase=.56f;
+        }
+        p.pos=end;p.dashCd=diverDashCd(p.diver)-.2f;
+        s.tick+=dropped?12:3;
+        guest.receive(s,0,0);
+        for(int j=0;j<10;++j)CHECK(guest.sample(blocked,TickDt*.5f).players[1].pos==end);
+    }
+    for (bool fan:{false,true}) {
+        auto s=example();
+        auto& p=s.players[1];
+        p.diver=Diver::Mote;p.reach=diverReach(p.diver);p.alternate=fan;p.charge=2;
+        s.enemyCount=s.remaining=1;
+        auto& e=s.enemies[0];
+        e.pos=p.pos+Vec2{4,.2f};e.radius=.5f;e.id=411;e.hp=e.maxHp=120.f;
+        GuestView guest;
+        guest.receive(s,1,0);
+        guest.sample(map,0);
+        const int count=fan?3:1;
+        for(int tick=1;tick<=8;++tick) {
+            Input c{};
+            c.attack=true;c.aim=tick<8?.8f:0.f;c.element=int(Element::Corruption);
+            guest.submit(c,tick);
+            auto shown=guest.sample(map,TickDt);
+            CHECK(shown.eventCount==0 && shown.players[1].pos==p.pos);
+            CHECK(shown.players[1].charge==2 && shown.players[1].yaw==c.aim);
+            guest.presentCues(shown);
+            CHECK(shown.eventCount==(tick==8?count:0));
+            for(int i=0;i<shown.eventCount;++i) {
+                const auto& shot=shown.events[i];
+                CHECK(shot.kind==EventKind::Spell && shot.slot==1 && !shot.id && shot.value==0);
+                CHECK(shot.element==Element::Corruption && shot.from==p.pos);
+                if(!i)CHECK(shot.to==e.pos);
+                else CHECK(dist(shot.to,p.pos+dir(moteHeading(0,i==1?-1:1))*moteReach(p.reach,true))<.0001f);
+                s.events[i]=shot;
+            }
+            guest.restoreEvents(shown);
+            CHECK(!shown.eventCount);
+        }
+        // The early staff cue may hide the host volley only, never its
+        // impact, split rays, the other seat or an unrelated item drop.
+        s.tick+=8;
+        s.eventCount=count;
+        s.events[0].id=e.id;
+        s.events[s.eventCount++]={EventKind::Hit,Element::Corruption,p.pos,e.pos,40,1,e.id};
+        s.events[s.eventCount++]={EventKind::Spell,Element::Corruption,e.pos,e.pos+Vec2{2,1},2,1,412};
+        s.events[s.eventCount++]={EventKind::Spell,Element::Arc,p.pos,e.pos,0,0,e.id};
+        s.events[s.eventCount++]={EventKind::Salvage,Element::Arc,e.pos,e.pos,0,1,0};
+        p.charge=3;
+        guest.receive(s,1,8);
+        auto received=guest.sample(map,TickDt);
+        guest.presentCues(received);
+        CHECK(received.eventCount==4 && received.players[1].charge==3);
+        for(int i=0;i<4;++i)CHECK(sameEvent(received.events[i],s.events[count+i]));
+        guest.restoreEvents(received);
+        CHECK(received.eventCount==s.eventCount && received.events[0].id==e.id);
+        CHECK(guest.metrics().previewedLaunches==1 && guest.metrics().matchedLaunches==1);
+    }
+    for(int cancel:{0,1,2}) {
+        Sim sim(map,Diver::Mote);
+        auto& s=sim.state;
+        auto& p=s.players[0];
+        p.ultimate=100;
+        s.enemyCount=s.remaining=1;s.eventCount=0;
+        auto& e=s.enemies[0];e={};e.id=801;e.hp=e.maxHp=5000;e.pos={60,70};e.duration=300;
+        GuestView guest;
+        guest.receive(s,0,0);guest.sample(map,0);
+        const auto origin=p.pos;
+        for(int tick=1;tick<=44;++tick) {
+            Input c{};
+            c.aim=.04f*tick;c.ultimate=tick==1;
+            c.dash=cancel==1 && tick==26;c.cast=cancel==2 && tick==26;
+            guest.submit(c,tick);sim.step({c});
+            const auto shown=guest.sample(map,TickDt).players[0];
+            CHECK(shown.action==p.action && shown.castingUltimate==p.castingUltimate);
+            CHECK(std::abs(shown.phase-p.phase)<.0003f && dist(shown.pos,p.pos)<.0003f);
+            CHECK(dist(shown.vel,p.vel)<.0001f && dist(dir(shown.yaw),dir(p.yaw))<.0001f);
+            if(!cancel && tick<=43)CHECK(shown.castingUltimate);
+            if(cancel && tick>=26)CHECK(!shown.castingUltimate);
+            if(cancel==1 && shown.action==Action::Dash) {
+                CHECK(shown.vel==Vec2{});
+                const auto at=shown.phase<moteBlinkPhase?origin:moteBlink(map,origin,dir(shown.yaw));
+                CHECK(dist(shown.pos,at)<.0002f);
+            }
+            if(tick%3==0)guest.receive(s,0,tick);
+        }
+    }
+}
+
 void heldRepeatWindow() {
     auto map=arena();
     for (int i=0;i<RoomCount;++i) map.rooms[i]={map.spawn+Vec2{float(i*8),0},10.f};
     enum class Attempt { First, Second, Third, Tap, Power, Ultimate };
-    for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable}) {
+    for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote}) {
         for (Attempt a : {Attempt::First,Attempt::Second,Attempt::Third,Attempt::Tap,Attempt::Power,Attempt::Ultimate}) {
             Sim host(map,d);
             auto& world=host.state;
@@ -1191,7 +1322,7 @@ void combatTrace(Diver diver, int pingMs, int fps, bool alternate=false) {
             // Keep its actual event in the stream to catch late local echoes.
             CHECK(!hostStarts.empty() && hostStarts.back()==tag(last));
             hostStarts.pop_back();
-            if (diver!=Diver::Sable) {
+            if (!diverRanged(diver)) {
                 CHECK(!hostCues.empty() && hostCues.back()==10*int(EventKind::Swing)+last.combo);
                 hostCues.pop_back();
             }
@@ -1250,7 +1381,20 @@ void combatTrace(Diver diver, int pingMs, int fps, bool alternate=false) {
         if (!firstCut && p.action==Action::Attack) firstCut=t;
         if (!firstDash && p.action==Action::Dash) firstDash=t;
         if (begins(p,previous)) shownStarts.push_back(tag(p));
-        if (authority[t].active) errors.push_back(dist(p.pos,authority[t].pos));
+        if (authority[t].active) {
+            const auto& hostPose=authority[t];
+            Vec2 localPos=p.pos,hostPos=hostPose.pos;
+            // Movement coalescing may shift the single blink tick by one
+            // command. Compare both landing points in just that window.
+            // A missing, doubled or smeared blink still fails the bounds.
+            if(diver==Diver::Mote && p.action==Action::Dash && hostPose.action==Action::Dash &&
+               (p.phase<moteBlinkPhase)!=(hostPose.phase<moteBlinkPhase)){
+                CHECK(std::abs(p.phase-hostPose.phase)*p.duration<2.01f*TickDt);
+                if(p.phase<moteBlinkPhase)localPos=moteBlink(map,localPos,dir(p.yaw));
+                else hostPos=moteBlink(map,hostPos,dir(hostPose.yaw));
+            }
+            errors.push_back(dist(localPos,hostPos));
+        }
         previous=p;
     }
     std::sort(errors.begin(),errors.end());
@@ -1260,7 +1404,7 @@ void combatTrace(Diver diver, int pingMs, int fps, bool alternate=false) {
               << " starts " << shownStarts.size() << "/" << hostStarts.size()
               << " error p95/max " << p95 << "/" << errors.back() << " m";
     const auto m = view.metrics();
-    std::cout << (alternate ? " scatter" : "") << " cues " << visibleCues.size() << "/" << hostCues.size()
+    std::cout << (alternate ? " alternate" : "") << " cues " << visibleCues.size() << "/" << hostCues.size()
               << " first visible/host " << firstVisible << "/" << firstConfirmed
               << " matched " << m.matchedLaunches << "/" << m.previewedLaunches << " lead p95 " << m.launchLeadP95Ms;
     std::cout << " correction p95/max " << m.p95Correction << "/" << m.maxCorrection
@@ -1273,7 +1417,8 @@ void combatTrace(Diver diver, int pingMs, int fps, bool alternate=false) {
     CHECK(visibleCues==hostCues);
     CHECK(firstVisible>0 && firstVisible<firstConfirmed);
     const int firstTick = firstVisible * 60 / fps;
-    CHECK(diver==Diver::Sable ? (firstTick>=38 && firstTick<=40) : firstTick==36);
+    CHECK(diver==Diver::Mote ? (firstTick>=42 && firstTick<=44) :
+          diver==Diver::Sable ? (firstTick>=38 && firstTick<=40) : firstTick==36);
     CHECK(m.launchLeadP95Ms>=pingMs-40 && m.launchLeadP95Ms<pingMs+180);
     CHECK(m.previewedLaunches>0 && m.matchedLaunches==m.previewedLaunches);
     CHECK(m.samples==static_cast<unsigned>(frames) && m.hardSnaps==0);
@@ -1302,15 +1447,17 @@ int main() {
         previewsAndRejections();
         localCues();
         railCues();
+        moteCues();
         heldRepeatWindow();
         recoverAroundCover();
         crowdAndAdaptiveDelay();
         for (int fps : {30,60,90,120,144,240}) combatTrace(Diver::Rook,200,fps);
         for (int fps : {30,60,90,120,144,240})
             for (int ping : {80,180,260,350})
-                for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable}) combatTrace(d,ping,fps);
+                for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote}) combatTrace(d,ping,fps);
         for (int fps : {30,60,90,120,144,240})
-            for (int ping : {80,180,260,350}) combatTrace(Diver::Sable,ping,fps,true);
+            for (int ping : {80,180,260,350})
+                for(Diver d:{Diver::Sable,Diver::Mote})combatTrace(d,ping,fps,true);
         for (int fps : {30, 60, 90, 120, 144})
             for (int ping : {40, 80, 96, 150, 180, 260, 350}) jitter(fps, ping);
         std::cout << "PASS guest presentation\n";

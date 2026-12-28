@@ -354,6 +354,9 @@ void tactics() {
     s.players[2]=s.players[3]={};s.bots=2;
     s.tick=9;
     assert(next().attack && !next().cast);
+    s.phase=RunPhase::Travel;s.room=1;
+    assert(next().attack && !next().cast);
+    s.phase=RunPhase::Combat;s.room=0;
     p.charge=3;assert(next().cast);
     p.energy=0;assert(!next().cast && next().attack);
     p.energy=100;p.action=Action::Attack;p.phase=.8f;s.tick=2;
@@ -405,6 +408,9 @@ void tactics() {
         const auto evade=next();
         assert(evade.dash && !strikes(evade) && std::abs(evade.move.z)>.99f);
     }
+    s.phase=RunPhase::Travel;s.room=1;
+    assert(next().dash && !strikes(next()));
+    s.phase=RunPhase::Combat;s.room=0;
     beam.hostile=false;assert(!next().dash);
     beam.hostile=true;beam.to=at-Vec2{1.8f,0};
     assert(!next().dash);
@@ -415,6 +421,91 @@ void tactics() {
     // controls down gets no fresh attacks, even at full charge.
     human.action=Action::Idle;p.ultimate=100;
     for(int tick=0;tick<120;++tick,++s.tick)assert(!strikes(next()) && !next().dash);
+}
+
+void staffSupport() {
+    const auto m=yard();
+    // Keep the two original partners in place and complete each roster
+    // with a fourth distinct role, including a human-led staff team.
+    for(auto lead:{Vesper,Rook,Sable,Mote}){
+        Sim crew(m,lead);
+        crew.setBots(3);
+        const auto& party=crew.state.players;
+        unsigned roles=0;
+        for(const auto& p:party)roles|=1u<<unsigned(p.diver);
+        assert(roles==(1u<<diverCount)-1 && party[0].diver==lead);
+        assert(party[3].diver==diverPartner(lead,false) && party[2].diver==diverPartner(lead,true));
+        if(lead!=Mote)assert(party[1].diver==Mote);
+    }
+    State s{};
+    s.bots=2;s.tick=9;s.enemyCount=s.remaining=1;
+    auto& h=s.players[0];auto& mage=s.players[1];
+    h=diver(Sable,m.spawn+Vec2{1,4});h.action=Action::Attack;
+    mage=diver(Mote,m.spawn);
+    auto& e=s.enemies[0];e.kind=EnemyKind::Howitzer;
+    e.id=73;e.pos=m.spawn+Vec2{8,0};e.hp=e.maxHp=165;e.radius=.48f;
+    const auto next=[&](){return sample(s,m,1);};
+    const auto pilot=[&](){return autopilot(s,m,1);};
+    for(auto in:{next(),pilot()})assert(in.attack && !in.cast && dir(in.aim).x>.99f);
+    mage.alternate=true;
+    for(auto in:{next(),pilot()})assert(!strikes(in) && in.move.x>.5f);
+    mage.charge=2;
+    for(auto in:{next(),pilot()})assert(in.cast && !in.attack && dir(in.aim).x>.99f);
+    mage.alternate=false;mage.charge=0;
+    s.enemyCount=s.remaining=2;
+    auto& second=s.enemies[1];second=e;second.id=74;
+    second.kind=EnemyKind::Conduit;
+    second.pos=m.spawn+Vec2{7.8f,1.5f};
+    for(auto in:{next(),pilot()})assert(in.attack && in.element==int(Element::Corruption));
+    mage.charge=3;
+    for(auto in:{next(),pilot()})assert(in.cast && in.element==int(Element::Fire));
+    for(auto kind:{EnemyKind::Skater,EnemyKind::Leech}){
+        second.kind=kind;second.action=EnemyAction::Windup;second.target=h.pos;
+        for(auto in:{next(),pilot()})assert(in.cast && in.element==int(Element::Arc) && dir(in.aim).z>.1f);
+    }
+    mage.charge=0;mage.ultimate=100;
+    s.enemyCount=s.remaining=1;
+    e.kind=EnemyKind::Boss;
+    for(auto form:{BossForm::Whiteout,BossForm::Maelstrom}){
+        e.bossForm=form;
+        for(auto in:{next(),pilot()})assert(in.ultimate && dir(in.aim).x>.99f);
+        mage.tune=2;
+        for(auto in:{next(),pilot()})assert(!in.ultimate);
+        mage.tune=0;
+    }
+    mage.charge=3;mage.ultimate=0;mage.castingUltimate=true;
+    mage.action=Action::Cast;mage.phase=.65f;mage.yaw=.8f;
+    e.pos=m.spawn+Vec2{0,7};
+    for(auto in:{next(),pilot()})assert(!strikes(in) && dir(in.aim).z>.99f);
+    mage.action=Action::Idle;mage.castingUltimate=false;
+
+    // Back away from both pursuers without turning the staff away from
+    // them. Use Frost up close, then hold the charged cast through a slam.
+    s.difficulty=Difficulty::Cataclysm;
+    s.enemyCount=s.remaining=2;
+    e.kind=second.kind=EnemyKind::Hound;
+    e.action=second.action=EnemyAction::Chase;
+    e.pos=m.spawn+Vec2{2.6f,0};second.pos=m.spawn+Vec2{2.6f,1.5f};
+    for(auto in:{next(),pilot()}) {
+        assert(in.cast && in.element==int(Element::Arc));
+        assert(in.move.x<-.6f && dir(in.aim).x>.75f);
+    }
+    s.hazardCount=1;
+    auto& slam=s.hazards[0];
+    slam.kind=HazardKind::Slam;slam.pos=m.spawn;slam.radius=2.6f;
+    slam.duration=1;slam.phase=.75f;
+    mage.dashCd=.45f;
+    for(auto in:{next(),pilot()})assert(!strikes(in) && !in.dash && lengthSq(in.move)>.99f);
+    mage.dashCd=0;slam.phase=.95f;
+    for(auto in:{next(),pilot()}) {
+        assert(in.dash && !strikes(in));
+        const auto landing=moteBlink(m,mage.pos,in.move);
+        assert(dist(landing,slam.pos)>slam.radius+.4f && dist(landing,e.pos)>4.f);
+    }
+    s.hazardCount=0;
+    h.pos=m.spawn+Vec2{1,0};down(h);
+    assert(next().interact&&!strikes(next()));
+    assert(pilot().interact && pilot().move==Vec2{});
 }
 
 void coverFire() {
@@ -657,6 +748,12 @@ void teamBurst() {
     first.castingUltimate=false;
     first.linkTicks=linkWindowTicks;assert(!responders());
     first.linkTicks=0;
+    // A human staff's first pulse opens a link while the beam still runs.
+    h.diver=Mote;h.action=Action::Cast;h.castingUltimate=true;h.phase=.60f;
+    assert(std::popcount(unsigned(responders()))==1);
+    h.linkTicks=0;
+    for(s.tick=0;s.tick<13;++s.tick)assert(!responders());
+    h=diver(Vesper,m.spawn);
     h.linkTicks=14;assert(!responders()); // no kit can release in time
     h.linkTicks=15;
     assert(std::popcount(unsigned(responders()))==1 && !(responders()&2));
@@ -822,7 +919,8 @@ void districts() {
     const auto pair=district(24018,1,2,0,{Sable},1);
     const auto one=district(24019,1,1,0);
     const auto mixed=district(24020,2,2,0b0110,{Vesper,Sable});
-    assert(trio.roles==7 && trio.charges>0 && trio.ultimates>0);
+    assert(trio.roles==((1u<<unsigned(Rook))|(1u<<unsigned(Sable))|(1u<<unsigned(Mote))) &&
+           trio.charges>0 && trio.ultimates>0);
     assert(mixed.assists>0);
     assert(trio.won || pair.won || one.won || mixed.won);
 }
@@ -859,6 +957,7 @@ int main() {
     humanResources();
     formation();
     tactics();
+    staffSupport();
     coverFire();
     mutationAndRelays();
     focusFire();

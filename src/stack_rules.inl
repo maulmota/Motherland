@@ -22,6 +22,7 @@
 
     void onWeaponContact(int slot,int i,bool wasAlive) {
         if(!wasAlive)return;
+        itemContact(slot,i);
         auto& r=motor[slot].ranks;
         const auto& p=s.players[slot];
         const auto& target=s.enemies[i];
@@ -80,14 +81,20 @@
         if(linked(p.boons,Boon::Capacitor))r.backlash=0;
     }
 
-    void beginInsaneBossFight() {
-        // Stagger each entrance around the apron. placeEnemy checks
-        // collision, the routes to the centre and the human safety radius.
-        const Vec2 approach=map.rooms[s.room-1].center-s.objective;
+    void placeGuardians() {
+        // A temporarily blocked entrance cannot turn into a free victory.
+        // Retry missing bodies alone, always relative to the room centre.
+        const Vec2 center=map.rooms[s.room].center;
+        const Vec2 approach=map.rooms[s.room-1].center-center;
         const float base=yaw(approach)+pi;
         const float radius=battlefield().radius*.47f;
-        for(int n=0;n<3;++n) {
-            const float angle=base+float(n)*(2.f*pi/3.f);
-            spawn(EnemyKind::Boss,s.objective+dir(angle)*radius,0.f,.38f+.88f*float(n));
+        const int count=waveMultiplier(s.difficulty);
+        while(director.guardsDue>0) {
+            const int n=count-director.guardsDue;
+            const float angle=base+float(n)*(2.f*pi/float(count));
+            const Vec2 target=count==1?center:center+dir(angle)*radius;
+            if(!placeEnemy(EnemyKind::Boss,target,0.f,.38f+.88f*float(n),false,false))break;
+            --director.guardsDue;
         }
+        director.guardRetry=24;
     }

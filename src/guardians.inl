@@ -6,6 +6,8 @@ float height(BossForm form) {
         case BossForm::Harvester: return 3.55f;
         case BossForm::Widow: return 3.8f;
         case BossForm::Obelisk: return 5.86f;
+        case BossForm::Whiteout: return 4.26f;
+        case BossForm::Maelstrom: return 5.86f;
         default: return 5.86f;
     }
 }
@@ -693,11 +695,16 @@ void obelisk(Sculpt& m,const Pose& p,const Enemy& e) {
     }
 }
 
+#include "whiteout.inl"
+#include "maelstrom.inl"
+
 P muzzle(const Pose& p,const Enemy& e) {
     switch(e.bossForm) {
         case BossForm::Harvester: return Harvester(p,e).bore;
         case BossForm::Widow: return Widow(p,e).eye;
         case BossForm::Obelisk: return Obelisk(p,e).bore;
+        case BossForm::Whiteout: return Whiteout(p,e).socket;
+        case BossForm::Maelstrom: return Maelstrom(p,e).eye;
         default: return Matriarch(p).nozzle;
     }
 }
@@ -706,6 +713,8 @@ void draw(Sculpt& m,const Pose& p,const Enemy& e) {
         case BossForm::Harvester: harvester(m,p,e); break;
         case BossForm::Widow: widow(m,p,e); break;
         case BossForm::Obelisk: obelisk(m,p,e); break;
+        case BossForm::Whiteout: whiteout(m,p,e); break;
+        case BossForm::Maelstrom: maelstrom(m,p,e); break;
         default: break;
     }
 }

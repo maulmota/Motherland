@@ -372,32 +372,71 @@ int main() {
             CHECK(std::string_view(LoadoutPanel::powerName(Diver::Vesper))=="Elemental power");
             CHECK(std::string_view(LoadoutPanel::powerName(Diver::Rook))=="Rupture");
             CHECK(std::string_view(LoadoutPanel::powerName(Diver::Sable))=="Lance");
-            for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable}) {
+            CHECK(std::string_view(LoadoutPanel::powerName(Diver::Mote))=="Starfall");
+            CHECK(std::string_view(Gallery::brief(Diver::Mote).mechanic)=="STARLIGHT");
+            CHECK(kit(Diver::Mote).weapon==Mark::Orrery && kit(Diver::Mote).cast==Mark::Starfall);
+            CHECK(*kit(Diver::Mote).resource);
+            CHECK(std::size(gallery.portraits.pictures)==diverCount);
+            // Check every glyph in the shared atlas, including the last row
+            // where drive symbols sit alongside Mote's weapons and spells.
+            std::array<Rectangle,int(Mark::Count)+driveCount+6*diverCount> cells{};
+            int stored=0;
+            auto include=[&](Rectangle r) {
+                CHECK(r.x>=0 && r.y>=214 && r.width>0 && r.height>0);
+                CHECK(r.x+r.width<=2048 && r.y+r.height<=1280);
+                for(int i=0;i<stored;++i)CHECK(!CheckCollisionRecs(r,cells[i]));
+                cells[stored++]=r;
+            };
+            for(int i=0;i<int(Mark::Count);++i)include(ml::area(Mark(i)));
+            for(int i=0;i<driveCount;++i)include(gridUi::region(Drive(i)));
+            for(int i=0;i<diverCount;++i)for(bool alt:{false,true})for(int j=0;j<3;++j)
+                include(kitArt::region(Diver(i),alt,j));
+            CHECK(stored==int(cells.size()));
+            for(int i=0;i<diverCount;++i) {
+                const auto d=Diver(i);
+                const auto first=diverPartner(d,false),second=diverPartner(d,true);
+                CHECK(first!=second && first!=d && second!=d);
                 for(gallery.bots=0;gallery.bots<MaxPlayers;++gallery.bots) {
-                    CHECK(gallery.withAlly(d,Gallery::step(d,1))==(gallery.bots>=1));
-                    CHECK(gallery.withAlly(d,Gallery::step(d,2))==(gallery.bots>=2));
-                    CHECK(gallery.withAlly(d,d)==(gallery.bots==3));
+                    CHECK(gallery.withAlly(d,first)==(gallery.bots>=1));
+                    CHECK(gallery.withAlly(d,second)==(gallery.bots>=2));
+                    CHECK(gallery.withAlly(d,d==Diver::Mote?Diver::Sable:Diver::Mote)==(gallery.bots==3));
+                    CHECK(!gallery.withAlly(d,d));
                     gallery.mode=Item::Join;
-                    CHECK(!gallery.withAlly(d,Gallery::step(d,1)));
+                    for(int j=0;j<diverCount;++j)CHECK(!gallery.withAlly(d,Diver(j)));
                     gallery.mode=Item::Solo;
                 }
                 gallery.crewSize(1);
-                CHECK(gallery.partner(d)==Gallery::step(d,1));
+                CHECK(gallery.partner(d)==first);
                 const std::string firstTip=gallery.allyTip(d);
                 CHECK(firstTip.starts_with(diverName(gallery.partner(d))));
-                gallery.otherCompanion=true;
-                CHECK(gallery.partner(d)==Gallery::step(d,2));
+                gallery.partnerIndex=1;
+                CHECK(gallery.partner(d)==second);
                 CHECK(firstTip!=gallery.allyTip(d) && std::string_view(gallery.allyTip(d)).starts_with(diverName(gallery.partner(d))));
-                CHECK(gallery.withAlly(d,Gallery::step(d,2)) && !gallery.withAlly(d,Gallery::step(d,1)));
+                CHECK(gallery.withAlly(d,second) && !gallery.withAlly(d,first));
                 CHECK(!gallery.withAlly(d,d));
-                gallery.crewSize(1);CHECK(gallery.otherCompanion);
-                gallery.crewSize(2);CHECK(!gallery.otherCompanion);
+                gallery.partnerIndex=2;
+                const auto last=gallery.partner(d);
+                CHECK(last!=d && last!=first && last!=second && gallery.withAlly(d,last));
+                gallery.crewSize(1);CHECK(gallery.partnerIndex==2);
+                gallery.crewSize(2);CHECK(!gallery.partnerIndex);
             }
             gallery.bots=0;
+            CHECK(gallery.districtName("")=="ANY DISTRICT");
+            for(auto t:{Theme::Frost,Theme::Rain}) {
+                gallery.opener=int(t);
+                CHECK(gallery.districtName("")==capitals(themeName(t)));
+                gallery.opener=-1;
+                CHECK(gallery.districtName(std::to_string(seedForTheme(24017,t)))==capitals(themeName(t)));
+            }
+            CHECK(gallery.districtName("4294967296")=="INVALID SEED");
+            constexpr const char* openings[]{"10-13","18-21","34-37","54-57","162-171","216-228","270-285"};
+            static_assert(std::size(openings)==difficultyCount);
+            for(int i=0;i<difficultyCount;++i)CHECK(openingRange(1,Difficulty(i),1,0)==openings[i]);
+            CHECK(openingRange(1,Difficulty::InsaneIII,4,3)=="470-495");
             const auto modes=buildRows(Canvas(mask),View::Title,f);
             CHECK(modes.nav==5 && modes.find(Item::Seed)<0 && modes.find(Item::Launch)<0);
             CHECK(modes.find(Item::Changelog)==3 && modes.find(Item::Quit)==4);
-            CHECK(Changelog::count>=11 && std::string_view(updates[Changelog::count-1].version)=="0.1.0");
+            CHECK(Changelog::count>=12 && std::string_view(updates[Changelog::count-1].version)=="0.1.0");
             std::set<std::string_view> releases;
             for(auto& build:updates){
                 CHECK(releases.insert(build.version).second && *build.title);
@@ -490,13 +529,13 @@ int main() {
                 move.dy=0;move.tab=true;
                 CHECK(ledger.update(display,move,false) && ledger.focus==0);
             }
-            {
-                CHECK(PairCollection::cleared(f,Diver::Sable,true)==0);
+            for(auto d:{Diver::Sable,Diver::Mote}) {
+                CHECK(PairCollection::cleared(f,d,true)==0);
                 State run{};
                 run.runSeed=24017;run.depth=4;run.room=RoomCount-1;run.grid.taken=8;
                 run.phase=RunPhase::Combat;
                 auto& diver=run.players[0];
-                diver.active=true;diver.diver=Diver::Sable;diver.alternate=true;
+                diver.active=true;diver.diver=d;diver.alternate=true;
                 for(int i:{0,11,14}) {
                     const auto& link=imprintPairs[i];
                     diver.boons|=(1u<<unsigned(link.effect))|(1u<<unsigned(link.partner));
@@ -506,9 +545,9 @@ int main() {
                 run.phase=RunPhase::Victory;run.grid.relays=3;run.tick=run.grid.ticks=900;
                 CHECK(records.observe(run,0));
                 f.records=&records;
-                CHECK(PairCollection::cleared(f,Diver::Sable,true)==0x4801u);
-                CHECK(PairCollection::cleared(f,Diver::Sable,false)==0);
-                CHECK(PairCollection::cleared(f,Diver::Vesper,true)==0);
+                CHECK(PairCollection::cleared(f,d,true)==0x4801u);
+                CHECK(PairCollection::cleared(f,d,false)==0);
+                for(int j=0;j<diverCount;++j)if(Diver(j)!=d)CHECK(PairCollection::cleared(f,Diver(j),true)==0);
                 f.records=nullptr;
             }
             // All hit regions scale with the artwork, including 4:3 and ultrawide.
@@ -537,7 +576,8 @@ int main() {
                 CHECK(partner.x==g.kit().x && partner.width==g.kit().width && partner.height*scaled.s>=30);
                 CHECK(partner.y>g.crew(0).y+g.crew(0).height && partner.y+partner.height<g.seed().y);
                 CHECK(g.kit().y+g.kit().height<g.level(0).y);
-                CHECK(PairCollection::shortcut(scaled).y>g.diver(2).y+g.diver(2).height);
+                const auto bottom=g.diver(diverCount-1);
+                CHECK(PairCollection::shortcut(scaled).y>bottom.y+bottom.height);
                 CHECK(!CheckCollisionRecs(LoadoutPanel::row(scaled,0),LoadoutPanel::row(scaled,1)));
                 for(int j=0;j<2;++j) {
                     const auto swap=LoadoutPanel::swapArea(scaled,j);
@@ -546,7 +586,8 @@ int main() {
                     CHECK(swap.y+swap.height<LoadoutPanel::applyArea(scaled).y);
                     CHECK(!CheckCollisionRecs(swap,LoadoutPanel::swapArea(scaled,1-j)));
                 }
-                for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable}) {
+                for(int i=0;i<diverCount;++i) {
+                    const auto d=Diver(i);
                     auto preview=g.preview(d);
                     CHECK(!CheckCollisionRecs(partner,g.diver(int(d))));
                     CHECK(preview.x>0 && preview.y>0 && preview.x+preview.width<scaled.w);
@@ -572,8 +613,9 @@ int main() {
                     Controls point{};point.moved=true;
                     CHECK(gallery.collection.update(scaled,point,false) && gallery.collection.focus==i);
                 }
-                for(int i=0;i<3;i++) {
+                for(int i=0;i<diverCount;i++) {
                     auto r=g.diver(i);
+                    CHECK(r.height*scaled.s>=30 && (!i || r.y>g.diver(i-1).y+g.diver(i-1).height));
                     for(int j=0;j<rows.n;j++) CHECK(!CheckCollisionRecs(r,rows.list[j].r));
                     auto m=scaled.xy(r.x+r.width*.5f,r.y+r.height*.5f);
                     auto action=click(m.x,m.y);
@@ -581,7 +623,9 @@ int main() {
                 }
                 for(int i=0;i<difficultyCount;i++) {
                     auto r=g.level(i);
-                    CHECK(r.x+r.width<=scaled.w && (i==0 || !CheckCollisionRecs(r,g.level(i-1))));
+                    CHECK(r.x+r.width<=scaled.w && r.y>g.kit().y+g.kit().height);
+                    for(int j=0;j<i;++j)CHECK(!CheckCollisionRecs(r,g.level(j)));
+                    for(int j=0;j<MaxPlayers;++j)CHECK(!CheckCollisionRecs(r,g.crew(j)));
                     auto m=scaled.xy(r.x+r.width*.5f,r.y+r.height*.5f);
                     CHECK(click(m.x,m.y).action==UiAction::None && ui.difficulty()==Difficulty(i));
                     CHECK(update(KEY_ENTER).difficulty==Difficulty(i));
@@ -592,9 +636,9 @@ int main() {
                     CHECK(tap(crew)==UiAction::None);
                     const auto solo=update(KEY_ENTER);
                     CHECK(solo.action==UiAction::Solo && solo.bots==i && solo.difficulty==Difficulty(i));
-                    CHECK(!solo.otherCompanion);
+                    CHECK(!solo.partnerIndex);
                     CHECK(tap(partner)==UiAction::None);
-                    CHECK(update(KEY_ENTER).otherCompanion==(i==1));
+                    CHECK(update(KEY_ENTER).partnerIndex==(i==1));
                 }
                 CHECK(tap(g.crew(0))==UiAction::None && update(KEY_ENTER).bots==0);
             }
@@ -613,7 +657,9 @@ int main() {
         // roster wrap, while Tab and Shift+Tab retain the footer actions.
         CHECK(update(KEY_DOWN).diver==Diver::Rook);
         CHECK(update(KEY_S).diver==Diver::Sable);
+        CHECK(update(KEY_DOWN).diver==Diver::Mote);
         CHECK(update(KEY_DOWN).diver==Diver::Vesper);
+        CHECK(update(KEY_W).diver==Diver::Mote);
         CHECK(update(KEY_W).diver==Diver::Sable);
         CHECK(update(KEY_UP).diver==Diver::Rook);
         CHECK(update(KEY_W).diver==Diver::Vesper);
@@ -626,16 +672,19 @@ int main() {
             CHECK(update(KEY_G).action==UiAction::None);
             c=update(KEY_ENTER);
             CHECK(c.bots==count && c.action==UiAction::Solo && c.seed==24018u && c.diver==Diver::Vesper);
-            CHECK(!c.otherCompanion);
+            CHECK(!c.partnerIndex);
             if(count==1) {
                 CHECK(update(KEY_F).action==UiAction::None);
                 c=update(KEY_ENTER);
-                CHECK(c.otherCompanion && c.bots==1 && c.seed==24018u);
+                CHECK(c.partnerIndex==1 && c.bots==1 && c.seed==24018u);
+                update(KEY_F);CHECK(update(KEY_ENTER).partnerIndex==2);
+                update(KEY_F);CHECK(!update(KEY_ENTER).partnerIndex);
+                update(KEY_F);CHECK(update(KEY_ENTER).partnerIndex==1);
                 ui.startPlay();ui.toTitle();update(KEY_ENTER);
-                CHECK(ui.screen==UiScreen::Gallery && update(KEY_ENTER).otherCompanion);
-                CHECK(update(KEY_D).diver==Diver::Rook && !update(KEY_ENTER).otherCompanion);
+                CHECK(ui.screen==UiScreen::Gallery && update(KEY_ENTER).partnerIndex);
+                CHECK(update(KEY_D).diver==Diver::Rook && !update(KEY_ENTER).partnerIndex);
                 update(KEY_A);update(KEY_F);
-                CHECK(update(KEY_ENTER).otherCompanion);
+                CHECK(update(KEY_ENTER).partnerIndex);
             }
         }
         update(KEY_TAB);update(KEY_ENTER);update(KEY_BACKSPACE);update(KEY_ENTER);
@@ -644,13 +693,15 @@ int main() {
         CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Title);
         CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Gallery);
         // Random worlds accept a theme filter, and the selector cycles both ways.
-        for(int district=0;district<4;++district){
+        for(int district=0;district<int(themeCount);++district){
             update(KEY_RIGHT_BRACKET);
             c=update(KEY_ENTER);
             CHECK(!c.seed && c.theme==district);
         }
         update(KEY_RIGHT_BRACKET);CHECK(update(KEY_ENTER).theme==-1);
-        click(445,790);CHECK(update(KEY_ENTER).theme==3);
+        click(445,790);CHECK(update(KEY_ENTER).theme==int(Theme::Rain));
+        click(445,790);CHECK(update(KEY_ENTER).theme==int(Theme::Frost));
+        click(713,790);CHECK(update(KEY_ENTER).theme==int(Theme::Rain));
         click(713,790);CHECK(update(KEY_ENTER).theme==-1);
         // Locked kit is inspectable, never dispatches or equips.
         Career record;
@@ -703,6 +754,34 @@ int main() {
         pickKit(LoadoutPanel::shortcut(gearCanvas));pickKit(LoadoutPanel::row(gearCanvas,0));
         CHECK(ui.presets()==7);
         pickKit(LoadoutPanel::applyArea(gearCanvas));CHECK(ui.presets()==3);
+        // Mote occupies the new tail of the profile. Preserve every bit in
+        // a fully tuned old profile while swapping the new kits independently.
+        ui.setDiver(Diver::Mote);
+        constexpr unsigned legacy=32767u;
+        ui.setPresets(legacy);
+        c=update(KEY_ENTER);CHECK(c.diver==Diver::Mote && !c.alternate && !c.tune);
+        update(KEY_T);update(KEY_DOWN);update(KEY_ENTER);
+        CHECK(ui.presets()==legacy);
+        update(KEY_ESCAPE);
+        CHECK(record.record(Diver::Mote,100,1,true));
+        update(KEY_T);update(KEY_DOWN);update(KEY_Q);update(KEY_E);update(KEY_ENTER);
+        c=update(KEY_ENTER);CHECK(c.alternate && !c.tune && ui.presets()==(legacy|(1u<<15)));
+        CHECK(record.record(Diver::Mote,150,2,true));
+        update(KEY_T);update(KEY_Q);update(KEY_E);update(KEY_ENTER);
+        c=update(KEY_ENTER);CHECK(c.alternate && c.tune==1 && ui.presets()==(legacy|(1u<<15)|(1u<<18)));
+        CHECK(record.record(Diver::Mote,250,3,true));
+        update(KEY_T);update(KEY_E);update(KEY_ENTER);
+        c=update(KEY_ENTER);CHECK(c.alternate && c.tune==3 && ui.presets()==(legacy|(1u<<15)|(3u<<18)));
+        update(KEY_T);update(KEY_UP);update(KEY_E);update(KEY_ENTER);
+        c=update(KEY_ENTER);CHECK(!c.alternate && c.tune==2 && ui.presets()==(legacy|(7u<<17)));
+        update(KEY_T);update(KEY_Q);update(KEY_ENTER);
+        c=update(KEY_ENTER);CHECK(!c.alternate && c.tune==3 && ui.presets()==(legacy|(15u<<16)));
+        update(KEY_T);update(KEY_DOWN);update(KEY_ENTER);
+        c=update(KEY_ENTER);CHECK(c.alternate && c.tune==3 && ui.presets()==0xfffffu);
+        ui.setPresets(~0u);
+        CHECK(ui.presets()==0xfffffu);
+        ui.setDiver(Diver::Sable);
+        c=update(KEY_ENTER);CHECK(c.alternate && c.tune==3);
         ui.setPresets(0);ui.setDiver(Diver::Vesper);f.career=nullptr;
         // Horizontal selection never hijacks Enter, vertical navigation or
         // the editable fields. The choice survives a trip through a run.
@@ -710,12 +789,15 @@ int main() {
         CHECK(update(KEY_RIGHT).action==UiAction::None && ui.diver()==Diver::Rook);
         c=update(KEY_ENTER);CHECK(c.action==UiAction::Solo && c.diver==Diver::Rook);
         update(KEY_D); CHECK(ui.diver()==Diver::Sable);
+        update(KEY_D); CHECK(ui.diver()==Diver::Mote);
         update(KEY_D); CHECK(ui.diver()==Diver::Vesper);
+        update(KEY_A); CHECK(ui.diver()==Diver::Mote);
         update(KEY_A); CHECK(ui.diver()==Diver::Sable);
         update(KEY_LEFT); CHECK(ui.diver()==Diver::Rook);
-        CHECK(click(242,518).action==UiAction::None && ui.diver()==Diver::Sable);
+        CHECK(click(242,544).action==UiAction::None && ui.diver()==Diver::Mote);
+        CHECK(click(242,446).action==UiAction::None && ui.diver()==Diver::Sable);
         CHECK(click(258,270).action==UiAction::None && ui.diver()==Diver::Vesper);
-        CHECK(click(258,520).action==UiAction::None && ui.diver()==Diver::Sable);
+        CHECK(click(258,446).action==UiAction::None && ui.diver()==Diver::Sable);
         c=click(1277,795);CHECK(c.action==UiAction::Solo && c.diver==Diver::Sable);
         p.diver=Diver::Sable;ui.startPlay();update(KEY_D);click(1035,603);
         CHECK(ui.diver()==Diver::Sable && localDiver(f)==Diver::Sable);
@@ -729,9 +811,13 @@ int main() {
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Onslaught);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Cataclysm);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Insane);
+        CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::InsaneII);
+        CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::InsaneIII);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Story);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_UP).difficulty==Difficulty::Standard);
         CHECK(button(GAMEPAD_BUTTON_RIGHT_TRIGGER_1).diver==Diver::Sable);
+        CHECK(button(GAMEPAD_BUTTON_RIGHT_TRIGGER_1).diver==Diver::Mote);
+        CHECK(button(GAMEPAD_BUTTON_LEFT_TRIGGER_1).diver==Diver::Sable);
         CHECK(button(GAMEPAD_BUTTON_LEFT_TRIGGER_1).diver==Diver::Rook);
         CHECK(button(GAMEPAD_BUTTON_LEFT_FACE_LEFT).diver==Diver::Vesper);
         update();button(GAMEPAD_BUTTON_LEFT_FACE_DOWN);update();
@@ -745,9 +831,9 @@ int main() {
             CHECK(button(GAMEPAD_BUTTON_MIDDLE_LEFT).action==UiAction::None);
             c=button(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
             CHECK(c.action==UiAction::Solo && c.bots==count && c.seed==1u && c.diver==Diver::Vesper);
-            CHECK(!c.otherCompanion);
+            CHECK(!c.partnerIndex);
             CHECK(button(GAMEPAD_BUTTON_RIGHT_TRIGGER_2).action==UiAction::None);
-            CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_DOWN).otherCompanion==(count==1));
+            CHECK(button(GAMEPAD_BUTTON_RIGHT_FACE_DOWN).partnerIndex==(count==1));
         }
         update();input::pad=false;
         CHECK(kit(Diver::Rook).weapon!=kit(Diver::Sable).weapon);
@@ -763,7 +849,7 @@ int main() {
         CHECK(update(KEY_F8).action==UiAction::None);
         CHECK(click(893,802).action==UiAction::None);
         CHECK(update(KEY_F8).action==UiAction::None); // The seed editor keeps keyboard ownership.
-        type("24018");click(220,521);
+        type("24018");click(220,446);
         CHECK(ui.diver()==Diver::Sable && update(KEY_ENTER).seed==24018u);
         click(357,153);CHECK(ui.diver()==Diver::Rook);
         click(357,153);CHECK(ui.diver()==Diver::Vesper);
@@ -792,11 +878,11 @@ int main() {
         click(899,799);type("50401");update(KEY_ENTER);
         update(KEY_G);update(KEY_F);
         CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Host);
-        c=update(KEY_ENTER);CHECK(c.action==UiAction::Host && c.bots==1 && c.otherCompanion && c.seed==50401u);
+        c=update(KEY_ENTER);CHECK(c.action==UiAction::Host && c.bots==1 && c.partnerIndex && c.seed==50401u);
         update(KEY_ESCAPE);update(KEY_G);
         CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Host);
         c=update(KEY_ENTER);CHECK(c.action==UiAction::Host && c.port==42963 && c.key.empty() && c.diver==Diver::Rook);
-        CHECK(c.bots==2 && !c.otherCompanion && c.seed==50401u);
+        CHECK(c.bots==2 && !c.partnerIndex && c.seed==50401u);
         CHECK(c.internet==internetAvailable());
         manualSetup();
         click(297,401);type("65536");
@@ -814,7 +900,7 @@ int main() {
         CHECK(ui.diver()==Diver::Rook);
         update(KEY_G);button(GAMEPAD_BUTTON_MIDDLE_LEFT);click(1269,711);
         update(KEY_ONE);CHECK(ui.difficulty()==Difficulty::Cataclysm);
-        CHECK(click(268,528).action==UiAction::None && ui.diver()==Diver::Sable);
+        CHECK(click(268,446).action==UiAction::None && ui.diver()==Diver::Sable);
         update(KEY_ENTER);CHECK(ui.screen==UiScreen::Join);
         manualSetup();
         CHECK(click(290,600).action==UiAction::None);
@@ -825,7 +911,7 @@ int main() {
         click(295,480);type("2jhA-B77");
         update(KEY_ENTER);
         c=update(KEY_ENTER);CHECK(c.action==UiAction::Join && c.address=="localhost" && c.port==42963 && c.key=="2JHA-B77" && c.diver==Diver::Sable);
-        CHECK(c.bots==0 && c.deal==0 && !c.otherCompanion);
+        CHECK(c.bots==0 && c.deal==0 && !c.partnerIndex);
         click(290,323);type("abc.def.net");
         update(KEY_ESCAPE);CHECK(ui.screen==UiScreen::Join);
         c=click(290,600);CHECK(c.action==UiAction::Join && c.address=="localhost");

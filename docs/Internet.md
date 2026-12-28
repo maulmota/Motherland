@@ -1,6 +1,6 @@
 # Play with a friend
 
-Everyone should download the same desktop version from the [releases page](https://github.com/maulmota/Motherland/releases/latest). Windows and Apple Silicon players can join each other. No game account, VPN, manual port forwarding or separate server is needed for an internet invite.
+Use the same desktop build. Either download matching copies from the [releases page](https://github.com/maulmota/Motherland/releases/latest) or build the same source revision with the [`internet` preset](../CONTRIBUTING.md#build-on-this-computer). The `desktop` preset supports LAN play only. Windows and Apple silicon players can join each other. Internet invites work without a game account, VPN, manual port forwarding or separate server.
 
 ## Host
 

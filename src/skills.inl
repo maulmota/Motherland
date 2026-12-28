@@ -1,3 +1,5 @@
+#include "mote_magic.inl"
+
     void cast(int slot) {
         Player& p = s.players[slot];
         const Element elem = p.element;
@@ -423,7 +425,7 @@
         if (p.combo==0) m.weave = 0;
         m.boosted = std::exchange(m.primed,false);
         ++m.cutId;
-        if (p.diver!=Diver::Sable)
+        if (p.diver!=Diver::Sable && p.diver!=Diver::Mote)
             event(EventKind::Swing,p.element,p.pos,p.pos+dir(p.yaw)*p.reach,float(p.combo),slot);
     }
 
@@ -431,6 +433,9 @@
         Player& p = s.players[slot];
         Motor& m = motor[slot];
         p.action = Action::Dash;
+        // A dodge can end a live beam. No future pulse survives the dodge,
+        // and its damage must be able to earn fresh ultimate charge.
+        m.overdrive = p.castingUltimate = false;
         p.phase = 0;
         p.duration = diverDashTime(p.diver);
         p.invuln = std::max(p.duration+.06f,p.invuln);
@@ -443,8 +448,11 @@
         m.siphon = 3.0f;
         ++m.cutId;
         const float distance = diverDashDistance(p.diver);
-        event(EventKind::Dash,p.element,p.pos,map.move(p.pos,m.dashDir*distance),distance,slot);
+        const Vec2 landing = p.diver==Diver::Mote ? moteBlink(map,p.pos,m.dashDir)
+                                                 : map.move(p.pos,m.dashDir*distance);
+        event(EventKind::Dash,p.element,p.pos,landing,distance,slot);
         dashStart(slot);
+        itemDash(slot);
         mutationDash(slot);
         if (p.altMobility() && p.diver==Diver::Rook)
             field(HazardKind::Fire,Element::Fire,p.pos,p.pos,1.5f,1.8f,6.f,0,slot);
@@ -493,6 +501,7 @@
         const float aim = std::isfinite(input.aim) ? shortTurn(input.aim) : p.yaw;
         const bool hammer = p.diver==Diver::Rook;
         const bool rifle = p.diver==Diver::Sable;
+        const bool mage = p.diver==Diver::Mote;
         const float speed = diverWalk(p.diver)*movementScale(p);
         if (input.element>=0 && input.element<=2) m.next = Element(input.element);
         else if (input.cycle) m.next = Element((int(m.next)+1)%3);
@@ -549,17 +558,20 @@
         const auto walk=[&](Vec2 step) {
             return separateFromChoir(map,s,map.move(p.pos,step),.225f);
         };
-        // The carbine tracks the reticle all the way to release. The heavy
+        // Ranged weapons track the reticle all the way to release. The heavy
         // weapons instead commit to their opening direction for each move.
-        if (rifle && (p.action==Action::Attack || p.action==Action::Cast)) p.yaw=aim;
+        if ((rifle || mage) && (p.action==Action::Attack || p.action==Action::Cast)) p.yaw=aim;
         const Vec2 forward = dir(p.yaw);
         if (p.action==Action::Attack) {
             p.phase = advance(old,p.duration);
             const float end = diverAttackEnd(p.diver,p.combo);
             const float steer = diverSteerAttack(p.diver,p.combo,p.phase);
-            if (rifle) {
+            if (rifle || mage) {
                 p.pos = walk(move*(speed*TickDt*steer));
-                if (old<end && p.phase>=end) rail(slot,false);
+                if (old<end && p.phase>=end) {
+                    if (mage) moteBolt(slot);
+                    else rail(slot,false);
+                }
             } else {
                 const float travel = hammer ? (p.combo==0 ? hammerSweep.travel : .58f) : cuts[p.combo].travel;
                 auto thrust = [&](float t) { return smooth((t-.07f)/(end-.07f)); };
@@ -571,8 +583,14 @@
             }
         } else if (p.action==Action::Dash) {
             p.phase = advance(old,p.duration);
-            const float travel = (squared(1-old)-squared(1-p.phase))*diverDashDistance(p.diver);
-            p.pos = map.move(p.pos,m.dashDir*travel);
+            const bool blink = mage && old<moteBlinkPhase && p.phase>=moteBlinkPhase;
+            if (blink) {
+                p.pos = moteBlink(map,p.pos,m.dashDir);
+                if (p.altMobility()) moteArrival(slot);
+            } else if (!mage) {
+                const float travel = (squared(1-old)-squared(1-p.phase))*diverDashDistance(p.diver);
+                p.pos = map.move(p.pos,m.dashDir*travel);
+            }
             severRelay(slot,before,p.pos);
             if(p.phase>=1.f)plantWire(slot);
             if(p.phase>=1.f && linked(p.boons,Boon::Slipmine))armMine(slot);
@@ -580,7 +598,7 @@
                 field(HazardKind::Fire,Element::Fire,p.pos,p.pos,1.5f,1.8f,6.f,0,slot);
             const float ghost = float(boonPower(p,Boon::GhostBlade));
             const bool phaseCut = p.altMobility() && p.diver==Diver::Vesper;
-            if (hammer || phaseCut || ghost>0) {
+            if (hammer || phaseCut || (ghost>0 && (!mage || blink))) {
                 for (int i=0; i<s.enemyCount; ++i) {
                     const Enemy& e = s.enemies[i];
                     if (e.hp<=0 || brain[i].struck[slot]==m.cutId
@@ -597,7 +615,9 @@
             p.phase = advance(old,p.duration);
             p.pos = walk(move*(speed*TickDt*diverSteerCast(p.diver)));
             const float release = diverCastPhase(p.diver);
-            if (old<release && p.phase>=release) {
+            if (mage && m.overdrive) {
+                moteChannel(slot,old);
+            } else if (old<release && p.phase>=release) {
                 if (m.overdrive) {
                     linkUltimate(slot);
                     ultimate(slot);
@@ -605,8 +625,10 @@
                     p.castingUltimate = false;
                 } else {
                     powerRelease(slot);
+                    itemPowerCast(slot);
                     if (hammer) piston(slot,true);
                     else if (rifle) rail(slot,true);
+                    else if (mage) moteStarfall(slot);
                     else cast(slot);
                     if(linked(p.boons,Boon::Aftershock))aftershock(slot,p.pos,3.8f,85.f);
                 }
@@ -616,14 +638,16 @@
             p.action = moving ? Action::Run : Action::Idle;
             // Movement leads the silhouette between attacks. A new cut still
             // goes exactly where the cursor was aiming on its first tick.
-            const float targetYaw = !rifle && lengthSq(requested)>.001f ? yaw(requested) : aim;
+            const float targetYaw = !rifle && !mage && lengthSq(requested)>.001f ? yaw(requested) : aim;
             p.yaw = locomotion::face(p.yaw,targetYaw);
             p.pos = walk(move*(speed*TickDt));
         }
-        p.vel = (p.pos-before)/TickDt;
+        // Blink is a discontinuity, never 270 m/s of extrapolated motion.
+        p.vel = mage && p.action==Action::Dash ? Vec2{} : (p.pos-before)/TickDt;
         if (p.action!=Action::Dash) p.stride = std::fmod(p.stride+dist(p.pos,before),3.2f);
         if (p.phase>=1.0f) {
             if (p.action==Action::Attack) p.chain = grace;
+            if (mage) m.overdrive = p.castingUltimate = false;
             p.action = Action::Idle;
             p.phase = p.duration = 0;
             p.element = m.next;

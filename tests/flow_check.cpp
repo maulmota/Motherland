@@ -48,7 +48,9 @@ static void exercise(Session& s, Options& opts){
     tap(KEY_D);snap();
     check(s.ui.diver()==Diver::Sable,"select the rail carbine with D");
     tap(KEY_RIGHT);
-    check(s.ui.diver()==Diver::Vesper,"cycle from Sable back to Vesper");
+    check(s.ui.diver()==Diver::Mote,"select Mote from the gallery");
+    tap(KEY_RIGHT);
+    check(s.ui.diver()==Diver::Vesper,"cycle from Mote back to Vesper");
     tap(KEY_THREE);
     check(s.ui.difficulty()==Difficulty::Onslaught && !s.active,"change difficulty before launch");
     tap(KEY_ESCAPE);tap(KEY_DOWN);tap(KEY_DOWN);tap(KEY_ENTER);
@@ -234,6 +236,7 @@ static void exercise(Session& s, Options& opts){
 #include "recovery_flow.inl"
 #include "crew_flow.inl"
 #include "stack_flow.inl"
+#include "frontier_flow.inl"
 #include "history_flow.inl"
 
 static bool flowRequested(const char* name){
@@ -261,6 +264,7 @@ int main(int argc,char** argv){
         if(!IsWindowReady())throw std::runtime_error("Hidden desktop context unavailable");
         if(flowRequested("ML_HISTORY_FLOW"))historyFlow(options);
         else if(flowRequested("ML_STACK_FLOW"))stackFlow(options);
+        else if(flowRequested("ML_FRONTIER_FLOW"))frontierFlow(options);
         else if(flowRequested("ML_CREW_FLOW"))crewFlow(options);
         else if(recoveryFlowRequested())recoveryFlow(options);
         else if(options.menu)profileFlow(options);

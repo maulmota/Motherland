@@ -22,7 +22,10 @@ namespace expedition_detail {
 namespace fs=std::filesystem;
 using U32=std::uint32_t;
 constexpr U32 limit=std::numeric_limits<U32>::max();
-static_assert(MaxPlayers==4 && difficultyCount==5 && unsigned(Difficulty::Insane)==4);
+static_assert(MaxPlayers==4 && difficultyCount==7 && unsigned(Difficulty::Insane)==4 &&
+              unsigned(Difficulty::InsaneII)==5 && unsigned(Difficulty::InsaneIII)==6);
+static_assert(Table::divers==4 && unsigned(Diver::Vesper)==0 && unsigned(Diver::Rook)==1 &&
+              unsigned(Diver::Sable)==2 && unsigned(Diver::Mote)==3);
 static_assert(std::size(imprintPairs)==15 && boonCount==30);
 
 int partySize(const State& s) {
@@ -39,18 +42,20 @@ void merge(Table& dest,const Table& src) {
     for(std::size_t i=0;i<dest.pairs.size();++i)dest.pairs[i]|=src.pairs[i];
 }
 
-// Fixed little-endian layouts. V2 appends one difficulty within each
-// diver's block and keeps the first twelve pair bits in their original order.
+// Fixed little-endian layouts. V2 added INSANE and three links. V3 adds
+// Mote and two more difficulty rows per diver. Decode each file at its own stride.
 struct Format {
     const char* filename;
     std::array<unsigned char,8> header;
-    unsigned levels,links;
+    unsigned divers,levels,links;
     constexpr std::size_t size() const {
-        return header.size()+Table::divers*(levels*MaxPlayers*8+2*2)+4;
+        return header.size()+divers*(levels*MaxPlayers*8+2*2)+4;
     }
 };
-constexpr Format legacy{"expeditions.dat",{'M','L','E','X',1,0,0,0},4,12};
-constexpr Format current{"expeditions-v2.dat",{'M','L','E','X',2,0,0,0},difficultyCount,std::size(imprintPairs)};
+constexpr Format legacy{"expeditions.dat",{'M','L','E','X',1,0,0,0},3,4,12};
+constexpr Format previous{"expeditions-v2.dat",{'M','L','E','X',2,0,0,0},3,5,15};
+constexpr Format current{"expeditions-v3.dat",{'M','L','E','X',3,0,0,0},Table::divers,difficultyCount,std::size(imprintPairs)};
+static_assert(legacy.size()==408 && previous.size()==504 && current.size()==924);
 using Bytes=std::array<unsigned char,current.size()>;
 U32 checksum(std::span<const unsigned char> b) {
     U32 value=2166136261u;
@@ -87,14 +92,14 @@ bool read(const fs::path& file,const Format& format,Table& t,bool allowMissing) 
         return word;
     };
     Table result{};
-    for(unsigned d=0;d<Table::divers;++d){
+    for(unsigned d=0;d<format.divers;++d){
         for(unsigned i=0;i<format.levels*MaxPlayers;++i){
             auto& best=result.best[d*Table::perDiver+i];
             best={take(4),take(4)};
             if(best.ticks && (best.depth<4 || best.ticks<4 || best.ticks==limit))return false;
         }
     }
-    for(std::size_t i=0;i<result.pairs.size();++i) {
+    for(std::size_t i=0;i<format.divers*2;++i) {
         const auto bits=take(2);
         if(bits>=1u<<format.links)return false;
         if(bits){
@@ -108,13 +113,15 @@ bool read(const fs::path& file,const Format& format,Table& t,bool allowMissing) 
     return true;
 }
 
-// Import later clears from 0.6.3 too. Validate each file independently so
+// Import later clears from 0.6.3 and 0.6.4. Validate each file independently so
 // a win in one cannot legitimize an impossible collection in the other.
 bool readProfile(const fs::path& directory,Table& data) {
-    Table old{};
-    if(!read(directory/legacy.filename,legacy,old,true) ||
-       !read(directory/current.filename,current,data,true))return false;
-    merge(data,old);
+    if(!read(directory/current.filename,current,data,true))return false;
+    for(const auto& older:{legacy,previous}) {
+        Table imported{};
+        if(!read(directory/older.filename,older,imported,true))return false;
+        merge(data,imported);
+    }
     return true;
 }
 
@@ -183,7 +190,7 @@ bool ExpeditionRecords::save() {
     std::error_code ec;
     std::filesystem::create_directories(profile,ec);
     if(ec)return false;
-    // Use the same lease as 0.6.3, but only ever replace the V2 file.
+    // Share the lease with older clients and only replace the V3 file.
     expedition_detail::Writer writer(profile/expedition_detail::legacy.filename);
     expedition_detail::Table merged{};
     if(!writer || !expedition_detail::readProfile(profile,merged))return false;

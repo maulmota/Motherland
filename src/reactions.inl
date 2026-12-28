@@ -10,8 +10,8 @@
     bool empowered(const Enemy& e,int turns) const {
         if(e.kind!=EnemyKind::Elite || e.affix==Affix::None || s.difficulty==Difficulty::Story)return false;
         if(s.hazardCount>MaxHazards-10)return false;
-        return s.difficulty>=Difficulty::Cataclysm || s.depth>=4 ||
-               (turns%2)==int(s.difficulty==Difficulty::Onslaught || s.depth>=2);
+        return s.difficulty>=Difficulty::Cataclysm || clockRank(s)>=4 ||
+               (turns%2)==int(s.difficulty==Difficulty::Onslaught || clockRank(s)>=2);
     }
     void extraTell(const Enemy& e,const Player& target,const Brain& ai,const Move& move,Vec2 forward){
         if(!empowered(e,ai.turns))return;
@@ -106,7 +106,7 @@
             if(m.contacts<=2 && lengthSq(e.pos-p.pos)<=squared(3.4f+e.radius)) {
                 grantShield(p,7.f);
             }
-        } else if(priority && !masterySidestep(slot,i)) {
+        } else if(p.diver==Diver::Sable && priority && !masterySidestep(slot,i)) {
             p.trait=p.focus==e.id ? p.trait+25.f : 25.f;
             p.focus=e.id;p.tempo=2.15f;
             if(p.trait>=100.f) {

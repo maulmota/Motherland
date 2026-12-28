@@ -22,7 +22,7 @@ static void stackFlow(Options& opts) {
     tap(KEY_DOWN);tap(KEY_DOWN);tap(KEY_DOWN);tap(KEY_ENTER);
     check(!s.active && s.ui.screen==UiScreen::Title,"Changelog opens without launching");
     shot("latest");tap(KEY_DOWN);shot("previous");
-    for(int i=2;i<10;++i){
+    for(int i=2;i<11;++i){
         tap(KEY_DOWN);
         if(opts.width==960)shot(("archive"+std::to_string(i)).c_str());
     }
@@ -32,12 +32,18 @@ static void stackFlow(Options& opts) {
     tap(KEY_ENTER);tap(KEY_D);tap(KEY_FIVE);settle();
     check(s.ui.diver()==Diver::Rook && s.ui.difficulty()==Difficulty::Insane,"fifth tier in hero gallery");
     shot("gallery");
+    tap(KEY_SIX);settle();
+    check(s.ui.difficulty()==Difficulty::InsaneII,"four-guardian tier in hero gallery");
+    shot("insane2");
+    tap(KEY_SEVEN);settle();
+    check(s.ui.difficulty()==Difficulty::InsaneIII,"five-guardian tier in hero gallery");
+    shot("insane3");
     tap(KEY_C);tap(KEY_W);tap(KEY_D);settle();
     shot("pairs");tap(KEY_ESCAPE);tap(KEY_ENTER);
-    check(s.sim && s.ready && !s.online && s.authority.difficulty==Difficulty::Insane,"start INSANE from gallery");
+    check(s.sim && s.ready && !s.online && s.authority.difficulty==Difficulty::InsaneIII,"start INSANE III from gallery");
     auto& run=s.sim->state;
     auto& p=run.players[0];
-    check(p.diver==Diver::Rook && run.remaining+run.reinforcements>=162,"triple opening budget");
+    check(p.diver==Diver::Rook && run.remaining+run.reinforcements>=270 && run.remaining+run.reinforcements<=285,"fivefold opening budget");
     s.started=true;
     run.enemyCount=run.remaining=run.hazardCount=run.reinforcements=0;
     auto hand=[&](int room){

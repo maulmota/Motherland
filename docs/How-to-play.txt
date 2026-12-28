@@ -1,7 +1,7 @@
-MOTHERLAND    /    OVERDRIVE    /    0.6.4
+MOTHERLAND    /    CRITICAL MASS    /    0.6.5
 
 This playtest contains flashing lights and quick camera movement.
-On Windows x64, extract the whole folder and open motherland.exe.
+For current source builds, follow CONTRIBUTING.md. Open the installed game.
 Keep assets and licenses beside it. Use a desktop driver with OpenGL 3.3.
 
 WHAT CHANGED
@@ -11,7 +11,7 @@ the latest entry. Escape or controller B takes you back.
 
 YOUR FIRST DISTRICT
 Choose Solo Run and pick a diver. Set AI Crew to 1 with G, View or a
-click. Swap Ally with F, RT or a click. Set 2 for both other roles, 3 for
+click. Swap Ally with F, RT or a click. Set 2 for two allies, 3 for
 a full squad or 0 to go alone. Press Enter or controller A to start.
 Try Vesper on Story to learn the fights. Choose Standard for the Trace
 clock. Leave Seed empty for a fresh route. The first fight waits until
@@ -21,6 +21,16 @@ Clear four sectors and beat the boss fight in sector 05. After each of the
 first four clears, pick an imprint. Then follow the gold signal for the
 next sector or take the green lettered path for an optional raid. Hold
 Tab or View to compare the routes. Reading the map leaves combat running.
+
+In a hurry? After your first kill in a district, hold B for 1.5 seconds
+to move the crew directly to sector 05. The first living human leads.
+You miss every skipped imprint, sector reward and raid opportunity.
+Finish active raids first. In the Arcology Siege, fight through all five.
+
+Want more gear? Stay on the road between sectors. Patrols start after
+eight seconds. Move to fresh ground and watch for scouts, pincers and
+loose rings of hunters. You can leave while they're still alive. Each
+minute spent farming adds pressure that follows you to the next district.
 
 CONTROLS                       KEYBOARD / MOUSE        CONTROLLER
 Move                           WASD                    Left stick
@@ -34,6 +44,9 @@ Mark foe or call route         G                       Left stick click
 Arc, Fire, Corruption          1, 2, 3                 D-pad left, up, right
 Ultimate at 100%               R                       D-pad down
 Hold for map and crew drives   Tab                     View
+Hold to call boss              B                       LB + left stick click
+Hold to inspect gear           I                       Right stick click
+Drop focus, in gear panel      Q, 1, 2, 3              D-pad down, left, up, right
 Menu                           Esc                     Start
 
 Arc jumps between targets. Fire burns. Corruption heals you on hits.
@@ -62,10 +75,51 @@ target four times to trigger Lock-On. The mark fades after 2.15 seconds.
 For Sidestep, land two hits, strafe 1.5 m and shoot one other target
 while keeping the mark in sight. Return to the mark before it fades.
 
+Mote is an automaton disguised as a wizard. Switch schools with the same
+circuit controls. Frost chills, freezes and shatters. Gravity draws light
+enemies together. Prism splits a hit into nearby targets. Fire a bolt,
+blink away and land three volleys to fill Starlight. A fully charged
+Starfall that hits restores 14 shield. Hold your aim through the five
+pulses of North Star. Hit three foes with a three-star Starfall or the
+last pulse of either ultimate to link them in a blast.
+
+SALVAGE
+Every guardian drops personal gear for each diver, including downed
+teammates. Gear flies to you. Each copy adds a smaller bonus. No need
+to race a friend to the body. New arrivals get a starter supply based
+on the crew. Rejoining your reserved seat restores your own gear.
+
+  Items per player per boss     Opening     At 10 min     At 20 min
+  Story or Standard                 1             2             3
+  Onslaught or Cataclysm            2             3             4
+  INSANE                            3             4             5
+  INSANE II                         4             5             6
+  INSANE III                        5             6             7
+
+Ordinary kills can roll a team drop. Elites are four times as likely.
+The crew shares a dry spell limit. Boss summons do not drop gear.
+Hold I to see your actual stack bonuses. A solo run pauses. Co-op with
+friends stays live. Pick a focus while the panel is open. Two in three
+future rolls come from your preferred set. The rest can be any item.
+Rarity stays the same. Your choices never change a friend's roll.
+
+  Q  Any       All items at their usual odds.
+  1  Hunt      Try Spotter Lens with Doorbreaker and Death Warrant.
+  2  Tempo     Quick Fuse cools a power. Rewind Coil then cools a dash.
+  3  Brawl     Pit Spikes and Saw Halo reward staying in the crush.
+
+Damage and kill chains can fill an ultimate in one burst. Their shared
+100-point reserve refills at 30 per second. Perfect dodges, signals and
+team rewards can still charge you separately.
+
 FIGHT TOGETHER
 Aim at an enemy and tap G or click the left stick. Allies concentrate
 fire for up to 3.5 seconds. Mark the same target again to cancel.
+On a road, aim at a hunter to mark it. Aim at open ground to signal
+a route. A single tap cannot issue both orders.
 Rook intercepts threats. Sable covers shooters. Vesper flanks the pack.
+Mote freezes pursuers and blinks to safer ground. With one ally, cycle
+through all three partners with F before launching.
 With one human the game waits for your pick and the pause menu works
 in Solo Run. In Host Co-op a joining friend has priority over an AI.
 
@@ -141,6 +195,8 @@ install a card. Any kit can use either mod. The mod lasts for the run.
           Foundry        Plant a blast. Step away before it erupts.
   Sable   Recall Rail    Strafe after shot three. Release to pull it back.
           Bank Shot      Fire shot three into a group near a second foe.
+  Mote    Satellite      Hit the third bolt to burst around the target.
+          Eclipse        Charge Starfall to draw in distant foes.
 
 Collect scrap from sector clears, raids and jobs. The trader appears
 on the fourth hand. Q/LB and E/RB cycle through available deals.
@@ -259,7 +315,7 @@ From district three, watch for a new ruler before the boss fight.
   The Mimic          The last direct attacker decides what it copies.
 
 SET UP A ROUTE
-Solo players and hosts choose a difficulty with 1 to 5, a click or
+Solo players and hosts choose a difficulty with 1 to 7, a click or
 controller Y. The totals below cover five clears in the first district
 before bonuses. Each raid pays the extra amount shown to every diver.
 
@@ -269,29 +325,39 @@ before bonuses. Each raid pays the extra amount shown to every diver.
   3  Onslaught       134           14             40 s
   4  Cataclysm       174           18             32 s
   5  INSANE          274           28             32 s
+  6  INSANE II       326           33             32 s
+  7  INSANE III      374           38             32 s
 
 With Seed empty, use [ and ] or click the district strip to choose your
 starting area. Enter 24017 for The Salt Divide, 24018 for Brineworks,
-24019 for Glass Reach or 24020 for Iron Wake. Try 24021 for the Obelisk,
-24022 for the Harvester or 24023 for the Glass Widow.
+24019 for Glass Reach, 24020 for Iron Wake, 24021 for Rime Array or
+24022 for Floodline. Six consecutive districts visit all six climates.
 
-WAVES, DAMAGE AND RECOVERY
-                 SOLO WAVE 1   MORE PER CLEAR   DAMAGE   POINTS PER CLEAR
-  Story             10-13             2           65%      +7
-  Standard          18-21             7          100%     +12
-  Onslaught         34-37            12          160%     +24 then +16
-  Cataclysm         54-57            17          230%     +34 then +20
-  INSANE           162-171           51          230%     +34 then +20
+In Rime Array, Skaters dash through the snow and Howitzers cover the
+ice. Step off the Whiteout Engine's drill line. On Floodline's wet
+levees watch for Leeches and Conduits. Sidestep the Maelstrom's jets.
 
-The wave includes enemies still on their way. Damage is relative to
-Standard in district one. The base increase tapers after four clears.
-Extra toughness starts in district 4, then extra damage from district 7,
-to keep pace with your build. The previous district sets the pressure.
-Choosing a defensive card never makes an enemy hit harder.
+TIME, DAMAGE AND RECOVERY
+                 SOLO WAVE 1     PER RANK    DAMAGE      POINTS PER RANK
+  Story             10-13             2         65%       +7
+  Standard          18-21             7        100%      +12
+  Onslaught         34-37            12        160%      +24 then +16
+  Cataclysm         54-57            17        230%      +34 then +20
+  INSANE           162-171           51        230%      +34 then +20
+  INSANE II        216-228           68        230%      +34 then +20
+  INSANE III       270-285           85        230%      +34 then +20
 
-INSANE triples Cataclysm's scheduled enemies. Up to 116 can be alive
-on a street. New groups keep joining as spaces open. All three bosses
-must die for the district to clear. Rewards pay once.
+Combat and travel count toward Threat. A new rank starts every two
+minutes. Health and attack rise in smaller 20-second steps. The table
+shows base damage growth before late bonuses. Card picks and results
+stop this clock. Trace tracks the district separately.
+
+Large inventories bring more enemies and stronger flanks. An existing
+monster never gains health when you find gear. Damage scales with
+time. Basic waves include enemies still on the way. The INSANE tiers
+schedule 3x, 4x and 5x Cataclysm packs and guardians. Up to 116 street
+enemies can fight at once, with more waiting to join. Defeat every
+guardian. Each drops gear and the last one ends the district.
 
 Green medpacks restore up to 15 HP. Standard and above share one per
 wave at most, including the entire Survival raid. Story allows two.
@@ -299,7 +365,8 @@ Three or four human players add one to that limit. AI allies add none.
 
 PUSH DEEPER
 After victory, Push Deeper changes the district, layout and boss. Enemies
-get stronger and rewards grow. Health refills. Keep your kit, circuit,
+follow the current Threat clock. Rewards grow and health refills. Keep
+your items, drop focus, kit, circuit,
 ultimate meter, reactor, weapon mods, scrap, expedition Renown and all
 your imprint ranks. Redline, redraw and Trace reset. Only the last drive
 stolen in this district travels with the crew. Skip all raids and you
@@ -309,7 +376,8 @@ A wipe ends the expedition. Each diver keeps earned Renown locally.
 At 100, unlock that diver's second kit. Press T or click the right stick
 in the gallery to open Loadout. Pick a tab to preview the kit and press
 Enter or A to equip. Reaper steals life, Furnace spreads fire and Ambush
-fires a spread. At 250 Renown swap mobility with Q or controller X.
+fires a spread. Mote's Parallax fans three bolts and adds Nova Step
+and Supernova. At 250 Renown swap mobility with Q or controller X.
 At 500 swap the ultimate with E or controller Y. Each kit remembers its
 choices. Return to the main menu to change kits between expeditions.
 
@@ -320,7 +388,7 @@ diver, difficulty and crew size. A timed attempt starts in district one
 and needs the same crew size through district four with no AI allies.
 
 PLAY WITH FRIENDS
-Use matching Overdrive 0.6.4 desktop builds. Up to four people can play.
+Use matching Critical Mass 0.6.5 desktop builds. Up to four people can play.
 
 Host: Choose Host Co-op, pick a diver and difficulty, then choose Host
 Setup and Start Host. Copy Invite appears in the lobby when ready.

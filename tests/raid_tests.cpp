@@ -11,7 +11,10 @@ namespace {
 using namespace ml;
 using Kind=RaidKind;
 using Inputs=std::array<Input,MaxPlayers>;
-static_assert(raidDuration==1800);
+static_assert(raidDuration==1800 && maxLiveRaid==15);
+struct Pressure { Difficulty tier; int count; };
+constexpr Pressure tiers[]{{Difficulty::Cataclysm,1},{Difficulty::Insane,3},
+                           {Difficulty::InsaneII,4},{Difficulty::InsaneIII,5}};
 #define CHECK(test) do { if(!(test)) { \
     std::fprintf(stderr,"raid_tests.cpp line %d: %s\n",__LINE__,#test); \
     std::exit(1); } } while(false)
@@ -174,7 +177,7 @@ void presence(const Map& map) {
 }
 
 // Leave every spawn alive. A full deck can defer one pulse, never bank a
-// backlog. The independent Survival ceilings are 52 live and 17 queued.
+// backlog. Through Cataclysm the ceilings are 52 live and 17 queued.
 int crowd(Sim& sim,int ticks) {
     const auto& s=sim.state;
     int peak=0;
@@ -218,18 +221,38 @@ void pressure(const Map& map) {
     CHECK(blackoutLive(s) && s.enemies[0].kind==EnemyKind::Boss);
 }
 
-// An open deck can accept the full plan. Count actual entries over the
-// same thirty seconds rather than comparing a per-pulse tuning constant.
-int throughput(const Map& map,Difficulty tier,unsigned depth,int road,int seats) {
-    Sim sim(map,Diver::Vesper,false,depth,map.seed,0,tier);
+// On an empty deck every Cataclysm pulse fits in one batch. Use its
+// actual arrival ticks and sizes as a reference for split formations.
+using Schedule=std::array<int,raidDuration>;
+Schedule throughput(const Map& map,Pressure plan,unsigned depth,int road,int seats,const Schedule* cat) {
+    Sim sim(map,Diver::Vesper,false,depth,map.seed,0,plan.tier);
     sim.setRoster(std::uint8_t((1u<<seats)-1));
     connect(sim,map,road,Kind::Survival);
     auto& s=sim.state;
-    int admitted=0;
+    Schedule entries{};
+    int admitted=0,expected=0,pending=0,retry=0;
     for(int t=0;t<raidDuration;++t) {
-        CHECK(s.grid.raidTicks==raidDuration-t && s.remaining<=52);
-        CHECK(s.reinforcements>0 && s.reinforcements<=(tier==Difficulty::Insane ? 51:17));
+        CHECK(s.grid.raidTicks==raidDuration-t && s.remaining==s.enemyCount && s.remaining<=52);
+        CHECK(s.reinforcements>0 && s.reinforcements<=17*plan.count);
+        entries[t]=s.remaining;
         admitted+=s.remaining;
+        if(!cat) {
+            if(s.remaining)CHECK(s.remaining==(depth==1 ? 11+2*(t/600):17));
+        } else {
+            if((*cat)[t]) {
+                CHECK(!pending);
+                pending=(*cat)[t]*plan.count;
+                expected+=pending;
+                retry=t;
+            }
+            if(pending && t==retry) {
+                CHECK(s.remaining>0 && s.remaining<=pending);
+                pending-=s.remaining;
+                retry=t+6;
+            } else CHECK(!s.remaining);
+            if(pending)CHECK(s.reinforcements==pending);
+            else CHECK(s.reinforcements%plan.count==0);
+        }
         for(int i=0;i<s.enemyCount;++i) {
             const auto& e=s.enemies[i];
             CHECK(e.hp>0 && e.action==EnemyAction::Idle && e.duration>=.6f);
@@ -240,45 +263,66 @@ int throughput(const Map& map,Difficulty tier,unsigned depth,int road,int seats)
         retire(s);
         sim.step({});
     }
+    CHECK(!pending && admitted>300 && (!cat || admitted==expected));
     extracted(sim,road);
-    return admitted;
+    return entries;
+}
+
+// The first or second pulse overfills the deck. Retiring the crowd must
+// expose just the undelivered tail, with no new leader or banked waves.
+void blockedPulse(const Map& map,Pressure plan) {
+    Sim sim(map,Diver::Vesper,false,1,map.seed,0,plan.tier);
+    auto& s=sim.state;
+    connect(sim,map,0,Kind::Survival);
+    const int pulse=11*plan.count;
+    const int limit=35+4*(plan.count-1);
+    for(int t=0;t<180;++t) {
+        sim.step({});
+        CHECK(s.remaining<=limit && s.reinforcements>0 && s.reinforcements<=pulse);
+    }
+    CHECK(s.remaining>=limit-2 && s.remaining+s.reinforcements==(limit/pulse+1)*pulse);
+    int pending=s.reinforcements;
+    CHECK(pending<pulse);
+    retire(s);
+    for(int t=0;t<30 && pending;++t) {
+        sim.step({});
+        CHECK(s.remaining<=pending);
+        pending-=s.remaining;
+        CHECK(s.reinforcements==(pending ? pending:pulse));
+        for(int i=0;i<s.enemyCount;++i) {
+            const auto& e=s.enemies[i];
+            CHECK(e.duration>=.6f && (e.kind==EnemyKind::Raider || e.kind==EnemyKind::Hound));
+        }
+        if(pending)retire(s);
+    }
+    CHECK(!pending);
+    while(s.grid.raidTicks>1) {
+        sim.step({});
+        CHECK(s.remaining<=52 && s.reinforcements>0 && s.reinforcements<=15*plan.count);
+    }
+    sim.step({});
+    extracted(sim,0);
 }
 
 void insaneSurvival(const Map& map) {
     for(unsigned depth:{1u,24u}) {
         const int road=depth==1 ? 0:3, seats=depth==1 ? 1:4;
-        const int cat=throughput(map,Difficulty::Cataclysm,depth,road,seats);
-        const int insane=throughput(map,Difficulty::Insane,depth,road,seats);
-        CHECK(cat>300 && insane==3*cat);
+        const auto cat=throughput(map,tiers[0],depth,road,seats,nullptr);
+        // The solo pulse just before the final speed change splits on
+        // II and III. Finishing it must preserve the original interval.
+        if(depth==1)CHECK(cat[1196]==13);
+        for(auto plan:tiers)if(plan.count>1) {
+            throughput(map,plan,depth,road,seats,&cat);
+            if(depth==1)blockedPulse(map,plan);
+        }
     }
-    // The second pulse cannot fit alongside the first. No replacement,
-    // no backlog and no fresh specialists when the rest finally enters.
-    Sim sim(map,Diver::Vesper,false,1,map.seed,0,Difficulty::Insane);
-    auto& s=sim.state;
-    connect(sim,map,0,Kind::Survival);
-    for(int t=0;t<180;++t) {
-        sim.step({});
-        CHECK(s.remaining<=52 && s.reinforcements>0 && s.reinforcements<=33);
-    }
-    CHECK(s.remaining>33 && s.remaining+s.reinforcements==66);
-    const int pending=s.reinforcements;
-    retire(s);
-    for(int t=0;t<12 && !s.remaining;++t)sim.step({});
-    CHECK(s.remaining==pending && s.reinforcements==33);
-    for(int i=0;i<s.enemyCount;++i)CHECK(s.enemies[i].duration>=.6f);
-    while(s.grid.raidTicks>1) {
-        sim.step({});
-        CHECK(s.remaining<=52 && s.reinforcements>0 && s.reinforcements<=51);
-    }
-    sim.step({});
-    extracted(sim,0);
 }
 
 void finiteRaids(const Map& map) {
     for(int road:{1,2})for(int seats:{1,4})for(bool vault:{false,true}) {
         const auto kind=road==1 && !vault ? Kind::Bounty:Kind::Sweep;
         int cat=0;
-        for(auto tier:{Difficulty::Cataclysm,Difficulty::Insane}) {
+        for(auto [tier,count]:tiers) {
             Sim sim(map,Diver::Vesper,false,1,map.seed,0,tier);
             sim.setRoster(std::uint8_t((1u<<seats)-1));
             auto& s=sim.state;
@@ -286,8 +330,16 @@ void finiteRaids(const Map& map) {
             s.grid.traceTicks=maxTraceTicks;
             connect(sim,map,road,kind);
             const int budget=s.remaining+s.reinforcements;
-            if(tier==Difficulty::Cataclysm)cat=budget;
-            else CHECK(budget==3*cat);
+            if(tier==Difficulty::Cataclysm) {
+                const int solo=26+road;
+                cat=budget;
+                CHECK(cat==solo+solo*(seats-1)/4);
+            } else CHECK(budget==count*cat);
+            for(int t=0;t<180 && s.remaining<15;++t) {
+                sim.step({});
+                CHECK(s.grid.raid && s.remaining+s.reinforcements==budget);
+            }
+            CHECK(s.remaining==15 && s.reinforcements>0);
             int retired=0;
             for(int t=0;t<300 && s.grid.raid;++t) {
                 CHECK(s.remaining<=maxLiveRaid && s.remaining+s.reinforcements+retired==budget);

@@ -4,6 +4,16 @@ You can also press **N** at the title screen. Use the arrows, mouse wheel or D-p
 
 ![The in-game changelog](design/visuals/064-changelog.png)
 
+## 0.6.5 · Critical Mass (source)
+
+The newest downloadable release remains [0.6.4](https://github.com/maulmota/Motherland/releases/tag/v0.6.4). [Build this version](CONTRIBUTING.md#build-on-this-computer) to play it. Use the same source revision and the Internet preset on both ends for invitations.
+
+- **Mote** builds Starlight, then shatters frozen packs, gathers enemies with Gravity or splits Prism bolts.
+- **Personal gear** stacks across districts. Hold I to steer future drops. Each boss pays every diver.
+- **Time and routes** trade gear for rising Threat. Roaming patrols can catch you between fights. Hold B after a kill to skip ahead at the cost of the remaining sector rewards.
+- **Rime Array and Floodline** add snow, rain, new enemies and two guardians. INSANE II and III multiply Cataclysm's mob budgets by four and five.
+- [Full changes, item families and controls](docs/Changes-0.6.5.md) · [Contributor workflow](CONTRIBUTING.md)
+
 ## 0.6.4 · Breaking Point
 
 - **INSANE** — Fight three bosses at once. The fifth difficulty sends three times as many enemies as Cataclysm.

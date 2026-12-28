@@ -1597,10 +1597,12 @@ void greatblade(Geo& g, const BladePose& b, const Spectrum& e, const Livery& cre
 
 #include "rook.inl"
 #include "sable.inl"
+#include "mote.inl"
 
 Rig diverPose(const Player& p,float seconds,float phase,bool full) {
     if(p.diver==Diver::Rook)return rookPose(p,seconds,phase,full);
     if(p.diver==Diver::Sable)return sablePose(p,seconds,phase,full);
+    if(p.diver==Diver::Mote)return mote::solve(p,seconds,phase,full);
     return pose(p,seconds,phase,full);
 }
 
@@ -1636,6 +1638,10 @@ BladePose drawHero(Geo& geometry, const Player& player, float seconds, int liver
     }
     if(player.diver==Diver::Sable){
         sableDraw(geometry,s,player,seconds,crew);
+        return s.blade;
+    }
+    if(player.diver==Diver::Mote){
+        mote::draw(geometry,s,player,seconds,crew);
         return s.blade;
     }
     const auto spectrum=energy(player,s,seconds);

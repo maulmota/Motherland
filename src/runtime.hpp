@@ -53,7 +53,8 @@ inline void logOutput(int level,const char* format,va_list args){
 struct Options {
     bool alternate{};
     int districts{1},riskCard{-1},bots{};
-    bool secondMod{},assault{},otherCompanion{};
+    bool secondMod{},assault{};
+    int partnerIndex{};
     std::uint8_t buy{};
     std::uint8_t siteMask{};
     bool exitOnEnd{}, self{}, hidden{}, standalone{}, host{}, autopilot{}, clean{}, timing{}, low{}, silent{}, fixed{}, audioCheck{}, waitForGuest{}, loopback{}, menu{};
@@ -82,7 +83,8 @@ struct Options {
             if(a=="--selftest"){self=hidden=standalone=autopilot=fixed=true;frames=6;width=960;height=540;seed=24017;}
             else if(a=="--alternate")alternate=true;
             else if(a=="--bots")bots=num(0,3);
-            else if(a=="--other-companion")otherCompanion=true;
+            else if(a=="--other-companion")partnerIndex=1;
+            else if(a=="--third-companion")partnerIndex=2;
             else if(a=="--second-mod")secondMod=true;
             else if(a=="--buy")buy=std::uint8_t(num(0,maxDeal));
             else if(a=="--assault")assault=true;
@@ -91,7 +93,7 @@ struct Options {
             else if(a=="--sites")siteMask=static_cast<std::uint8_t>(num(0,15));
             else if(a=="--difficulty"){
                 Difficulty tier{};
-                if(!parseDifficulty(value(),tier))throw std::runtime_error("Select --difficulty story, standard, onslaught, cataclysm or insane");
+                if(!parseDifficulty(value(),tier))throw std::runtime_error("Select --difficulty story, standard, onslaught, cataclysm, insane, insane-ii or insane-iii");
                 difficulty=tier;
             }
             else if(a=="--diver"){
@@ -100,7 +102,8 @@ struct Options {
                 if(name=="vesper")diver=Diver::Vesper;
                 else if(name=="rook")diver=Diver::Rook;
                 else if(name=="sable")diver=Diver::Sable;
-                else throw std::runtime_error("Select --diver vesper, rook or sable");
+                else if(name=="mote")diver=Diver::Mote;
+                else throw std::runtime_error("Select --diver vesper, rook, sable or mote");
             }
             else if(a=="--demo"){standalone=autopilot=true;}
             else if(a=="--pilot")autopilot=true;
@@ -157,7 +160,7 @@ struct Options {
         if(!shots.empty()&&out.empty())throw std::runtime_error("Use --out for requested screenshots");
         if(!out.empty())fs::create_directories(out);
         if((waitForGuest||loopback)&&!host)throw std::runtime_error("Select --host for host-only diagnostics");
-        if(otherCompanion && bots!=1)throw std::runtime_error("--other-companion requires --bots 1");
+        if(partnerIndex && bots!=1)throw std::runtime_error("--other-companion and --third-companion require --bots 1");
         if(bots&&!join.empty())throw std::runtime_error("Only the host can add companions");
         if(host&&!join.empty())throw std::runtime_error("Select a single online role");
         if(!mix.empty()&&(!fixed||!hidden||audioCheck||frames<1))throw std::runtime_error("Offline audio needs a hidden fixed frame budget without --audio-test");
@@ -194,9 +197,9 @@ struct Preferences {
             // The trailing fields are optional in old profiles. Planes of
             // three bits store the equipped weapon and two swaps per kit.
             int choice{};
-            if(f>>choice && choice>=0 && choice<=int(Diver::Sable))pref.diver=Diver(choice);
+            if(f>>choice && choice>=0 && choice<diverCount)pref.diver=Diver(choice);
             unsigned kits{};
-            if(f>>kits && kits<32768)pref.presets=kits;
+            if(f>>kits && kits<(1u<<20))pref.presets=kits;
             int tier{};
             if(f>>tier && tier>=0 && tier<difficultyCount)pref.difficulty=Difficulty(tier);
             *this=pref;
@@ -204,7 +207,7 @@ struct Preferences {
     }
     void save() const {
         std::ofstream f(storage()/"play.cfg",std::ios::trunc);
-        f<<1<<' '<<mute<<' '<<high<<' '<<motion<<' '<<numbers<<' '<<zoom<<' '<<int(diver)<<' '<<(presets&32767u)<<' '<<int(difficulty)<<'\n';
+        f<<1<<' '<<mute<<' '<<high<<' '<<motion<<' '<<numbers<<' '<<zoom<<' '<<int(diver)<<' '<<(presets&0xfffffu)<<' '<<int(difficulty)<<'\n';
     }
 };
 inline void writeFrame(const fs::path& path,std::ostream* stream,bool validate) {

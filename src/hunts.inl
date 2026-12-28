@@ -16,15 +16,16 @@
     }
 
     // Pressure shortens preparation by whole ticks. A fast fight still
-    // leaves the full recovery to counterattack, even at maximum depth.
+    // leaves the full recovery to counterattack, even at maximum pace.
     int huntPace(const Enemy& e) const {
         constexpr int adjustment[]{-5,0,2,4};
-        return 2*e.stage + int(std::min(extraDepth(s.depth)/2u,3u))
+        return 2*e.stage + int(std::min(extraDepth(clockRank(s))/2u,3u))
             + adjustment[directorTier()];
     }
 
     Move attackMove(const Enemy& e, int variant) const {
         if (spiderling(e)) return {.60f,.15f,.52f,5,3.15f,1.02f,.62f,.90f};
+        if (regionalBoss(e) && unsigned(variant)<4u) return regionalMove(e,variant);
         if (!roaming(e) || unsigned(variant)>3u) return pattern(e.kind,variant);
         // Charge / volley / denial / signature. A plow closes to jaw
         // range at contact, then drives through to the end of the lane.

@@ -71,6 +71,22 @@ class History(unittest.TestCase):
     def report(self, *options):
         return json.loads(self.cli("--json", *options))
 
+    def test_clock_and_salvage(self):
+        self.put(record(build="0.6.5", hero="Mote", difficulty="INSANE III", runTicks=8900,
+                        entryItems=2, lootFocus="Tempo", items={"Razor Foil": 5, "Spare Husk": 1}, skippedSectors=4,
+                        roadTicks=99, roadKills=8, roadDefeat=False, roadPeak=7,
+                        segments=[segment(result="skipped", itemsIn=2, itemsOut=5, threat=2),
+                                  segment(kind="boss", sector=5, result="defeat")]))
+        report = self.report()
+        self.assertEqual(report["recent"][0]["districts"][0]["items"]["Razor Foil"], 5)
+        self.assertEqual(len(report["groups"][0]["sectors"]), 1)
+        self.assertEqual(report["groups"][0]["salvage"]["earned"], 4)
+        self.assertEqual(report["groups"][0]["salvage"]["earlyCalls"], 1)
+        self.assertIn("Spare Husk x1", self.cli())
+        self.assertIn("Focus Tempo", self.cli())
+        self.put(record(2, items={"bad/field": 3}))
+        self.assertEqual(self.report()["skipped"]["malformed"], 1)
+
     def test_default_roots_and_missing_profile_are_read_only(self):
         env = {"HOME": str(self.root), "LOCALAPPDATA": str(self.root / "local"),
                "XDG_DATA_HOME": str(self.root / "xdg")}

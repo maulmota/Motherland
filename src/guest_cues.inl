@@ -49,7 +49,7 @@ struct WeaponCues {
     }
 
     void start(const Map& map, const Player& p, int slot, Vec2 from, U32 sequence) {
-        if (p.action == Action::Attack && p.diver == Diver::Sable) {
+        if (p.action == Action::Attack && diverRanged(p.diver)) {
             armed = p.combo;
             armedAt = sequence;
             return;
@@ -61,7 +61,8 @@ struct WeaponCues {
         group.count = 1;
         if (p.action == Action::Dash) {
             const float distance = diverDashDistance(p.diver);
-            const Vec2 to = map.move(from, dir(p.yaw)*distance, PlayerRadius);
+            const Vec2 to = p.diver == Diver::Mote ? moteBlink(map,from,dir(p.yaw))
+                                                   : map.move(from,dir(p.yaw)*distance,PlayerRadius);
             group.rays[0] = {EventKind::Dash,p.element,from,to,distance,slot,0};
         } else {
             group.rays[0] = {EventKind::Swing,p.element,from,from+dir(p.yaw)*p.reach,float(p.combo),slot,0};
@@ -71,7 +72,7 @@ struct WeaponCues {
     // Keep the aim from the actual release tick if several commands land
     // in one draw. A subsequent aim pivot or dash must not steer that shot.
     void release(const Player& p, U32 sequence) {
-        if (released || p.diver != Diver::Sable || p.action != Action::Attack ||
+        if (released || !diverRanged(p.diver) || p.action != Action::Attack ||
             p.phase < diverAttackPhase(p.diver,p.combo)) return;
         shot = p;
         shotAt = sequence;
@@ -85,18 +86,23 @@ struct WeaponCues {
         if (released && shot.combo == armed && !later(armedAt,shotAt) && launchCount < int(launches.size())) {
             if (p.action == Action::Attack && p.combo == armed) shot.pos = p.pos;
             const bool finisher = armed == 2;
-            const float heading = shot.alternate ? scatterHeading(s,map,shot) : shot.yaw;
-            if (shot.alternate) shot.reach = std::max(0.f,shot.reach - 4.f);
-            // Scatter is one weapon cue to the mixer, ordered left, right,
-            // centre for the recoil rig. A guessed ray can never mark a hit.
+            const bool spell = shot.diver == Diver::Mote;
+            const float heading = !spell && shot.alternate ? scatterHeading(s,map,shot) : shot.yaw;
+            if (spell) shot.reach = moteReach(shot.reach,shot.alternate);
+            else if (shot.alternate) shot.reach = std::max(0.f,shot.reach - 4.f);
+            // Keep host order, including the Trident's centre-first fan.
+            // The staff stops on the first body even on its third shot.
+            // Effects on contact and charge gains are host-only.
             auto& group = launches[launchCount++];
             group.command = shotAt;
             group.count = 0;
-            for (int side : {-1,1,0}) {
+            constexpr std::array<int,3> staff{0,-1,1}, carbine{-1,1,0};
+            for (int side : spell ? staff : carbine) {
                 if (side && !shot.alternate) continue;
-                shot.yaw = heading + float(side)*(Tau/30.f);
-                const auto trace = traceRail(s,map,shot,false,finisher,0);
-                group.rays[group.count++] = {EventKind::Rail,shot.element,shot.pos,trace.target,
+                shot.yaw = spell ? moteHeading(heading,side) : heading + float(side)*(Tau/30.f);
+                const auto trace = traceRail(s,map,shot,false,!spell && finisher,0);
+                const auto end = spell && trace.count ? s.enemies[trace.line[0].index].pos : trace.target;
+                group.rays[group.count++] = {spell ? EventKind::Spell : EventKind::Rail,shot.element,shot.pos,end,
                                               finisher ? 1.f : 0.f,slot,0};
             }
             // A dodge already queued in this same frame follows its shot.
@@ -113,7 +119,8 @@ struct WeaponCues {
         return preview.slot == host.slot && preview.kind == host.kind && preview.value == host.value &&
                preview.element == host.element && !later(command,ack+2) &&
                lengthSq(host.from-preview.from) <= 2.5f*2.5f &&
-               (host.kind == EventKind::Rail || dot(host.to-host.from,preview.to-preview.from) >= 0.f);
+               (host.kind == EventKind::Rail || host.kind == EventKind::Spell ||
+                dot(host.to-host.from,preview.to-preview.from) >= 0.f);
     }
 
     // A held repeat can start on the host a tick before a local dodge.
@@ -152,7 +159,10 @@ struct WeaponCues {
             const auto& e = original[i];
             bool mute = false;
             int count = 1;
-            const bool primary = e.kind == EventKind::Rail && (e.value == 0.f || e.value == 1.f);
+            // Split, shatter, channel and mutation events must arrive once
+            // from the host, even when packed beside a predicted volley.
+            const bool primary = (e.kind == EventKind::Rail || e.kind == EventKind::Spell) &&
+                                 (e.value == 0.f || e.value == 1.f);
             if (e.slot == slot && (primary || e.kind == EventKind::Swing || e.kind == EventKind::Dash)) {
                 if (primary && s.players[slot].alternate) {
                     while (count < 3 && i+count < saved) {

@@ -4,7 +4,7 @@ namespace focusUi {
 bool available(const UiFrame& f) {
     const auto* p=player(f);
     const auto& s=f.world;
-    return s.phase==RunPhase::Combat && s.tick && s.remaining>0 && !waitingForHost(f) &&
+    return combatActive(s) && s.tick && s.remaining>0 && !waitingForHost(f) &&
            p && p->active && p->hp>0 && p->action!=Action::Down && !aiSeat(s,f.localSlot) &&
            roster(s)>1;
 }

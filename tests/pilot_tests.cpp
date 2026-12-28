@@ -15,6 +15,41 @@ using namespace ml;
 using enum Diver;
 using Commands = std::array<Input,MaxPlayers>;
 
+void flanked() {
+    Map m{};
+    m.tiles.fill(Tile::Asphalt);
+    m.rooms[0].center={30.5f,30.5f};
+    m.rooms[0].radius=11;
+    State s{};
+    s.difficulty=Difficulty::InsaneIII;
+    auto& p=s.players[0];
+    p.active=true;p.pos=m.rooms[0].center;
+    p.energy=0;p.dashCd=2;
+    s.enemyCount=s.remaining=4;
+    for(int i=0;i<4;++i) {
+        auto& e=s.enemies[i];
+        e.hp=35;e.radius=.4f;e.pos=p.pos+Vec2{2.f,float(i)-1.5f};
+    }
+    for(auto d:{Vesper,Rook,Sable}) {
+        p.diver=d;p.reach=diverReach(d);
+        assert(!pilot_detail::needsEscapeRoute(s,p,3) && pilot_detail::needsEscapeRoute(s,p,4));
+        const auto in=autopilot(s,m,0);
+        assert(lengthSq(in.move)>.95f && in.attack && dir(in.aim).x>.9f);
+        const auto landing=p.pos+in.move*2.35f;
+        assert(m.clearSegment(p.pos,landing,.4f));
+        if(d==Sable)assert(in.move.x<-.85f);
+        else {
+            float closest=20.f;
+            for(int i=0;i<4;++i)closest=std::min(closest,dist(landing,s.enemies[i].pos)-.4f);
+            assert(closest<=p.reach);
+        }
+        s.players[1].active=true;s.players[1].hp=0;s.players[1].pos=p.pos+Vec2{1,0};
+        const auto rescue=autopilot(s,m,0);
+        assert(rescue.interact && lengthSq(rescue.move)==0);
+        s.players[1].active=false;
+    }
+}
+
 void decisions() {
     Map m{};
     m.tiles.fill(Tile::Asphalt);
@@ -550,6 +585,7 @@ bool regressions() {
 
 int main(int argc,char** argv) {
     decisions();
+    flanked();
     lateDraft();
     kitsAndThreats();
     mixedSkills();

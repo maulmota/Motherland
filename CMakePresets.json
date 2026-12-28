@@ -1,0 +1,102 @@
+{
+  "version": 5,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "native",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/build/${presetName}/play",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": true
+      }
+    },
+    {
+      "name": "rules",
+      "inherits": "native",
+      "displayName": "Gameplay rules and headless server",
+      "description": "Local host, simulations and protocol tests. No graphics, Rust or downloads.",
+      "cacheVariables": {
+        "MOTHERLAND_SERVER_ONLY": true
+      }
+    },
+    {
+      "name": "desktop",
+      "inherits": "native",
+      "displayName": "Desktop game with solo, AI crew and LAN",
+      "description": "Local client, server and tests. Requires raylib. No Rust toolchain needed.",
+      "cacheVariables": {
+        "MOTHERLAND_INTERNET": false
+      }
+    },
+    {
+      "name": "internet",
+      "inherits": "native",
+      "displayName": "Desktop game with Internet invitations",
+      "description": "Local desktop plus the locked Rust transport. Tests do not require an online match.",
+      "cacheVariables": {
+        "MOTHERLAND_INTERNET": true
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "rules",
+      "configurePreset": "rules",
+      "configuration": "Release",
+      "jobs": 4
+    },
+    {
+      "name": "desktop",
+      "configurePreset": "desktop",
+      "configuration": "Release",
+      "jobs": 4
+    },
+    {
+      "name": "internet",
+      "configurePreset": "internet",
+      "configuration": "Release",
+      "jobs": 4
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "rules",
+      "configurePreset": "rules",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "desktop",
+      "configurePreset": "desktop",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "internet",
+      "configurePreset": "internet",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    }
+  ]
+}

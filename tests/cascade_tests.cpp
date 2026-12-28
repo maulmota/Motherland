@@ -100,6 +100,17 @@ struct Arena {
 };
 
 void tierBeats() {
+    Arena road;
+    road.s.phase=RunPhase::Travel;road.s.room=1;road.s.wave=0;
+    road.p.reactor=1;
+    road.line();
+    const auto contact=road.add({4,2}).id;
+    const auto secondary=road.add({4,4}).id;
+    road.fire();
+    assert(road.count(Reaction::SparkRun)==1 && road.body(contact).hp==960);
+    road.run(4);
+    assert(road.body(secondary).hp==968);
+
     float baseMeter=0;
     for(int tier=0;tier<=3;++tier) {
         Arena a;

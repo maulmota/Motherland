@@ -6,7 +6,15 @@ constexpr C ceramic=ink(0xd7c9bf), dusk=ink(0x513d61), orchid=ink(0xb883ff);
 constexpr C acid=ink(0xd2f642), cutBlue=ink(0x81d6ff), vermilion=ink(0xb24628);
 constexpr C welding=ink(0x503735), graphite=ink(0x23222b);
 
-constexpr C accent(Theme t) {return t==Theme::Brine?tide:t==Theme::Glass?gold:acid;}
+constexpr C accent(Theme t) {
+    switch(t) {
+    case Theme::Brine:return tide;
+    case Theme::Glass:return gold;
+    case Theme::Frost:return heater;
+    case Theme::Rain:return floodLamp;
+    default:return acid;
+    }
+}
 
 // Rim strip and segmented maintenance blocks on a wheel, intake or dial.
 void rim(Shop& a,Frame f,float r,int count,C paint,C lamp) {
@@ -63,6 +71,22 @@ void mark(Shop& a,const Frame& f,Theme t,float r,Mat m) {
             a.line(q,{{-.66f*r,.14f*r},{0,.92f*r},{.21f*r,.53f*r}},.92f*w,m);
         }
         a.arc(f,.217f*r,.75f*w,0,tau,m,16);
+    } else if(t==Theme::Frost) {
+        // Six receiving arms around an empty hexagonal aperture.
+        for(int j=0;j<6;++j) {
+            auto q=f.roll(j*tau/6.f);
+            a.bar(q,{.22f*r,0},{.91f*r,0},w,m);
+            a.line(q,{{.71f*r,-.205f*r},{.51f*r,0},{.71f*r,.205f*r}},.84f*w,m);
+        }
+        a.arc(f,.223f*r,w,0,tau,m,6);
+    } else if(t==Theme::Rain) {
+        // Raindrop above a stepped spillway. Open at the waterline.
+        a.line(f,{{-.48f*r,-.17f*r},{-.58f*r,.054f*r},{0,.91f*r},
+                  {.58f*r,.054f*r},{.48f*r,-.17f*r}},1.2f*w,m);
+        a.line(f,{{-.91f*r,-.36f*r},{-.24f*r,-.36f*r},{.017f*r,-.58f*r},
+                  {.87f*r,-.58f*r}},1.16f*w,m);
+        a.bar(f,{-.89f*r,-.73f*r},{-.32f*r,-.73f*r},w,m);
+        a.bar(f,{.16f*r,-.27f*r},{.91f*r,-.27f*r},w,m);
     } else {
         // Interlocking forked clamps.
         for(int j:{0,1}) {
@@ -80,13 +104,19 @@ void mark(Shop& a,const Frame& f,Theme t,float r,Mat m) {
 void post(Shop& a,const Frame& f,Theme t,float height,int room) {
     const C c=accent(t);
     const bool shortPost=height<1.34f;
+    const bool narrow=t==Theme::Frost || t==Theme::Rain;
     float rise=std::min(height,2.62f);
     a.hull(f,{0,.122f,0},{.91f,.266f,.6f},.099f,alloy(steelBlue));
 
     float h=std::min(rise*.82f,1.88f);
-    const Frame q=f.shift({0,rise-.5f*h,.08f}).pitch(shortPost?-.96f:-.35f);
+    const Frame q=f.shift({0,rise-.5f*h,narrow?0.f:.08f}).pitch(shortPost?(narrow?-.78f:-.96f):-.35f);
     a.geo.tube(f.at({0,.16f,0}),q.at({0,0,-.092f}),.112f,.084f,alloy(rust),8);
     a.hull(q,{0,0,0},{.86f,h,.19f},.055f,alloy(t==Theme::Glass?ceramic:zinc));
+    if(t==Theme::Frost) {
+        a.hull(q,{0,.5f*h+.022f,0},{.89f,.087f,.23f},.057f,Mat(ink(0xdceefa),0,Surface::Sand));
+        for(float x:{-.33f,-.201f,.297f})
+            a.cone(q,{x,h*.5f,.113f},{x,h*.5f-a.n.range(.104f,.213f),.13f},.033f,0,glass(signalIce),5);
+    }
     a.rod(f,{-.31f,.181f,0},{-.31f,.353f,0},.072f,alloy(steel),6);
     a.rod(f,{.31f,.181f,0},{.31f,.353f,0},.072f,alloy(steel),6);
     a.geo.tube(f.at({-.31f,.344f,0}),q.at({-.31f,-h*.25f,-.104f}),.032f,.032f,alloy(brass),5);
@@ -110,10 +140,12 @@ void post(Shop& a,const Frame& f,Theme t,float height,int room) {
     a.spill(q,{0,-h*.24f,.14f},c,2.3f,1.58f);
 }
 
-// The three industrial systems build on the same immutable prop footprints.
+// Each district uses the same immutable prop footprints.
 #include "landscapes_brine.inl"
 #include "landscapes_glass.inl"
 #include "landscapes_iron.inl"
+#include "landscapes_frost.inl"
+#include "landscapes_rain.inl"
 
 void terrain(Builder& b,Theme t) {
     const Map& m=b.m;
@@ -129,11 +161,17 @@ void terrain(Builder& b,Theme t) {
             roadSurface(a.geo,m,x,z,edges);
             if(t==Theme::Brine) brine::deck(a,f,x,z,k);
             else if(t==Theme::Glass)solar::deck(a,f,x,z,k);
+            else if(t==Theme::Frost)rime::deck(a,f,x,z,k);
+            else if(t==Theme::Rain)flood::deck(a,f,x,z,k);
             else iron::deck(a,f,x,z,k);
             continue;
         }
         if(t==Theme::Brine) {
             brine::shore(a,f,m,x,z,k,distance);
+            continue;
+        }
+        if(t==Theme::Rain) {
+            flood::shore(a,f,m,x,z,k,distance);
             continue;
         }
         if(k==Tile::Block) {
@@ -143,6 +181,10 @@ void terrain(Builder& b,Theme t) {
             continue;
         }
         if(k==Tile::Pit) {
+            if(t==Theme::Frost) {
+                rime::crevasse(a,f,m,x,z);
+                continue;
+            }
             pit(a,f,m,x,z);
             if(t==Theme::Glass && a.n.rolls(.23f))
                 solar::shards(a,f.shift({0,-2.04f,0}),.57f,1.57f,3);
@@ -156,6 +198,9 @@ void terrain(Builder& b,Theme t) {
                 v.v.y*=1.53f;
                 const float s=std::sin(v.v.x*.66f+v.v.z*.41f+grain*2.1f);
                 v.c=mixInk(ink(0x694d74),ink(0xc2acc6),std::clamp(.14f+.66f*grain+.20f*s+.082f*v.v.y,0.f,1.f));
+            } else if(t==Theme::Frost) {
+                v.v.y*=1.23f;
+                v.c=mixInk(ink(0x7195b2),ink(0xe5f6ff),std::clamp(.085f+.91f*grain+.068f*v.v.y,0.f,1.f));
             } else {
                 v.c=mixInk(ink(0x55372d),ink(0x946543),grain);
             }
@@ -164,6 +209,7 @@ void terrain(Builder& b,Theme t) {
         a.geo.quad(corners[0].v,corners[1].v,corners[2].v,corners[3].v,mat(0),mat(1),mat(2),mat(3));
         const float y=(corners[0].v.y+corners[2].v.y)*.5f;
         if(t==Theme::Glass)solar::shore(a,f,m,x,z,y,distance);
+        else if(t==Theme::Frost)rime::shore(a,f,m,x,z,y,distance);
         else iron::shore(a,f,m,x,z,y,distance);
     }
 }
@@ -171,7 +217,8 @@ void terrain(Builder& b,Theme t) {
 // The sides of a dogleg have different lengths. Match adjacent mitres at
 // each junction and space the fixtures along each edge independently.
 void guideway(Builder& b,int r,Theme t) {
-    const float width=railOffset(b.m,r,t==Theme::Brine?2.27f:t==Theme::Glass?2.1f:1.43f,
+    const float width=railOffset(b.m,r,t==Theme::Brine?2.27f:t==Theme::Glass?2.1f:
+                                  t==Theme::Rain?2.36f:t==Theme::Frost?1.25f:1.43f,
                                   t==Theme::Graveyard?.56f:.24f);
     const float nearBay=t==Theme::Glass?6.42f:7.8f;
     const float farBay=r==RoomCount-2 && t!=Theme::Glass ? 8.8f : nearBay;
@@ -211,6 +258,27 @@ void guideway(Builder& b,int r,Theme t) {
                 band(0,.091f,.004f,alloy(zinc));
                 if(k%4==1)a.plaque(q,{0,0,.007f},.057f,.37f,glow(tide,.76f));
                 if(k%5==2 && k+1<count)grating(a,q.shift({-.36f*sign,0,.001f}),.37f,.85f);
+            } else if(t==Theme::Frost) {
+                // Paired snowcat tracks. The cleats disappear under windrows.
+                band(0,.414f,0,alloy(ink(0x34485b)));
+                band(-.166f*sign,.045f,.002f,alloy(zinc));
+                for(int l=-1;l<=1;++l) {
+                    auto track=q.shift({0,l*.32f,.004f});
+                    a.line(track,{{-.164f,-.034f},{0,.032f},{.164f,-.034f}},.069f,alloy(steelBlue));
+                }
+                if(k%5==1) {
+                    a.plaque(q,{sign*.379f,0,.005f},.126f,.67f,alloy(polarPaint));
+                    a.plaque(q,{sign*.379f,.23f,.007f},.088f,.139f,glow(heater,.87f));
+                    if(k%15==(sign>0?1:6))a.spill(q,{sign*.379f,.23f,.281f},heater,2.67f,1.21f);
+                }
+            } else if(t==Theme::Rain) {
+                band(0,.146f,0,alloy(ink(0x905934)));
+                band(-.16f*sign,.038f,.002f,alloy(ferryPaint));
+                if(k%4==0) {
+                    grating(a,q.shift({.341f*sign,0,0}),.36f,.83f);
+                    a.plaque(q,{0,0,.006f},.083f,.283f,glow(floodLamp,.94f));
+                    if(k%12==(sign>0?0:4))a.spill(q,{0,0,.284f},floodLamp,2.89f,1.62f);
+                }
             } else if(k%3!=0) {
                 a.plaque(q,{0,0,.002f},.043f,.947f,alloy(brass));
             } else {
@@ -258,6 +326,8 @@ void markings(Builder& b,Theme t) {
         }
         if(t==Theme::Brine)brine::court(a,floor,r,worksPlan(m,r));
         else if(t==Theme::Glass)solar::court(a,floor,r,worksPlan(m,r));
+        else if(t==Theme::Frost)rime::court(a,floor,r,worksPlan(m,r));
+        else if(t==Theme::Rain)flood::court(a,floor,r,worksPlan(m,r));
         else iron::court(a,floor,r,worksPlan(m,r));
     }
 }
@@ -287,6 +357,8 @@ void build(Builder& b,Theme t) {
         if(corner>=0) {
             if(t==Theme::Brine)brine::capstan(a,f,corner==2);
             else if(t==Theme::Glass)solar::focusingTable(a,f,corner==2);
+            else if(t==Theme::Frost)rime::sled(a,f,w,d,corner==2);
+            else if(t==Theme::Rain)flood::skiff(a,f,w,d,corner==2);
             else iron::mill(a,f,corner==2);
             continue;
         }
@@ -295,9 +367,17 @@ void build(Builder& b,Theme t) {
         // different piece of live machinery. A straight-on helmet shot
         // should never find two identical signs flanking the diver.
         if(!landmark && p.kind==PropKind::Sign) {
-            if((signs[room]++%2)==0)post(a,towardsCamera(p.center).yawed(a.n.range(-.17f,.19f)),t,h,room);
+            if((signs[room]++%2)==0) {
+                // Keep the tilted glass and its lower fasteners on the long
+                // axis of narrow ploughed and wet safety islands.
+                const auto face=t==Theme::Frost || t==Theme::Rain?f:
+                                towardsCamera(p.center).yawed(a.n.range(-.17f,.19f));
+                post(a,face,t,h,room);
+            }
             else if(t==Theme::Brine)brine::meter(a,f);
             else if(t==Theme::Glass)solar::receiver(a,f,p.center,room);
+            else if(t==Theme::Frost)rime::heaterBank(a,f,w,d,.96f);
+            else if(t==Theme::Rain)flood::turnstile(a,f);
             else iron::weldingSet(a,f);
             continue;
         }
@@ -308,6 +388,8 @@ void build(Builder& b,Theme t) {
         const int plan=worksPlan(map,room);
         if(t==Theme::Brine)brine::object(a,f,p,w,d,h,room,landmark,plan);
         else if(t==Theme::Glass)solar::object(a,f,p,w,d,h,room,landmark,plan);
+        else if(t==Theme::Frost)rime::object(a,f,p,w,d,h,room,landmark,plan);
+        else if(t==Theme::Rain)flood::object(a,f,p,w,d,h,room,landmark,plan);
         else iron::object(a,f,p,w,d,h,room,landmark,plan);
     }
     // Off-road silhouettes use the same view corridor test as the city.
@@ -318,12 +400,15 @@ void build(Builder& b,Theme t) {
         const float clearance=b.terrain.d(x,z);
         if(clearance<2.74f || clearance>10.74f || a.n.rolls(t==Theme::Graveyard?.15f:.36f))continue;
         float w=std::min(clearance*1.07f,a.n.range(2.75f,4.31f));
-        const float ground=t==Theme::Brine?-.375f:b.terrain.height(x,z)*(t==Theme::Glass?1.49f:.89f)-.12f;
+        const float ground=t==Theme::Brine?-.375f:t==Theme::Rain?FloodWaterY:
+                           b.terrain.height(x,z)*(t==Theme::Glass?1.49f:t==Theme::Frost?1.11f:.89f)-.12f;
         float h=std::min(headroom(map,p,w*.76f)-ground,a.n.range(3.5f,8.9f));
         const auto f=towardsCamera(p,ground);
         if(h<1.63f)continue;
         if(t==Theme::Brine)brine::horizon(a,f,w,h);
         else if(t==Theme::Glass)solar::horizon(a,f,w,h);
+        else if(t==Theme::Frost)rime::horizon(a,f,w,h);
+        else if(t==Theme::Rain)flood::horizon(a,f,w,h);
         else iron::horizon(a,f,w,h);
     }
 }

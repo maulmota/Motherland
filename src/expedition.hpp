@@ -20,6 +20,9 @@ constexpr LoadoutInfo kitFor(Diver diver,bool alt) {
     case Diver::Rook:
         if(alt)return {"Furnace","Kiln hammer","Cinder step","Meltdown","Scorch the pack, leave a trail of fire and erupt in a burning nova."};
         return {"Bulwark","Piston hammer","Ram","Fault Line","Hit enemies as you dash. Split the ground in a line ahead."};
+    case Diver::Mote:
+        if(alt)return {"Parallax","Trident staff","Nova Step","Supernova","Fan three bolts, blink into a burst and channel an expanding nova."};
+        return {"Orrery","Orrery staff","Blink","North Star","Cycle Frost, Gravity and Prism. Charge Starfall with hits and steer your beam."};
     case Diver::Sable:
         if(alt)return {"Ambush","Scatter rail","Tripwire","Crossfire","Fire three close shots, plant a trap and shoot in every direction."};
         return {"Marksman","Rail carbine","Slip","Skywire","Evade with a long slide. Fire parallel beams through the crowd."};
@@ -60,10 +63,9 @@ constexpr const char* riskText(int risk) {
     return unsigned(risk)<contractCount?texts[risk]:"";
 }
 constexpr unsigned extraDepth(std::uint32_t depth){return depth ? depth-1u : 0u;}
-// Four offers per district. Start the extra pressure only once a player
-// can carry more than the former eight slots. Stop adding it at the last
-// possible rank. Use district opportunities so a new teammate, a redraw or
-// taking a survival upgrade never raises the current enemies' stats.
+// The legacy extra curve now uses two-minute threat ranks. Its plateau
+// stays tied to the size of the imprint pool. A defensive pick or a
+// teammate joining never raises the current enemies' stats.
 constexpr int stackDepth(std::uint32_t depth) {
     constexpr unsigned last=(totalBoonRanks+3u)/4u;
     return std::max(0,int(std::min(extraDepth(depth),last))-2);

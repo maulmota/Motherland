@@ -76,7 +76,7 @@
     void mutationDash(int slot) {
         const auto& p=s.players[slot];
         if(p.diver!=Diver::Vesper || !installed(p,Mutation::Scissor) ||
-           s.phase!=RunPhase::Combat || !s.remaining || p.combo!=1 || p.chain<=0)return;
+           !combatActive(s) || !s.remaining || p.combo!=1 || p.chain<=0)return;
         pinMutation(slot,Mutation::Scissor,p.pos,30);
     }
 
@@ -122,7 +122,7 @@
     void mutationBlade(int slot,float before) {
         const auto& p=s.players[slot];
         if(!installed(p,Mutation::Guillotine) || p.diver!=Diver::Vesper ||
-           s.phase!=RunPhase::Combat || !s.remaining)return;
+           !combatActive(s) || !s.remaining)return;
         const float start=diverAttackPhase(p.diver,2);
         // Sample the centre of the live arc exactly once. Only a target
         // already touched by this cut can qualify, even with Echo and Arc.
@@ -157,7 +157,7 @@
     int mutationBat(int slot,Vec2 centre,unsigned pressure) const {
         const auto& p=s.players[slot];
         if(p.diver!=Diver::Rook || !installed(p,Mutation::Scrap) ||
-           s.phase!=RunPhase::Combat || !pressure || p.shield<=0 || scrapLock[slot])return -1;
+           !combatActive(s) || !pressure || p.shield<=0 || scrapLock[slot])return -1;
         const Vec2 axis=dir(p.yaw);
         int pick=-1;
         float best=4.5f;
@@ -243,7 +243,7 @@
     void advanceScrap(int slot) {
         auto& shot=scrapFlights[slot];
         auto& p=s.players[slot];
-        if(!living(p) || !installed(p,Mutation::Scrap) || s.phase!=RunPhase::Combat || !s.remaining) {
+        if(!living(p) || !installed(p,Mutation::Scrap) || !combatActive(s) || !s.remaining) {
             resetMutationSeat(slot);
             return;
         }
@@ -306,7 +306,7 @@
 
     void mutationRupture(int slot,Vec2 centre,unsigned pressure,int bat) {
         auto& p=s.players[slot];
-        if(p.diver!=Diver::Rook || s.phase!=RunPhase::Combat)return;
+        if(p.diver!=Diver::Rook || !combatActive(s))return;
         if(bat>=0)launchScrap(slot,bat,pressure);
         if(installed(p,Mutation::Foundry) && s.remaining>0) {
             // A refunded power can arrive before the fuse burns down. Vent
@@ -321,7 +321,7 @@
     template<class T>
     void mutationVolley(int slot,int first,Vec2 end,const std::array<T,MaxEnemies>& struck) {
         const auto& p=s.players[slot];
-        if(p.diver!=Diver::Sable || s.phase!=RunPhase::Combat || !s.remaining)return;
+        if(p.diver!=Diver::Sable || !combatActive(s) || !s.remaining)return;
         if(installed(p,Mutation::Recall)) {
             // Embed at the deepest impact, or at the clipped muzzle ray's
             // endpoint on a miss. The fixed pin survives its victim's death.
@@ -368,12 +368,32 @@
         mutationVolley(slot,first,end,pellets);
     }
 
+    // One impact point per volley, even when all three Trident bolts land.
+    // A lethal hit leaves its satellite at the actual point of contact.
+    void mutationSatellite(int slot,Vec2 point) {
+        const auto& p=s.players[slot];
+        if(!installed(p,Mutation::Satellite) || !combatActive(s) || !s.remaining)return;
+        moteCue(slot,SpellCue::Nova,point,point);
+        for(int i=0;i<s.enemyCount;++i) {
+            const auto& e=s.enemies[i];
+            if(e.hp>0 && lengthSq(e.pos-point)<=squared(2.65f+e.radius) && map.clearSegment(point,e.pos))
+                mutationHit(slot,i,52.f,p.element,point,.22f);
+        }
+    }
+
+    void mutationEclipse(int slot,Vec2 point,float radius,unsigned stars) {
+        const auto& p=s.players[slot];
+        if(!stars || !installed(p,Mutation::Eclipse) || !combatActive(s) || !s.remaining)return;
+        moteCue(slot,SpellCue::Nova,point,point);
+        motePull(point,radius+2.5f,3.f);
+    }
+
     void mutationStep(int slot,const Input& input) {
         auto& p=s.players[slot];
         if(scrapLock[slot] || scrapFlights[slot].body)advanceScrap(slot);
         if(!p.pinTicks)return;
         auto& armed=armedMutations[slot];
-        if(!living(p) || s.phase!=RunPhase::Combat || !s.remaining || !installed(p,armed.kind)) {
+        if(!living(p) || !combatActive(s) || !s.remaining || !installed(p,armed.kind)) {
             resetMutationSeat(slot);
             return;
         }

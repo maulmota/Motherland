@@ -1,4 +1,4 @@
-// Shared interventions in the four works. The salvage crew has moved in
+// Shared interventions in the works. The salvage crew has moved in
 // wherever a roof or a truck bed survived. The cut canvas, paired tusks and
 // serrated chopper borrow materials from the Raider, never its glowing eye.
 namespace salvagers {
@@ -18,7 +18,7 @@ void bedroll(Shop& a,const Frame& f,float r,C cloth) {
 
 // The tarp is tensioned at two poles. Alternate gores fold down sharply
 // into the valley. Draw the faded fork insignia on the same fabric facets.
-void leanTo(Shop& a,const Frame& f,float h,C cloth,bool torn) {
+void leanTo(Shop& a,const Frame& f,float h,C cloth,bool torn,bool snow) {
     constexpr float x0=-1.28f,x1=.31f;
     const float left=h*.84f,right=h;
     for(float x:{x0,x1}) {
@@ -44,6 +44,17 @@ void leanTo(Shop& a,const Frame& f,float h,C cloth,bool torn) {
         for(int j=0;j<3;++j) {
             if(torn && i==6 && j==2)continue;
             a.geo.quad(prev[j],prev[j+1],next[j+1],next[j],panel);
+        }
+        if(snow) {
+            // Wind pins a wedge of powder to the back of the shelter and
+            // pushes a broken lip over the crest, leaving the insignia free.
+            const V seam{0,.034f,0};
+            const V snowLeft=lerp3(prev[1],prev[0],.41f+.21f*std::sin(2.f*(i-1)))+seam;
+            const V snowRight=lerp3(next[1],next[0],.41f+.21f*std::sin(2.f*i))+seam;
+            const Mat light{ink(0xd9effd),0,Surface::Sand},shade{ink(0x92b0c9),0,Surface::Sand};
+            a.geo.quad(snowLeft,prev[1]+seam,next[1]+seam,snowRight,shade,light,light,shade);
+            a.geo.quad(prev[1]+seam,lerp3(prev[1],prev[2],.13f),lerp3(next[1],next[2],.13f),
+                       next[1]+seam,light,shade,shade,light);
         }
         if(i==3 || i==5) {
             // Wrap each fang over the crease. A single triangle bridging
@@ -169,7 +180,7 @@ bool camp(Shop& a,const Map& map,const Prop& p,const Frame& base,float w,float d
         a.box(base,{0,.171f,s*(.5f*d-.108f)},{w-.36f,.102f,.113f},alloy(rust));
         a.box(base,{.36f*w*s,.22f,s*(.5f*d-.107f)},{.31f,.049f,.127f},alloy(brass));
     }
-    leanTo(a,base,h,cloth,plan==2);
+    leanTo(a,base,h,cloth,plan==2,themeFor(map.seed)==Theme::Frost);
     if(!cache) {
         // A rack of stolen signal poles on the extra half metre at the back.
         for(int j=0;j<3;++j) {
@@ -286,7 +297,8 @@ Crossing crossing(const Map& map,int room) {
 
 void pier(Shop& a,const Map& m,Vec2 p,Theme t,float h,C lamp,C paint) {
     const auto f=towardsCamera(p);
-    const float y=t==Theme::Brine?-.43f:surface(m,p)==Tile::Pit?-3.18f:-.26f;
+    const float y=t==Theme::Brine?-.43f:t==Theme::Rain?FloodWaterY-.11f:
+                  surface(m,p)==Tile::Pit?-3.18f:-.26f;
     a.cone(f,{0,y,0},{0,.33f,0},.417f,.32f,alloy(steelBlue),8);
     a.rod(f,{0,.292f,0},{0,.444f,0},.337f,alloy(paint),8);
     a.cone(f,{0,.403f,0},{0,h,0},.137f,.064f,alloy(steel),6);
@@ -307,6 +319,27 @@ void pier(Shop& a,const Map& m,Vec2 p,Theme t,float h,C lamp,C paint) {
             a.plaque(f,{-.017f,.49f+.097f*j,.23f},j%3?.103f:.217f,.039f,glow(lamp,.94f));
         a.rod(head,{-.312f,0,0},{.312f,0,0},.091f,alloy(rust),6);
         for(float s:{-1.f,1.f})a.rod(head,{s*.23f,0,0},{s*.23f,.22f,0},.073f,alloy(zinc),6);
+    } else if(t==Theme::Frost) {
+        // Heated insulator combs keep the high line out of the ice.
+        a.box(head,{0,0,0},{.723f,.159f,.227f},alloy(paint));
+        for(float s:{-1.f,1.f}) {
+            a.rod(head,{0,-.54f,0},{s*.29f,-.073f,0},.033f,alloy(zinc),4,false);
+            for(int j=0;j<3;++j)
+                a.rod(head,{s*.23f,.076f*j,0},{s*.23f,.076f*j+.051f,0},.088f,
+                      j==2?glow(lamp,1.33f):alloy(steelBlue),6);
+        }
+        a.hull(head,{0,.098f,0},{.38f,.098f,.242f},.056f,Mat(ink(0xd9ecfa),0,Surface::Sand));
+        for(int j=0;j<4;++j) {
+            const float x=-.31f+.102f*j;
+            a.cone(head,{x,.011f,.114f},{x,-a.n.range(.13f,.39f),.136f},.046f,0,glass(signalIce,.09f),5);
+        }
+    } else if(t==Theme::Rain) {
+        // High-water ruler with an illuminated last-safe-stop bar.
+        a.box(f,{0,.53f,.176f},{.229f,1.41f,.128f},alloy(paint));
+        for(int j=0;j<12;++j)
+            a.plaque(f,{-.024f,.103f*j-.079f,.245f},j%4?.071f:.163f,.041f,alloy(tar));
+        a.box(head,{0,-.061f,0},{.55f,.174f,.254f},alloy(steelBlue));
+        a.plaque(head,{0,-.061f,.13f},.476f,.076f,glow(lamp,1.57f));
     } else {
         const bool ship=t==Theme::Graveyard;
         a.box(head,{0,-.031f,0},{.669f,.135f,.174f},alloy(paint));
@@ -343,8 +376,9 @@ void pennant(Shop& a,Frame f) {
 }
 
 void connect(Builder& b,Theme t) {
-    constexpr C lamps[]{cyan,ink(0x22e6cd),gold,ink(0xd2f642)};
-    constexpr C coats[]{brass,ink(0xd26c32),ink(0xbf9758),ink(0xb1a74f)};
+    constexpr C lamps[]{cyan,ink(0x22e6cd),gold,ink(0xd2f642),heater,floodLamp};
+    constexpr C coats[]{brass,ink(0xd26c32),ink(0xbf9758),ink(0xb1a74f),polarPaint,ferryPaint};
+    static_assert(std::size(lamps)==themeCount && std::size(coats)==themeCount);
     const C lamp=lamps[unsigned(t)],paint=coats[unsigned(t)];
     for(int r=0;r<RoomCount-1;++r) {
         const Crossing link=crossing(b.m,r);

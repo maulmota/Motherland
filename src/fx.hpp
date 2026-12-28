@@ -30,9 +30,9 @@ public:
     void update(const State&, float dt, int localPlayer = 0);
     // Appends geometry. The additive pass is two-sided, depth-tested, no depth writes.
     // Optional smoke uses alpha compositing before the additive pass.
-    // Ultimates and Trigger releases retain their event-time anchors. Shields,
-    // active curses, mutation pins and the local Sable mark come from each
-    // current snapshot. Lower detail retains contact shapes and timing.
+    // Attacks retain their event-time anchors. Mote's channel retargets on
+    // each confirmed pulse. Frost shells track enemy IDs and salvage follows
+    // its original recipient. Lower detail retains contact shapes and timing.
     void draw(Geo& opaque, Geo& additive, std::vector<Light>& lights, Vector3 viewDir,
               Geo* smoke = nullptr, bool high = true) const;
     // Dimensionless impulse envelope [0,1]. Scale by user camera comfort settings.

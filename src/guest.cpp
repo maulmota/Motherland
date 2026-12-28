@@ -49,7 +49,9 @@ float phaseAt(float phase, float duration, float elapsed) {
 // FX builds ribbons from consecutive poses. Small clock corrections must never
 // rewind the same swing and cause another ribbon to be emitted.
 bool sameMove(const Player& a, const Player& b) {
-    return a.active && b.active && a.diver == b.diver && a.action == b.action && a.combo == b.combo && a.element == b.element;
+    return a.active && b.active && a.diver == b.diver && a.action == b.action &&
+           a.combo == b.combo && a.element == b.element &&
+           (a.diver != Diver::Mote || a.castingUltimate == b.castingUltimate);
 }
 
 template<class T, std::size_t N>
@@ -298,6 +300,11 @@ struct GuestView::Impl {
         if (!mobile(p)) return;
         const auto& a = w.a.players[slot];
         const auto& b = w.b.players[slot];
+        // Keep the blink endpoint. Interpolating between the two packets
+        // straddling that tick would visibly drag the hero back to takeoff.
+        if (p.diver == Diver::Mote && (p.action == Action::Dash ||
+            (a.action == Action::Dash && a.phase < moteBlinkPhase) ||
+            b.dashCd > a.dashCd + .1f)) return; // a lost packet can hide the entire blink
         if (mobile(a) && mobile(b) && a.diver == p.diver && b.diver == p.diver && dist(a.pos, p.pos) < 5.f) {
             p.pos = w.position(map, a.pos, b.pos, p.vel, PlayerRadius);
             p.stride = w.stride(a.stride, b.stride, length(p.vel), HeroStride);
@@ -365,8 +372,11 @@ struct GuestView::Impl {
     Vec2 substep(const Player& p, const Map& map, float seconds) const {
         if (seconds == 0 || p.action == Action::Idle) return p.pos;
         if (p.action == Action::Dash && p.duration > .001f) {
+            // The blink is one discrete, collision-tested command. A
+            // fractional draw must never advance or undo that command.
+            if (p.diver == Diver::Mote) return p.pos;
             const float phase = phaseAt(p.phase, p.duration, seconds);
-            return map.move(p.pos, dir(p.yaw) * dashTravel(p.diver, p.phase, phase), PlayerRadius);
+            return map.move(p.pos,dashOffset(map,p,p.phase,phase),PlayerRadius);
         }
         return map.move(p.pos, limited(p.vel * seconds, .24f), PlayerRadius);
     }
@@ -436,7 +446,7 @@ struct GuestView::Impl {
             p.stride = wrap(body.stride + (p.action == Action::Dash ? 0.f : length(body.vel) * fraction), HeroStride);
             if (walking(p.action)) {
                 const Input& input = intent(steps - 1).input;
-                const float heading = p.diver != Diver::Sable && lengthSq(input.move) > .001f ? yaw(input.move) : input.aim;
+                const float heading = !diverRanged(p.diver) && lengthSq(input.move) > .001f ? yaw(input.move) : input.aim;
                 p.yaw = continuous ? locomotion::face(body.yaw, heading, fraction) : heading;
             }
         } else if (stalled) {
@@ -453,8 +463,9 @@ struct GuestView::Impl {
             const float start = p.phase;
             p.phase = phaseAt(start, p.duration, elapsed);
             Vec2 delta = p.vel * elapsed;
-            if (p.action == Action::Dash) delta = dir(p.yaw) * dashTravel(p.diver, start, p.phase);
-            goal = map.move(base, limited(delta, 2.65f), PlayerRadius);
+            if (p.action == Action::Dash) delta = dashOffset(map,p,start,p.phase);
+            const bool blink = p.diver == Diver::Mote && p.action == Action::Dash;
+            goal = map.move(base,blink ? delta : limited(delta, 2.65f),PlayerRadius);
         }
 
         tracking = true;
@@ -462,6 +473,10 @@ struct GuestView::Impl {
             p.pos = goal;
             return;
         }
+        // The crossing is voluntary motion. Easing the whole displacement
+        // as an ACK correction would drag the caster through the blink.
+        if (p.diver == Diver::Mote && p.action == Action::Dash && p.phase >= moteBlinkPhase &&
+            (old.action != Action::Dash || old.phase < moteBlinkPhase)) motion = goal-old.pos;
         if (!walking(p.action) && sameMove(old,p)) p.phase = std::max(p.phase,old.phase);
         const bool dash = p.action == Action::Dash && !steps;
         const Vec2 moved = map.move(old.pos, motion, PlayerRadius);

@@ -136,7 +136,10 @@ void clock(const Canvas& c,const State& s,float x,float y,bool stopped) {
     const unsigned span=heatInterval(s.difficulty),next=nextTrace(s);
     const bool paused=stopped || !tracing(s);
     const Color color=!span?jade:level>=5?life:level>=3?copper:amber;
-    c.tag(clockTime(s.grid.ticks),x+73,y,26,ivory,.2f,1,78);
+    c.tag(clockTime(s.runTicks),x+73,y-8,26,ivory,.2f,1,83);
+    c.tag(format("THREAT %u",clockRank(s)),x+74,y+15,17,amber,.2f,1,83);
+    c.box(x-7,y+28,81,2,tint(silver,.38f));
+    c.box(x-7,y+28,81*float(s.runTicks%clockRankTicks)/clockRankTicks,2,amber);
     c.line(x+92,y-12,x+86,y+12,2,dim);
     c.tag(span?format("TRACE %d/%d",level,maxHeat):"TRACE OFF",x+103,y-9,21,color,.4f);
     const auto readout=!span?"STORY":!next?"MAX":paused?"PAUSED":format("+1 IN %us",next);
@@ -254,10 +257,10 @@ std::string consequence(const State& s,int road) {
     if(next==level)return "Trace is already full.";
     std::string line;
     if(!finalRoad)line=format(roster(s)>1?"+%d base foes per wave. ":"+%d foes per wave. ",bonus);
-    if(!traceLanes(s.depth,level,s.difficulty) && traceLanes(s.depth,next,s.difficulty))
+    if(!traceLanes(clockRank(s),level,s.difficulty) && traceLanes(clockRank(s),next,s.difficulty))
         line+="Boss can fire beams.";
-    else if((!traceCross(s.depth,level,1) && traceCross(s.depth,next,1)) ||
-            (!traceCross(s.depth,level,2) && traceCross(s.depth,next,2)))
+    else if((!traceCross(clockRank(s),level,1) && traceCross(clockRank(s),next,1)) ||
+            (!traceCross(clockRank(s),level,2) && traceCross(clockRank(s),next,2)))
         line+="Boss can cross beams.";
     else if(finalRoad)line="Guards can enter in phase 2.";
     else if(level<eliteTrace && next==eliteTrace)line+="One more elite possible.";

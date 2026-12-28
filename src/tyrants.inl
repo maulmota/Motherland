@@ -201,7 +201,7 @@
         const int extra=preview ? 0 : e.stage+int(s.siege);
         const float cap=preview ? 11.f : s.siege ? 27.f : 23.f;
         const float damage=std::min(preview ? 6.f : s.siege ? 17.f : 14.f,
-                                    cap/districtDamage(s.depth,s.difficulty));
+                                    cap/(float(threatDamage(s))*.01f));
         float windup=1.15f;
         Element element=Element::Fire;
         switch (s.tyrant) {

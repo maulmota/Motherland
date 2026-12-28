@@ -176,7 +176,7 @@ struct Targets {
 // replace the caller between any two decisions.
 inline int focusIndex(const State& s) {
     const auto& order=s.focusOrder;
-    if(s.phase!=RunPhase::Combat || !order.target || !order.ticks ||
+    if(!combatActive(s) || !order.target || !order.ticks ||
        order.ticks>focusTicks || !human(s,int(order.owner)-1))return -1;
     for(int i=0;i<s.enemyCount;++i) {
         const auto& e=s.enemies[i];
@@ -185,11 +185,11 @@ inline int focusIndex(const State& s) {
     return -1;
 }
 
-// Rook screens the crew, Vesper cuts in from a flank and Sable interrupts
-// distant specialists. A warning aimed at any human outweighs routine DPS.
+// Rook screens the crew, Vesper flanks, Sable interrupts shooters and
+// Mote controls attackers closing in on the team.
 inline Targets watch(const State& s,const Map& map,int slot,int focus) {
     const auto& p=s.players[slot];
-    const bool rook=p.diver==Diver::Rook, rifle=p.diver==Diver::Sable;
+    const bool rook=p.diver==Diver::Rook, ranged=diverRanged(p.diver);
     // Apply the bounty only to target selection. It cannot wake an idle
     // crew, override a human call or extend the formation's leash.
     if(focus<0)focus=pilot_detail::visibleCaptain(s,map,p);
@@ -222,29 +222,29 @@ inline Targets watch(const State& s,const Map& map,int slot,int focus) {
                gap<=p.reach+3.2f && map.clearSegment(e.pos,h.pos))danger=true;
             // Leave an ordinary finishing blow in reach of a healthy
             // melee partner. A wall, windup or marked target breaks cover.
-            if(rifle && h.diver!=Diver::Sable && h.hp>h.maxHp*.5f &&
+            if(ranged && !diverRanged(h.diver) && h.hp>h.maxHp*.5f &&
                range<h.reach+e.radius+.75f && e.hp<(h.diver==Diver::Rook?80.f:42.f) &&
                map.clearSegment(h.pos,e.pos))covered=true;
         }
         // Let the human choose how deep to push. Don't chase a detached
         // enemy across the arena once it has disengaged from the team.
         if(focus>=0 && !called && !danger)continue;
-        if(!called && !danger && close>(rook?7.f:rifle?14.f:10.f) && !marked && gap>3.f)continue;
+        if(!called && !danger && close>(rook?7.f:ranged?14.f:10.f) && !marked && gap>3.f)continue;
         const bool bounty=s.street.phase==StreetPhase::Active && e.id && e.id==s.street.target;
         const bool urgent=called || danger || marked || s.call.marks(e.id) || pilot_detail::priority(e) || bounty;
         if(covered && !urgent)continue;
         t.visible[i]=true;
         if(gap<=5.f)++t.pack;
-        const bool shooter=e.kind==EnemyKind::Gunner || e.kind==EnemyKind::Drone ||
-                           e.kind==EnemyKind::Hexer || e.kind==EnemyKind::Spitter;
-        float cost=gap*(rifle?.5f:1.f)+close*(rook?.65f:.16f);
+        const bool shooter=pilot_detail::artillery(e.kind) || e.kind==EnemyKind::Hexer || e.kind==EnemyKind::Spitter;
+        float cost=gap*(ranged?.5f:1.f)+close*(rook?.65f:.16f);
         if(close<3.f)cost-=rook?5.f:3.f;
         if(marked)cost-=rook?5.f:4.f;
-        if(bounty)cost-=rifle?4.f:1.5f;
-        if(s.call.marks(e.id))cost-=rifle?9.f:rook?1.f:5.f;
-        if(rifle && shooter)cost-=2.7f;
-        if(rifle && p.focus && p.focus==e.id && p.tempo>0)cost-=2.f;
-        if(!rook && !rifle && e.kind==EnemyKind::Warden)cost-=1.5f;
+        if(bounty)cost-=ranged?4.f:1.5f;
+        if(s.call.marks(e.id))cost-=ranged?9.f:rook?1.f:5.f;
+        if(p.diver==Diver::Sable && shooter)cost-=2.7f;
+        if(p.diver==Diver::Sable && p.focus && p.focus==e.id && p.tempo>0)cost-=2.f;
+        if(p.diver==Diver::Vesper && e.kind==EnemyKind::Warden)cost-=1.5f;
+        if(p.diver==Diver::Mote && gap<=p.reach && pilot_detail::threateningAlly(s,p,e))cost-=3.f;
         if((danger && !peeling) || (danger==peeling && cost<best)) {
             best=cost;t.enemy=i;t.urgent=urgent;peeling=danger;
         }
@@ -271,14 +271,20 @@ inline Burst teamBurst(const State& s,const Map& map,int slot,int lead,int focus
                (dist(a.pos,room.center)<room.radius && dist(b.pos,room.center)<room.radius);
     };
     int owner=-1,ticks=0;
-    bool preparing=false;
+    bool preparing=false,recovering=false;
     for(int i=0;i<MaxPlayers;++i)if(human(s,i)) {
         const auto& h=s.players[i];
-        if(h.castingUltimate && together(h,s.players[slot]))preparing=true;
+        if(together(h,s.players[slot])){
+            const bool released=h.action==Action::Cast && h.phase>=diverCastPhase(h.diver);
+            preparing|=h.castingUltimate && !released;
+            recovering|=released;
+        }
         if(h.linkTicks>ticks && h.linkTicks<=linkWindowTicks){owner=i;ticks=h.linkTicks;}
     }
     // A second human already winding up gets first claim on the link.
-    if(preparing || owner<0 || !together(s.players[owner],s.players[slot]))return {preparing};
+    // Mote can keep steering after release. Answer that first pulse, then
+    // hold any other meters until the human's recovery has finished.
+    if(preparing || owner<0 || !together(s.players[owner],s.players[slot]))return {preparing || recovering};
     Burst answer{true};
     for(int i=0;i<MaxPlayers;++i)if(bot(s,i)) {
         const auto& q=s.players[i];
@@ -315,7 +321,7 @@ inline Input fight(const State& s,const Map& map,int slot,int lead,int focus,boo
         in=escort(s,map,slot,lead);
         if(focus>=0 && map.clearSegment(leader.pos,s.enemies[focus].pos))
             in.move=approach(map.pathWaypoint(p.pos,leader.pos)-p.pos);
-        if(p.diver==Diver::Sable && !freeHands(p))in.aim=p.yaw;
+        if(diverRanged(p.diver) && !freeHands(p))in.aim=p.yaw;
         pilot_detail::evade(s,map,p,side(dir(p.yaw)),in);
         return in;
     }
@@ -323,7 +329,7 @@ inline Input fight(const State& s,const Map& map,int slot,int lead,int focus,boo
     const float gap=dist(e.pos,p.pos)-e.radius;
     const Vec2 to=lengthSq(e.pos-p.pos)>.001f ? normalized(e.pos-p.pos) : dir(p.yaw);
     const Vec2 flank=side(to)*(slot%2?-1.f:1.f);
-    const bool rook=p.diver==Diver::Rook, rifle=p.diver==Diver::Sable;
+    const bool rook=p.diver==Diver::Rook, rifle=p.diver==Diver::Sable, mage=p.diver==Diver::Mote;
     const bool hurt=p.hp<p.maxHp*.62f;
     const bool heavy=pilot_detail::heavy(e.kind);
     const float reach=p.reach-(rifle && p.alternate ? 4.f:0.f);
@@ -340,18 +346,21 @@ inline Input fight(const State& s,const Map& map,int slot,int lead,int focus,boo
     in.element=std::int8_t(hurt ? Element::Corruption : rook ? Element::Fire : Element::Arc);
     in.attack=ready && gap<=reach;
 
-    if(rifle) {
-        // Curse the next target for the crew and reposition between
-        // three-shot bursts. A charged lance and urgent saves take priority.
-        if(!s.call.marks(e.id))in.element=std::int8_t(Element::Corruption);
-        if(p.combo==2 && p.chain>TickDt && !t.urgent)in.attack=false;
-        const float keep=p.alternate?3.f:6.f;
-        in.cast=(ready || contact) && canCast && charged && gap<=p.reach+1.4f;
-        const bool lance=in.cast || (p.action==Action::Cast && !p.castingUltimate && p.charge);
-        const bool pierce=p.action==Action::Attack ? p.combo==2 : p.chain>0 && p.combo==1;
-        if(lance || pierce)
-            in.aim=yaw(pilot_detail::lineOfFire(s,p,t.visible,to,lance?p.reach+2.f:reach,
-                                                 lance?.54f+.15f*p.charge:.38f).axis);
+    if(rifle || mage) {
+        const float keep=mage ? (p.alternate ? 3.9f : 5.35f) : p.alternate?3.f:6.f;
+        if(mage)pilot_detail::staff(s,map,p,e,t.visible,to,ready,contact,in);
+        else {
+            // Curse the next target for the crew and reposition between
+            // three-shot bursts. A charged lance and urgent saves take priority.
+            if(!s.call.marks(e.id))in.element=std::int8_t(Element::Corruption);
+            if(p.combo==2 && p.chain>TickDt && !t.urgent)in.attack=false;
+            in.cast=(ready || contact) && canCast && charged && gap<=p.reach+1.4f;
+            const bool lance=in.cast || (p.action==Action::Cast && !p.castingUltimate && p.charge);
+            const bool pierce=p.action==Action::Attack ? p.combo==2 : p.chain>0 && p.combo==1;
+            if(lance || pierce)
+                in.aim=yaw(pilot_detail::lineOfFire(s,p,t.visible,to,lance?p.reach+2.f:reach,
+                                                     lance?.54f+.15f*p.charge:.38f).axis);
+        }
         if(gap>keep+2.2f || !map.clearSegment(p.pos,e.pos,.38f))
             in.move=approach(map.pathWaypoint(p.pos,e.pos)-p.pos);
         else {
@@ -398,11 +407,12 @@ inline Input fight(const State& s,const Map& map,int slot,int lead,int focus,boo
     if(!reserved && ready && p.ultimate>=100.f)pilot_detail::ultimate(s,p,t.visible,to,in);
     if(!in.dash && !in.ultimate) {
         const auto pull=leader.pos-p.pos;
-        const float limit=focus>=0?16.f:rook?5.f:rifle?7.f:8.f;
+        const float limit=focus>=0?16.f:rook?5.f:(rifle || mage)?7.f:8.f;
         in.move+=normalized(pull)*std::clamp((length(pull)-limit)*.5f,0.f,1.35f);
         in.move=capped(in.move+spacing(s,slot));
     }
     pilot_detail::evade(s,map,p,flank,in);
+    if(pilot_detail::needsEscapeRoute(s,p,t.pack))pilot_detail::kite(s,map,p,t.visible,in,&leader);
     if(relays && beamCircuit(s))pilot_detail::bait(s,map,slot,in);
     if(in.cast || in.dash || in.ultimate)in.attack=false;
     in.move=capped(in.move);
@@ -439,8 +449,9 @@ inline Input companionInput(const State& s,const Map& map,int slot,int captain) 
     }
     const int focus=focusIndex(s);
     if(focus>=0)engaged=int(s.focusOrder.owner)-1;
-    if(s.phase==RunPhase::Combat && engaged>=0)lead=engaged;
-    const bool standby=s.phase==RunPhase::Combat && engaged<0;
+    const bool patrol=s.phase==RunPhase::Travel && s.remaining>0;
+    if(combatActive(s) && engaged>=0)lead=engaged;
+    const bool standby=combatActive(s) && engaged<0;
     const int casualty=rescueTarget(s,map,slot,standby?-1:lead);
     if(casualty>=0)return rescue(s,map,slot,casualty);
     if(lead<0) {
@@ -448,8 +459,11 @@ inline Input companionInput(const State& s,const Map& map,int slot,int captain) 
         rest.aim=p.yaw;
         return rest;
     }
-    if(s.phase==RunPhase::Travel)return escort(s,map,slot,lead);
-    if(s.phase!=RunPhase::Combat)return {};
+    // Even under fire, keep a designated helper at a live terminal and
+    // follow the crew through the exit instead of chasing stragglers.
+    if(s.phase==RunPhase::Travel && (!patrol || s.grid.rallyTicks || assisting(s,map,slot)))
+        return escort(s,map,slot,lead);
+    if(!combatActive(s))return {};
     const auto burst=teamBurst(s,map,slot,standby?-1:lead,focus);
     if(burst.response.ultimate || burst.response.dash)return burst.response;
     // Standing within 2.5 m revives a diver even without a button press.
@@ -459,6 +473,7 @@ inline Input companionInput(const State& s,const Map& map,int slot,int captain) 
     if(!standby)in=fight(s,map,slot,lead,focus,burst.reserved);
     else if(dist(p.pos,s.players[lead].pos)>5.f)in=escort(s,map,slot,lead);
     else {in.move=spacing(s,slot,true);in.aim=p.yaw;}
+    if(patrol && standby)pilot_detail::evade(s,map,p,side(dir(p.yaw)),in);
     if(p.castingUltimate && p.diver==Diver::Sable && !p.altUltimate())in.aim=p.yaw;
     return in;
 }

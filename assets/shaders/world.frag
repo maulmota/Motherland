@@ -11,7 +11,7 @@ uniform vec3 viewAxis;
 uniform vec3 center;
 uniform vec3 focus;
 uniform vec3 sunlight;
-uniform int climate; // 0 Salt, 1 Brineworks, 2 Glass Reach, 3 Iron Wake
+uniform int climate; // 0 Salt, 1 Brineworks, 2 Glass Reach, 3 Iron Wake, 4 Rime Array, 5 Floodline
 uniform vec3 keyLight;
 uniform vec3 skyLight;
 uniform vec3 bounceLight;
@@ -110,6 +110,33 @@ vec2 tidalSlope(vec2 q,out float foam){
     return slope+.46*delta*ring*(1.-progress);
 }
 
+// A moving pair of crests in a jittered cell. Both crests die inside that
+// cell so even the small wavelets need no neighbourhood search. The signed
+// gradient refracts the mirror. The crest catches sky even on the low path.
+vec3 raindrop(vec2 q,float rate){
+    vec2 cell=floor(q);
+    float t=seconds*rate+hash(cell+23.7);
+    vec2 key=cell+floor(t)*vec2(13.3,5.1);
+    vec2 delta=fract(q)-(.33+.34*vec2(hash(key),hash(key+7.1)));
+    float age=fract(t);
+    float r=length(delta);
+    float front=r-(.019+age*.293);
+    float crest=1.-smoothstep(.003,.032,abs(front));
+    float back=1.-smoothstep(.0,.039,abs(front+.057));
+    float life=smoothstep(.0,.091,age)*(1.-smoothstep(.19,1.,age));
+    vec2 slope=delta/max(.018,r)*(crest-.68*back);
+    return vec3(slope,crest+.29*back)*life;
+}
+vec3 stormSurface(vec2 p){
+    vec3 drop=raindrop(1.14*p,1.61);
+    if(high==1){
+        mat2 rot=mat2(.6,.8,-.8,.6);
+        vec3 fine=raindrop(1.93*rot*p+3.58,2.17);
+        drop+=.67*vec3(fine.xy*rot,fine.z);
+    }
+    return drop;
+}
+
 void main(){
     if(mode==4){
         // Draw the local suit once, without surrounding bodies. Only occluded
@@ -170,16 +197,34 @@ void main(){
     bool floorFace=N.y>.7 && world.y<.21 && world.y>-.6;
     bool wettable=floorFace && (id==1||id==3||id==4||id==6);
     float rough=id==4?.28:id==6?.15:id==7?.91:.59;
-    float sandCover=id==2 ? 1. : ((mode==0 && floorFace)?1.-color.a:0.);
+    // The monsoon deck stores its surveyed basin depth in road alpha.
+    float sandCover=id==2 ? 1. : ((mode==0 && floorFace && climate!=5)?1.-color.a:0.);
+    float powder=0.;
     float wet=0.;
     vec2 wave=vec2(0.);
     float grit=.4;
     vec2 uv=world.xz;
     // Only horizontal below-deck glass identifies a canal. Rain-wet deck
     // glass and the vertical faces of sluices retain their own materials.
-    bool water=climate==1 && mode==0 && id==6 && emit<.06 && N.y>.98 && world.y>-.405 && world.y<-.345;
+    bool pool=mode==0 && id==6 && emit<.06 && N.y>.98;
+    bool canal=pool && climate==1 && world.y>-.405 && world.y<-.345;
+    bool flood=pool && climate==5 && abs(world.y+.285)<.01;
+    bool water=canal || flood;
     vec3 coat=vec3(0.);
-    if(water){
+    if(flood){
+        // Wind shears the sunken lower street. Its reflection plane follows
+        // FloodWaterY from atmosphere.hpp, below the walkable pavement.
+        vec3 rings=stormSurface(uv);
+        float current=noise(uv*vec2(1.31,3.92)+vec2(-.81,.41)*seconds)-.5;
+        float chop=sin(dot(uv,vec2(6.3,-3.6))-2.78*seconds+3.2*current);
+        wave=vec2(.092,-.048)*chop+vec2(.36,.52)*current+.54*rings.xy;
+        wet=1.;
+        rough=.156;
+        grit=.28;
+        N=normalize(N+vec3(wave.x,0.,wave.y)*.28);
+        albedo*=.36;
+        coat=vec3(.003,.008,.023)*(.87+current)+vec3(.021,.046,.081)*rings.z;
+    }else if(canal){
         float foam;
         wave=tidalSlope(uv,foam);
         wet=1.;
@@ -210,7 +255,57 @@ void main(){
             vec2 g=vec2(texture(gritMap,gritUV).r-coarse,texture(gritMap,gritUV.yx).r-fine);
             N=normalize(N+vec3(g.x,0.,g.y)*.6);
         }
-        if(sandCover>.01){
+        bool rime=climate==4 && (id==2 || (id==1 && floorFace));
+        if(rime){
+            // Snow depth comes from the ploughed road mesh. Break the broad
+            // interpolated boundary into tongues running downwind (+X,-Z).
+            // The two deposits have separate edges, with older blue ice
+            // exposed on the scoured side of the brighter wind slab.
+            vec2 wind=mat2(.909,.417,-.417,.909)*surfaceUV;
+            float bank=noise(wind*vec2(.42,1.36)+vec2(.41,.83)*stain);
+            float flutes=noise(wind*vec2(1.09,4.31)+vec2(.61,1.73)*bank);
+            float chips=noise(wind*vec2(3.84,9.52)+vec2(.94*flutes,2.11*bank+.53*flutes));
+            float cut=sandCover-.474+.37*(bank-.5)+.234*(flutes-.5)+.142*(chips-.5)+.31*(grit-.32);
+            float hard=smoothstep(.28,.71,.54*bank+.24*chips+.22*scar);
+            float width=.024+.087*(1.-hard)+min(.052,.48*fwidth(cut));
+            powder=mix(smoothstep(-.286,.261,cut),smoothstep(-width,width,cut),.35+.51*hard);
+            float toe=1.-smoothstep(.008,.134,abs(cut+.067));
+            float lip=(1.-smoothstep(.013,.102,abs(cut-.063)))*hard;
+            float drift=sandCover-.82+.66*(bank-.5)+.584*(flutes-.5)+.182*(chips-.5)+.21*(fine-.32);
+            float crust=smoothstep(-.153,.108,drift);
+            float ledge=(1.-smoothstep(.009,.128,abs(drift-.036)))*(.54+.46*hard);
+            // Give the crests a light-facing slope and a short lee shadow.
+            // Differentiate a world-space relief so the light stays locked
+            // to the material as the camera pans or zooms.
+            // Keep the height independent of the antialiased colour mask.
+            // Its derivatives must not depend on fwidth above.
+            float pile=smoothstep(-.14,.13,cut);
+            float relief=pile*(.019+.011*crust+.005*ledge+.006*lip+.008*(chips-.5));
+            vec3 displaced=world+vec3(0.,relief,0.);
+            vec3 slope=cross(dFdx(displaced),dFdy(displaced));
+            slope*=inversesqrt(max(1.e-14,dot(slope,slope)));
+            if(dot(slope,N)<0.)slope=-slope;
+            N=normalize(mix(N,slope,.71*smoothstep(.43,.83,N.y)));
+            float polish=smoothstep(.28,.78,.55*bank+.31*flutes+.14*stain);
+            // Compress the pavement value continuously. The aggregate
+            // remains visible beneath the polished, locally fractured ice.
+            vec3 ice=albedo/(1.+albedo/(vec3(.19,.276,.374)*(.81+.36*scar)));
+            ice*=vec3(.86,.958,1.)*(.95+.16*polish-.216*toe);
+            float seam=abs(.69*flutes+.31*bank-.49);
+            float splinter=(1.-smoothstep(.003,.048,seam))*smoothstep(.49,.81,chips);
+            ice+=vec3(.037,.074,.098)*splinter*smoothstep(.072,.37,sandCover);
+            vec3 oldSnow=mix(vec3(.364,.524,.681),pigment,.38);
+            vec3 snow=mix(oldSnow,vec3(.667,.798,.904),.58*crust);
+            snow*=.858+.141*bank+.158*(chips-.5)+.94*(grit-.32)+.13*ledge+.23*lip;
+            albedo=mix(ice,snow,powder);
+            // A frozen film has no scrolling wave normal. Small facets pick
+            // up the sky and practical lights only through gaps in the snow.
+            wet=(1.-powder)*(.071+.294*polish);
+            rough=mix(.49-.316*polish,.884,powder);
+            wave=vec2(grit-.32,fine-.32)*.34;
+            float fleck=smoothstep(.461,.595,grit+.129*(chips-.5));
+            coat+=vec3(.032,.059,.086)*fleck*(.34+.66*powder);
+        }else if(sandCover>.01){
             vec2 sand=rot*surfaceUV;
             float drift=noise(sand*vec2(1.5,.83));
             float ridge=sin(31.*sand.x+9.*drift+4.1*stain);
@@ -232,12 +327,29 @@ void main(){
                 coat+=vec3(.22,.16,.075)*dune*smoothstep(.53,.75,grit)*max(0.,ripple);
             }
         }
-        if(wettable){
+        if(wettable && climate==5){
+            // A dark rain film joins much smoother standing water. The
+            // irregular meniscus crosses tile and chunk seams continuously.
+            float depth=id==1?color.a:.29;
+            float basin=depth+.17*(stain-.69)+.31*(.32-grit)+.13*(scar-.56);
+            float fill=smoothstep(.394,.557,basin);
+            float rim=1.-smoothstep(.0,.052,abs(basin-.449));
+            wet=.19+.81*fill;
+            rough=mix(.435,.111,fill);
+            vec3 rings=stormSurface(uv)*(.11+.89*fill);
+            vec2 grain=vec2(grit-.32,fine-.35);
+            wave=grain*mix(.81,.19,fill)+.49*rings.xy;
+            N=normalize(mix(N,vec3(0.,1.,0.),.86*fill)+vec3(wave.x,0.,wave.y)*.24);
+            albedo*=.86-.59*fill;
+            coat+=vec3(.006,.013,.029)*fill*(.65+.67*stain);
+            coat+=vec3(.024,.043,.072)*(rings.z+.31*rim);
+        }else if(wettable && !rime){
             float basins=noise(.395*rot*uv)+.46*noise(.91*uv)+.19*noise(uv*4.2);
             float coverage=smoothstep(.847,1.095,basins+.26*(.34-grit)+.06*(.4-coarse));
             if(climate==1)coverage=.21+.79*smoothstep(.58,.956,basins+.16*(.34-grit));
             if(climate==2)coverage*=id==6?1.:.63;
             if(climate==3)coverage=smoothstep(.776,1.08,basins+.32*(scar-.52));
+            if(climate==4)coverage=.055+.39*coverage;
             wet=(.045+.955*coverage)*(id==3?.55:1.)*(1.-smoothstep(.0,.67,sandCover));
             rough=mix(.82,.099,wet);
             float micro=noise(uv*vec2(6.,10.)+vec2(seconds*.05,0.))-.5;
@@ -245,6 +357,13 @@ void main(){
             vec2 slope=vec2(dFdx(coarse),dFdy(coarse));
             N=normalize(N+vec3(wave.x+1.8*slope.x,0.,wave.y+1.8*slope.y)*mix(.34,.14,wet));
             albedo*=1.-.52*wet;
+        }
+        if(climate==5 && !wettable && (id==4 || id==6)){
+            // Runoff beads streak vertically down the enamel and glazing.
+            float streak=noise(surfaceUV*vec2(17.,.94)+vec2(.33*stain,seconds*.81));
+            float runoff=smoothstep(.49,.91,streak)*(1.-abs(N.y));
+            rough=mix(rough,.104,runoff);
+            coat+=vec3(.006,.014,.03)*runoff;
         }
         if(climate==1 && id==4){
             // A narrow line of dry salt remains above wet, pitted steel.
@@ -327,7 +446,7 @@ void main(){
     if(id==9){ outColor=vec4(max(.04,emit)*albedo,1.); return; }
     float sky=clamp(.52+.48*N.y,0.,1.);
     // Separate the suit's fill from the district key. Preserve the weapon
-    // palette, party markings and hostile telegraphs across all four skies.
+    // palette, party markings and hostile telegraphs across the districts.
     float response=mode==1?.23:1.;
     vec3 ambient=mix(vec3(.014,.013,.018),mix(vec3(.040,.059,.085),skyLight,response),sky);
     float nDotL=max(0.,dot(N,sunlight));
@@ -345,6 +464,8 @@ void main(){
     radiance+=albedo*(ambient+moon*nDotL)+moon*spec*(.022+.062*gloss);
     // Indirect light bounced from the district's southern structures.
     radiance+=mix(vec3(.075,.028,.013),bounceLight,response)*max(0.,dot(N,vec3(.09,.13,.98)))*albedo;
+    // The snow bank stays below the luminous source during a flash.
+    vec3 scatterColor=albedo*(1.-.44*powder);
     for(int i=0;i<lightCount;i++){
         vec3 d=lightPos[i].xyz-world;
         float dd=dot(d,d);
@@ -365,7 +486,7 @@ void main(){
         float peak=pow(halfway,10.+gloss*gloss*95.);
         vec3 hue=lightRGB[i].rgb;
         float hot=.045+.18*gloss*gloss+wet*.39;
-        vec3 scattered=albedo*(.028+diffuse*1.19);
+        vec3 scattered=scatterColor*(.028+diffuse*1.19);
         if(id==8 && mode==1){
             float wrap=clamp((dot(N,L)+.33)*.75,0.,1.);
             scattered+=albedo*vec3(.37,.082,.064)*(wrap-.67*diffuse);

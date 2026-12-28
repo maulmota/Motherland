@@ -22,7 +22,8 @@ GROUP = ("build", "compat", "mode", "difficulty", "depth")
 OUTCOMES = ("cleared", "defeat", "abandoned", "restarted", "disconnected", "in_progress", "exit")
 KINDS = ("street", "sweep", "survival", "bounty", "boss")
 HP = ("hpIn", "hpOut", "maxHp", "lostHp", "gainedHp")
-OBSERVED = ("minHp", "lastHit", "lastElement")
+OBSERVED = ("minHp", "lastHit", "lastElement", "itemsIn", "itemsOut", "threat")
+GEAR = ("entryItems", "runTicks", "skippedSectors", "roadTicks", "roadKills", "roadPeak")
 COUNTS = ("ticks", "kills", "teamKills", "peak", "humans", "bots", "lowTicks", "heals",
           "downs", "revives", "hitsTaken", "swings", "dashes", "casts", "ultimates",
           "sparks", "firebursts", "rifts")
@@ -114,11 +115,22 @@ def validate(row, name):
         label(card)
         integer(rank, 1)
 
+    if "items" in row:
+        require(isinstance(row["items"], dict) and len(row["items"]) <= 24)
+        for name, copies in row["items"].items():
+            label(name)
+            integer(copies, 1, 65535)
+        for field in GEAR:
+            integer(row[field])
+        integer(row["skippedSectors"], 0, 4)
+        require(row.get("lootFocus", "Any") in ("Any", "Hunt", "Tempo", "Brawl"))
+        require(type(row["roadDefeat"]) is bool)
+        require(not row["roadDefeat"] or row["outcome"] == "defeat")
     require(isinstance(row["segments"], list) and isinstance(row["drafts"], list))
     completed = set()
     for s in row["segments"]:
         integer(s["sector"], 1, 5)
-        require(s["kind"] in KINDS and s["result"] in ("cleared", "defeat", "incomplete"))
+        require(s["kind"] in KINDS and s["result"] in ("cleared", "defeat", "incomplete", "skipped"))
         if s["boss"] != "":
             label(s["boss"])
         if s["result"] != "incomplete":
@@ -129,6 +141,9 @@ def validate(row, name):
             require(row["outcome"] == "defeat")
         for key in COUNTS:
             integer(s[key])
+        for key in ("itemsIn", "itemsOut", "threat"):
+            if key in s:
+                integer(s[key])
         for key in (*HP, "avgPingMs", "peakPingMs", "minHp", "lastHit"):
             if key in ("minHp", "lastHit") and key not in s:
                 continue
@@ -261,7 +276,7 @@ def group_summary(key, rows):
     redraws = automatic = unobserved = 0
     for row in clean:
         for s in row["segments"]:
-            if s["result"] != "incomplete":
+            if s["result"] in ("defeat", "cleared"):
                 encounters[s["sector"], s["kind"], s["boss"]].append(s)
         seen = set()
         for hand in row["drafts"]:
@@ -309,6 +324,16 @@ def group_summary(key, rows):
             elif c["picked"] * 4 >= c["offered"] * 3:
                 item["review"] = "frequently picked"
         picks.append(item)
+    # An item at extraction may have dropped during the killing blow.
+    # Count ownership only. It cannot be credited for the player's survival.
+    with_items = [r for r in clean if "items" in r]
+    if with_items:
+        result["salvage"] = dict(
+            samples=len(with_items),
+            earlyCalls=sum(r["skippedSectors"] > 0 for r in with_items),
+            roadDefeats=sum(r["roadDefeat"] for r in with_items),
+            roadKills=sum(r["roadKills"] for r in with_items),
+            earned=sum(max(0, sum(r["items"].values()) - r["entryItems"]) for r in with_items))
     result.update(sectors=sectors, cards=picks, redraws=redraws, automatic=automatic, unobserved=unobserved)
     return result
 
@@ -321,9 +346,15 @@ def recent_district(row):
               "partial", "resumes", "excluded", "siege", "reactor", "risk", "mutation",
               "fused", "scrap", "ranks")
     detail = {key: row[key] for key in fields}
+    if "items" in row:
+        detail.update({k: row[k] for k in (*GEAR, "items", "roadDefeat")})
+        if "lootFocus" in row:
+            detail["lootFocus"] = row["lootFocus"]
     detail["segments"] = [{k: s[k] for k in ("sector", "kind", "boss", "result", *HP, *COUNTS, *OBSERVED) if k in s}
                           for s in row["segments"]]
     detail["failedEncounter"] = next((encounter(s) for s in row["segments"] if s["result"] == "defeat"), None)
+    if detail.get("roadDefeat"):
+        detail["failedEncounter"] = "Road patrol"
     detail["drafts"] = [{k: h[k] for k in ("sector", "offers", "picked", "rank", "redrawn",
                                            "automatic", "offerRanks") if k in h}
                         for h in row["drafts"]]
@@ -382,6 +413,12 @@ def show_district(r):
         note = " (partial, excluded)"
     print(f"  {context(r)}  {r['district']}  {r['hero']} / {r['weapon']}  {r['outcome']}{note}")
     parts = r["segments"]
+    if "items" in r:
+        found = ", ".join(f"{item} x{n}" for item, n in sorted(r["items"].items())) or "none"
+        print(f"    Run clock {duration(r['runTicks'])}  skipped sectors {r['skippedSectors']}"
+              f"  road {duration(r['roadTicks'])} / {r['roadKills']} team kills")
+        focus = f"   Focus {r['lootFocus']}" if "lootFocus" in r else ""
+        print(f"    Items {r['entryItems']} -> {sum(r['items'].values())}{focus}  {found}")
     if r["outcome"] == "defeat":
         print(f"    Failed encounter  {r['failedEncounter'] or 'unrecorded'}")
     picks = [choice(h) for h in r["drafts"]]

@@ -30,7 +30,7 @@ inline Vec2 normalized(Vec2 v) { const float d = length(v); return d > 1e-6f ? v
 inline Vec2 dir(float yaw) { return {std::cos(yaw), std::sin(yaw)}; }
 inline float yaw(Vec2 v) { return std::atan2(v.z, v.x); }
 
-inline constexpr int MapSize = 112;
+inline constexpr int MapSize = 152;
 inline constexpr int RoomCount = 5;
 enum class Tile : std::uint8_t { Void, Sand, Asphalt, Concrete, Metal, Pit, Ruin, Block };
 constexpr bool isFloor(Tile tile) {
@@ -58,8 +58,10 @@ struct Map {
     std::vector<Prop> props;
     std::uint32_t seed{};
 
-    std::array<std::vector<Vec2>, RoomCount-1> roads; // Main road centerlines, in traversal order.
-    std::array<Room,RoomCount-1> sites{}; // Optional detours from rooms[i] to rooms[i+1].
+    // Ordered, even-length polylines. The midpoint of each central segment
+    // clears a four metre radius for a fight away from the room triggers.
+    std::array<std::vector<Vec2>, RoomCount-1> roads;
+    std::array<Room,RoomCount-1> sites{}; // Both straight legs to rooms[i] and rooms[i+1] clear 2 m.
     constexpr Tile tile(int x, int z) const {
         return x >= 0 && z >= 0 && x < MapSize && z < MapSize ? tiles[z*MapSize+x] : Tile::Void;
     }

@@ -44,6 +44,12 @@ void reach(Sim& sim,const Map& map,RunPhase phase){
 
 void recruitment(){
     auto map=generateMap(seed);
+    for(int lead=0;lead<diverCount;++lead)for(int ally=0;ally<diverCount-1;++ally){
+        Sim squad(map,Diver(lead));
+        squad.setBots(1,ally);
+        assert(squad.state.players[3].diver==diverPartner(Diver(lead),ally));
+        assert(squad.state.players[3].diver!=Diver(lead));
+    }
     for(int lead=0;lead<3;++lead)for(bool other:{false,true}){
         const auto wanted=Diver((lead+(other?2:1))%3);
         const auto reserve=Diver((lead+(other?1:2))%3);

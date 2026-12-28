@@ -184,7 +184,7 @@ void addressAndKey() {
     CHECK(!client.join("127.0.0.1", host.port(), ""));
     CHECK(!client.join("127.0.0.1", host.port(), "punctuation!"));
     CHECK(!client.join("127.0.0.1", host.port(), std::string(25, 'A')));
-    CHECK(!client.join("127.0.0.1", host.port(), host.key(), static_cast<Diver>(3)));
+    CHECK(!client.join("127.0.0.1", host.port(), host.key(), static_cast<Diver>(diverCount)));
     CHECK(!client.join("127.0.0.1", host.port(), host.key(), static_cast<Diver>(255)));
     CHECK(!client.join("127.0.0.1", host.port(), host.key(), Diver::Rook, true, 4));
     CHECK(!client.join("127.0.0.1", host.port(), host.key(), Diver::Sable, false, 255));
@@ -256,6 +256,8 @@ void party() {
         input.cast = i == 0; input.dash = i == 1; input.cycle = i == 2;
         input.element = static_cast<std::int8_t>(i);
         input.choice = static_cast<std::int8_t>(5 - i);
+        input.summon=i==2;
+        input.lootFocus=static_cast<std::int8_t>(i+1);
         input.ultimate = i == 1;
         input.deal = static_cast<std::uint8_t>(4 + i);
         guests[i].submit(input);
@@ -268,6 +270,8 @@ void party() {
         CHECK(action.attack && action.interact && action.choice == 5 - i && action.element == i);
         CHECK(action.ultimate == (i == 1) && !action.proceed && action.deal == 4 + i);
         const auto held = host.input(i + 1);
+        CHECK(action.lootFocus==i+1 && action.summon==(i==2));
+        CHECK(held.lootFocus==i+1 && held.summon==(i==2));
         CHECK(held.attack && held.interact && !held.cast && !held.dash && !held.cycle && held.choice == -1 && held.element == -1);
         CHECK(!held.ultimate && !held.proceed && !held.deal);
     }
@@ -293,7 +297,9 @@ void party() {
     guests[0].submit(invalid);
     invalid.deal = 0; invalid.choice = 0;
     guests[0].submit(invalid);
-    CHECK(guests[0].stats().rejected == 10 && guests[0].submitted() == 1);
+    invalid={};invalid.lootFocus=4;guests[0].submit(invalid);
+    invalid.lootFocus=-2;guests[0].submit(invalid);
+    CHECK(guests[0].stats().rejected == 12 && guests[0].submitted() == 1);
     std::this_thread::sleep_for(325ms);
     CHECK(!host.input(1).attack && !host.input(2).interact && !host.input(3).cycle);
     Input tap;
@@ -739,18 +745,23 @@ void snapshotFlags() {
     raidSnapshot();
     state.grid={};
     state.phase=RunPhase::Travel;
+    state.focusOrder={state.enemies[1].id,2,focusTicks};
     raidSnapshot();
+    state.focusOrder={};
     // Solo is determined by active players, even for a sparse seat assignment.
     state.players = {};
     state.players[guest.slot()].active = true;
     state.tick += 3;
     state.phase = RunPhase::Travel;
     state.grid = {state.tick, 0, Drive::None, false, raidHoldTicks, 2};
+    state.patrolTicks=183;
+    state.summonTicks=89;
     host.publish(state);
     State solo{};
     WAIT(guest.receive(solo));
     checkGrid(solo, state);
     CHECK(terminalHoldTicks(solo) == raidHoldTicks);
+    CHECK(solo.patrolTicks==state.patrolTicks && solo.summonTicks==89 && !solo.skipped);
 }
 
 // Both relay orders must decode consistently with the guardian shield,
@@ -869,7 +880,7 @@ void failedSnapshot() {
         auto state = example();
         if (bad == 0) state.players[0].maxHp = std::numeric_limits<float>::quiet_NaN();
         if (bad == 1) state.eventCount = MaxEvents + 1;
-        if (bad == 2) state.players[1].diver = static_cast<Diver>(3);
+        if (bad == 2) state.players[1].diver = static_cast<Diver>(diverCount);
         if (bad == 3) state.players[2].charge = 4;
         if (bad == 4) state.events[0].kind = static_cast<EventKind>(255);
         if (bad == 5) state.events[0] = {EventKind::Rail, Element::Fire, {}, {}, 1.f, -1};
@@ -884,7 +895,7 @@ void failedSnapshot() {
         if (bad == 14) state.enemies[0].kind = static_cast<EnemyKind>(255);
         if (bad == 15) state.events[1] = {EventKind::Ultimate, Element::Arc, {}, {}, 5.f, -1, 1u};
         if (bad == 16) state.events[1] = {EventKind::Ultimate, Element::Arc, {}, {}, 0.f, 1, 0u};
-        if (bad == 17) state.events[1] = {EventKind::Ultimate, Element::Arc, {}, {}, 5.f, 1, 6u};
+        if (bad == 17) state.events[1] = {EventKind::Ultimate, Element::Arc, {}, {}, 5.f, 1, 8u};
         if (bad == 18) state.kills = -1;
         if (bad == 19) state.players[2].level = -1;
         if (bad == 20) state.players[1].combo = -1;
@@ -896,9 +907,9 @@ void failedSnapshot() {
         if (bad == 26) state.players[3].shield = -1;
         if (bad == 27) state.players[1].tempo = 11;
         if (bad == 28) state.players[0].afflictions[2] = 11;
-        if (bad == 29) state.difficulty = static_cast<Difficulty>(5);
-        if (bad == 30) state.bossForm = static_cast<BossForm>(4);
-        if (bad == 31) state.enemies[1].bossForm = static_cast<BossForm>(4);
+        if (bad == 29) state.difficulty = static_cast<Difficulty>(difficultyCount);
+        if (bad == 30) state.bossForm = static_cast<BossForm>(bossFormCount);
+        if (bad == 31) state.enemies[1].bossForm = static_cast<BossForm>(bossFormCount);
         if (bad == 32) state.enemies[0].affix = static_cast<Affix>(5);
         if (bad == 33) state.waveTotal = 256;
         if (bad == 34) state.reinforcements = 65536;
@@ -1036,7 +1047,7 @@ void failedSnapshot() {
             if (bad == 122) order.ticks = focusTicks + 1;
             if (bad == 123) { state.bots = 4; order.owner = 3; }
             if (bad == 124) state.players[1].active = false;
-            if (bad == 125) state.phase = RunPhase::Travel;
+            if (bad == 125) state.phase = RunPhase::Choice;
             if (bad == 126) target.hp = 0;
             if (bad == 127) target.action = EnemyAction::Dead;
             if (bad == 128) ++order.target;
@@ -1124,7 +1135,10 @@ void combat(Diver hostDiver, Diver guestDiver) {
             CHECK(got.kind == sent.kind && got.element == sent.element && got.slot == sent.slot && got.id == sent.id);
             CHECK(got.value == sent.value && dist(got.to, sent.to) < .006f && dist(got.from, sent.from) < .006f);
             if (got.slot != 1) continue;
-            if (guestDiver == Diver::Sable) {
+            if (guestDiver == Diver::Mote) {
+                cast |= got.kind == EventKind::Cast;
+                attack |= got.kind == EventKind::Spell && got.value < 2;
+            } else if (guestDiver == Diver::Sable) {
                 cast |= got.kind == EventKind::Rail && got.value >= 2.f;
                 attack |= got.kind == EventKind::Rail && got.value < 2.f;
             } else {
@@ -1343,7 +1357,7 @@ void spawnReplay() {
         auto& body = s.enemies[i];
         body = {};
         body.id = 0xffff0000u + i;
-        body.kind = EnemyKind(i % (int(EnemyKind::Hexer) + 1));
+        body.kind = EnemyKind(i % enemyKindCount);
         body.pos = {-.401f * i, .123f * i};
         body.hp = body.maxHp = 100;
         body.radius = .75f;
@@ -2103,9 +2117,9 @@ void packetLimits() {
     state.depth = 0xFFFFFFFFu;
     state.kills = std::numeric_limits<int>::max();
     state.grid = {0xFFFFFFFFu, 15, Drive::Vortex, false, 0, 0, 1800, rallyDuration, maxTraceTicks};
-    state.difficulty = Difficulty::Insane;
-    state.call = {CallPhase::Calling, baseId, BanditCall::duration, 108};
-    state.reinforcements = 744 + 108;
+    state.difficulty = Difficulty::InsaneIII;
+    state.call = {CallPhase::Calling, baseId, BanditCall::duration, 180};
+    state.reinforcements = 1240 + 180;
     state.bossForm = BossForm::Guardian;
     state.tyrant = Tyrant::Mimic;
     state.street = {StreetKind::Convoy, StreetPhase::Active, 65535, 65535, 65534, baseId, {1, 2}, {3, 4}};
@@ -2152,7 +2166,7 @@ void packetLimits() {
     WAIT(viewer.receive(received));
     CHECK(!hop.dropServer && viewer.stats().repairedSnapshots == 1);
     CHECK(received.enemyCount == MaxEnemies && received.enemies.back().id == baseId + 100 + MaxEnemies - 1);
-    CHECK(received.call.strength == 108 && received.reinforcements == 852);
+    CHECK(received.call.strength == 180 && received.reinforcements == 1420);
     CHECK(received.bossForm == state.bossForm);
     for (int i = 0; i < 3; ++i)
         CHECK(received.enemies[i].kind == EnemyKind::Boss && received.enemies[i].bossForm == state.bossForm);
@@ -2777,7 +2791,7 @@ void offerAuthority() {
     struct Malformed { std::uint8_t buttons, selection, card; };
     constexpr Malformed malformed[]{
         {0, 4, 0},     // Missing route pulse.
-        {32, 64, 0},   // Reserved selection bit.
+        {32, 128, 0},  // Reserved selection bit.
         {32, 8, 0},    // Orphan purchase.
         {128, 8, 0},   // Missing proceed pulse.
         {160, 8, 1},   // Two owners for one purchase.
@@ -2897,13 +2911,20 @@ void deployment() {
     CHECK(host.roster() == 15);
     State view{};
     for (const auto difficulty : {Difficulty::Story, Difficulty::Standard,
-                                  Difficulty::Onslaught, Difficulty::Cataclysm, Difficulty::Insane}) {
+                                  Difficulty::Onslaught, Difficulty::Cataclysm, Difficulty::Insane,
+                                  Difficulty::InsaneII, Difficulty::InsaneIII}) {
         const auto map = generateMap(24017u + static_cast<unsigned>(difficulty));
         for (const auto depth : {1u, 1001u}) {
             Sim sim(map, Diver::Vesper, false, depth, map.seed, 0, difficulty);
             sim.setRoster(host.roster(), 0, host.party(), host.alternates());
             auto& state = sim.state;
             CHECK(state.difficulty == difficulty && state.enemyCount > 0);
+            state.arsenal=255;
+            for(auto& p:state.players){
+                p.items.copies.fill(4242);
+                p.items.spent=true;p.items.last=ItemId::Husk;
+                p.items.received=state.runTicks;
+            }
             const auto check = [&] {
                 host.publish(state);
                 CHECK(host.hosting() && !host.stats().encodeFailures);
@@ -2915,6 +2936,13 @@ void deployment() {
                         for (const auto& p : view.players) CHECK(boonTotal(p) == totalBoonRanks);
                     }
                     CHECK(view.difficulty == difficulty && view.bossForm == state.bossForm);
+                    CHECK(view.runTicks == state.runTicks && view.arsenal == 255);
+                    for(int pi=0;pi<MaxPlayers;++pi){
+                        const auto& bag=view.players[pi].items;
+                        CHECK(bag.copies==state.players[pi].items.copies);
+                        const auto& sentBag=state.players[pi].items;
+                        CHECK(bag.spent && bag.last==sentBag.last && bag.received==sentBag.received);
+                    }
                     CHECK(view.enemyCount == state.enemyCount && view.reinforcements == state.reinforcements);
                     CHECK(view.wave == state.wave && view.waveTotal == state.waveTotal);
                     for (int i = 0; i < view.enemyCount; ++i) {
@@ -2933,16 +2961,16 @@ void deployment() {
             WAIT(host.stats().commandsReceived == before + guests.size());
             for (int i = 0; i < 3; ++i) sim.step({});
             check();
-            if (difficulty == Difficulty::Insane) {
+            if (waveMultiplier(difficulty) > 1) {
                 // Cross the final threshold with an acknowledged street
-                // baseline. All three guardians must arrive in one delta.
+                // baseline. Every guardian must arrive in one delta.
                 state.phase = RunPhase::Travel;
                 state.room = RoomCount - 1;
                 state.wave = state.enemyCount = state.remaining = state.reinforcements = 0;
                 for (auto& p : state.players) p.pos = map.rooms.back().center;
                 for (int i = 0; i < 3; ++i) sim.step({});
-                CHECK(state.enemyCount == 3);
-                for (int i = 0; i < 3; ++i)
+                CHECK(state.enemyCount == waveMultiplier(difficulty));
+                for (int i = 0; i < waveMultiplier(difficulty); ++i)
                     CHECK(state.enemies[i].kind == EnemyKind::Boss && state.enemies[i].bossForm == state.bossForm);
                 const auto deltas = host.stats().deltaSnapshots;
                 check();
@@ -2952,7 +2980,7 @@ void deployment() {
         }
     }
     CHECK(host.stats().deltaSnapshots >= 2 * difficultyCount * guests.size());
-    std::cout << "Deployment: all five difficulties at depths 1 and 1001, four-player opening states and deltas.\n";
+    std::cout << "Deployment: all seven difficulties at depths 1 and 1001, four-player opening states and deltas.\n";
 }
 
 void crowdRecovery() {
@@ -2966,7 +2994,7 @@ void crowdRecovery() {
     auto state = crowd(15);
     state.difficulty = Difficulty::Cataclysm;
     state.grid = {70002, 0b0001, Drive::Mortar, true, 0, 0, 0, 0, maxTraceTicks};
-    state.bossForm = BossForm::Obelisk;
+    state.bossForm = BossForm::Whiteout;
     state.call = {CallPhase::Calling, 70002, BanditCall::duration, 36};
     state.wave = state.waveTotal = 255;
     state.reinforcements = 65535;
@@ -2974,7 +3002,7 @@ void crowdRecovery() {
     state.enemies[1].kind = EnemyKind::Warden;
     state.enemies[1].affix = Affix::Rupture;
     state.enemies[2].kind = EnemyKind::Hexer;
-    state.enemies[3].bossForm = BossForm::Widow;
+    state.enemies[3].bossForm = BossForm::Maelstrom;
     state.events[0] = {EventKind::Trigger, Element::Arc, {}, {}, 31, 1, 57u};
     auto& p = state.players[1];
     p.redrawn = true;
@@ -3001,7 +3029,7 @@ void crowdRecovery() {
     CHECK(view.call.marks(70002) && view.call.ticks == BanditCall::duration && view.call.strength == 36);
     CHECK(view.difficulty == state.difficulty && view.bossForm == state.bossForm);
     CHECK(view.enemies[1].kind == EnemyKind::Warden && view.enemies[1].affix == Affix::Rupture);
-    CHECK(view.enemies[2].kind == EnemyKind::Hexer && view.enemies[3].bossForm == BossForm::Widow);
+    CHECK(view.enemies[2].kind == EnemyKind::Hexer && view.enemies[3].bossForm == BossForm::Maelstrom);
     CHECK(view.events[0].kind == EventKind::Trigger && view.events[0].value == 31);
     const auto& r = view.players[1];
     CHECK(r.shield == p.shield && r.trait == p.trait && r.tempo == p.tempo && r.risk == p.risk);
@@ -3903,6 +3931,7 @@ void expedition() {
 }
 
 void ultimatePlayback() {
+    constexpr Party heroes{Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote};
     Net host;
     std::array<Net, MaxPlayers> guests;
     const auto map = generateMap(24017);
@@ -3913,7 +3942,7 @@ void ultimatePlayback() {
             for (auto& g : guests) g.poll();
         };
         for (int i = 0; i < MaxPlayers; ++i) {
-            CHECK(guests[i].join("127.0.0.1", host.port(), host.key(), mixed[i], variant, swaps[i]));
+            CHECK(guests[i].join("127.0.0.1", host.port(), host.key(), heroes[i], variant, swaps[i]));
             WAIT(guests[i].connected());
         }
         Sim sim(map);
@@ -3946,7 +3975,8 @@ void ultimatePlayback() {
                     const auto& p = view.players[i];
                     CHECK(p.tune == swaps[i] && p.castingUltimate == sim.state.players[i].castingUltimate);
                     if (p.castingUltimate) {
-                        CHECK(p.action == Action::Cast && !(seen[g.slot()] & (1u << i)));
+                        // Mote remains in Cast through the last pulse of the channel.
+                        CHECK(p.action == Action::Cast && (p.diver==Diver::Mote || !(seen[g.slot()] & (1u << i))));
                         windups[g.slot()] |= 1u << i;
                     }
                 }
@@ -3954,9 +3984,10 @@ void ultimatePlayback() {
                     const auto& e = view.events[i];
                     if (e.kind != EventKind::Ultimate) continue;
                     CHECK(e.slot >= 0 && e.slot < MaxPlayers && e.value > 0);
-                    CHECK(e.id == unsigned(mixed[e.slot])*2u + unsigned(variant != bool(swaps[e.slot] & 2)));
+                    CHECK(e.id == unsigned(heroes[e.slot])*2u + unsigned(variant != bool(swaps[e.slot] & 2)));
                     const auto bit = 1u << e.slot;
-                    CHECK(!view.players[e.slot].castingUltimate && (windups[g.slot()] & bit));
+                    CHECK((view.players[e.slot].diver==Diver::Mote || !view.players[e.slot].castingUltimate) &&
+                          (windups[g.slot()] & bit));
                     CHECK(!(seen[g.slot()] & bit));
                     seen[g.slot()] |= bit;
                 }
@@ -3967,7 +3998,7 @@ void ultimatePlayback() {
             g.close();
         }
     }
-    std::cout << "Ultimates: all six abilities released in four-seat sessions and decoded once by each guest.\n";
+    std::cout << "Ultimates: all eight abilities released in four-seat sessions and decoded once by each guest.\n";
 }
 
 void nextDistrict(bool dedicated) {
@@ -4010,14 +4041,21 @@ void nextDistrict(bool dedicated) {
                 CHECK(p.tune == swaps[j] && !p.castingUltimate);
                 CHECK(p.risk == state.players[j].risk && p.renown == state.players[j].renown);
                 CHECK(p.boons == state.players[j].boons && p.ultimate == state.players[j].ultimate);
+                CHECK(p.items.copies == state.players[j].items.copies && p.items.last == state.players[j].items.last);
+                CHECK(p.items.focus==state.players[j].items.focus);
+                CHECK(view.runTicks==state.runTicks && view.arsenal==state.arsenal);
+                CHECK(view.summonTicks==state.summonTicks && view.skipped==state.skipped);
             }
         }
     };
+    state.summonTicks=69;
+    state.players[1].items.focus=LootFocus::Brawl;
     synchronize();
-    // Prepare three completed districts without relying on combat balance.
+    state.summonTicks=0;
+    // Prepare one circuit of every district without relying on combat balance.
     // Exercise the real Sim::nextDistrict in place, as the game and server do.
     unsigned visited = 1u << unsigned(themeFor(state.seed));
-    for (std::uint32_t step = 1; step <= 3; ++step) {
+    for (std::uint32_t step = 1; step < themeCount; ++step) {
         const auto epoch = authority.epoch();
         // Fast-forward the encounters but run the real draft and rank logic.
         for (int sector = 0; sector < RoomCount - 1; ++sector) {
@@ -4036,7 +4074,13 @@ void nextDistrict(bool dedicated) {
         state.eventCount = 1;
         state.events[0] = {EventKind::Victory};
         state.tick += 100;
+        state.room=RoomCount-1;
+        state.skipped=std::uint8_t(1+(step%4));
         for (auto& p : state.players) {
+            p.items.focus=LootFocus((step+unsigned(&p-state.players.data()))%4);
+            p.items.copies[step]=std::uint16_t(step*7);
+            p.items.last=ItemId(step);
+            p.items.received=state.runTicks;
             p.renown = 100 * step; // isolate carry from reward tuning
             p.redrawn = true;
             p.risk = int(step) - 1;
@@ -4054,6 +4098,8 @@ void nextDistrict(bool dedicated) {
         visited |= 1u << unsigned(themeFor(state.seed));
         for (int i = 0; i < MaxPlayers; ++i) {
             const auto& p = state.players[i];
+            CHECK(p.items.copies[step]==step*7);
+            CHECK(p.items.focus==LootFocus((step+unsigned(i))%4));
             CHECK(p.renown == 100 * step && p.ultimate == 72.5f && p.risk == -1);
             CHECK(p.boons == picked[i].boons && p.bonusRanks == picked[i].bonusRanks && !p.redrawn);
         }
@@ -4061,9 +4107,9 @@ void nextDistrict(bool dedicated) {
         CHECK(authority.epoch() != epoch && !authority.input(first).proceed);
         CHECK(!peers[first].submitted() && !peers[first].acknowledged());
     }
-    CHECK(visited == 15 && authority.stats().rejected == 0);
+    CHECK(visited == (1u<<themeCount)-1 && authority.stats().rejected == 0);
     std::cout << "District handoff: " << (dedicated ? "dedicated" : "player host")
-              << ", all four themes, both loadouts and four active seats.\n";
+              << ", all six themes, both loadouts and four active seats.\n";
 }
 
 // Real dedicated-server handoff. Play one full district, leave three seats
@@ -4613,6 +4659,7 @@ int main(int argc, char** argv) {
         combat(Diver::Vesper, Diver::Vesper);
         combat(Diver::Rook, Diver::Sable);
         combat(Diver::Sable, Diver::Rook);
+        combat(Diver::Sable, Diver::Mote);
         lossRecovery();
         routeCalls();
         raidChannel();

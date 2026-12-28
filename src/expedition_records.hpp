@@ -12,7 +12,7 @@ struct Best {
     bool operator==(const Best&) const = default;
 };
 struct Table {
-    static constexpr unsigned divers=3, perDiver=difficultyCount*MaxPlayers;
+    static constexpr unsigned divers=diverCount, perDiver=difficultyCount*MaxPlayers;
     std::array<Best,divers*perDiver> best{};
     std::array<std::uint16_t,divers*2> pairs{};
     bool operator==(const Table&) const = default;

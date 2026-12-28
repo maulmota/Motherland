@@ -1,5 +1,6 @@
 #include "run_history.hpp"
 #include "expedition.hpp"
+#include "run_clock.hpp"
 #include <bit>
 #include <cmath>
 #include <ctime>
@@ -69,7 +70,8 @@ struct Encounter {
     int sector{},peak{},peakBosses{},peakElites{},kills{},teamKills{};
     int downs{},revives{},heals{},cells{},caches{},hitsTaken{};
     int swings{},dashes{},casts{},ultimates{},sparks{},firebursts{},rifts{},assists{},lifelines{};
-    int peakPing{},reactor{},ranks{};
+    int peakPing{},reactor{},ranks{},itemsIn{},itemsOut{};
+    unsigned threat{};
     int lastElement{-1};
     float hpIn{},hpOut{},minHp{},maxHp{},lostHp{},gainedHp{},lastHit{};
     Tick ticks{},lowTicks{},pingTicks{},readyTicks{};
@@ -85,6 +87,8 @@ struct Encounter {
         else if(sector==RoomCount)boss=s.tyrant==Tyrant::None?bossName(themeFor(s.seed),s.bossForm):tyrantName(s.tyrant);
         hpIn=hpOut=minHp=p.hp;maxHp=p.maxHp;
         reactor=p.reactor;ranks=boonTotal(p);
+        itemsIn=itemsOut=itemTotal(p);
+        threat=clockRank(s);
         pressure(s);
     }
     void pressure(const State& s) {
@@ -142,7 +146,7 @@ struct Encounter {
         // damage text to HP loss or count a revived teammate's kills.
         kills+=std::max(0,p.kills-before.kills);
         teamKills+=std::max(0,s.kills-priorKills);
-        hpOut=p.hp;maxHp=p.maxHp;
+        hpOut=p.hp;maxHp=p.maxHp;itemsOut=itemTotal(p);
         minHp=std::min(minHp,p.hp);
         lostHp+=std::max(0.f,before.hp-p.hp);
         gainedHp+=std::max(0.f,p.hp-before.hp);
@@ -169,6 +173,7 @@ struct Encounter {
          <<",\"swings\":"<<swings<<",\"dashes\":"<<dashes<<",\"casts\":"<<casts<<",\"ultimates\":"<<ultimates
          <<",\"ultimateReadyTicks\":"<<readyTicks<<",\"ranksAtStart\":"<<ranks<<",\"reactorAtStart\":"<<reactor
          <<",\"sparks\":"<<sparks<<",\"firebursts\":"<<firebursts<<",\"rifts\":"<<rifts
+         <<",\"itemsIn\":"<<itemsIn<<",\"itemsOut\":"<<itemsOut<<",\"threat\":"<<threat
          <<",\"assists\":"<<assists<<",\"lifelines\":"<<lifelines
          <<",\"avgPingMs\":"<<(pingTicks?(pingWeight+pingTicks/2)/pingTicks:0)<<",\"peakPingMs\":"<<peakPing<<"}";
     }
@@ -204,6 +209,9 @@ struct RunHistory::District {
     Difficulty difficulty{};
     bool siege{},partial{},sealed{},fighting{};
     int resumes{},entryKills{},entryTeamKills{},lastKills{},room{};
+    Tick runTicks{},roadTicks{};
+    int entryItems{},roadKills{},roadPeak{},skipped{};
+    bool onRoad{},roadDefeat{};
     Player prior{};
     std::array<Encounter,2*RoomCount-1> segments{};
     // One hand per non-boss sector plus a single redraw in this district.
@@ -217,6 +225,7 @@ struct RunHistory::District {
         seed(s.seed),runSeed(s.runSeed),difficulty(s.difficulty),siege(s.siege),
         partial(s.grid.ticks>0 || resume || (depth>1 && !previous)),resumes(resume?1:0),
         entryKills(s.players[slot].kills),entryTeamKills(s.kills) {
+        entryItems=itemTotal(s.players[slot]);
         baseline(s,slot);
         if(s.phase==RunPhase::Combat)beginFight(s,slot);
         // Spectating an already completed run is not a playtest.
@@ -226,6 +235,8 @@ struct RunHistory::District {
     void baseline(const State& s,int slot) {
         party.update(s);
         prior=s.players[slot];room=s.room;
+        runTicks=s.runTicks;skipped=int(s.skipped);onRoad=s.phase==RunPhase::Travel;
+        if(onRoad)roadPeak=std::max(roadPeak,s.remaining);
         lastTick=s.tick;lastLive=s.grid.ticks;lastKills=s.kills;
         raids=s.grid.taken;choiceTicks=s.grid.choiceTicks;
     }
@@ -284,6 +295,11 @@ struct RunHistory::District {
         }
         const Tick dt=s.grid.ticks-lastLive;
         elapsed+=dt;
+        if(onRoad) {
+            roadTicks+=dt;
+            roadKills+=std::max(0,s.kills-lastKills);
+            roadDefeat=s.phase==RunPhase::Defeat;
+        }
         bool changed=settleDraft(s,slot);
         if(fighting){
             auto& fight=segments[fights-1];
@@ -292,6 +308,7 @@ struct RunHistory::District {
                 fight.sample(s,slot,prior,lastKills,dt,ping);
             if(!same){
                 if(s.phase==RunPhase::Defeat)fight.result="defeat";
+                else if(s.skipped && room!=s.room && !fight.raid)fight.result="skipped";
                 else if(!fight.raid || (s.grid.taken & ~raids))fight.result="cleared";
                 fighting=false;changed=true;
             }
@@ -327,6 +344,17 @@ struct RunHistory::District {
             if(!first)o<<',';
             first=false;
             o<<std::quoted(boonName(Boon(i)))<<':'<<rank;
+        }
+        constexpr const char* focus[]{"Any","Hunt","Tempo","Brawl"};
+        o<<"},\"lootFocus\":"<<std::quoted(focus[std::min(3u,unsigned(p.items.focus))])
+         <<",\"runTicks\":"<<runTicks<<",\"entryItems\":"<<entryItems<<",\"skippedSectors\":"<<skipped
+         <<",\"roadTicks\":"<<roadTicks<<",\"roadKills\":"<<roadKills<<",\"roadPeak\":"<<roadPeak
+         <<",\"roadDefeat\":"<<roadDefeat<<",\"items\":{";
+        first=true;
+        for(int i=0;i<itemCount;++i)if(const int n=itemStacks(p,ItemId(i))){
+            if(!first)o<<',';
+            first=false;
+            o<<std::quoted(itemSpec(ItemId(i)).name)<<':'<<n;
         }
         o<<"},\"reactor\":"<<unsigned(p.reactor)<<",\"risk\":"<<std::quoted(riskName(p.risk))
          <<",\"mutation\":"<<std::quoted(modSpec(p.mutation).name)<<",\"fused\":"<<p.fused

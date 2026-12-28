@@ -1,6 +1,7 @@
 // Instrument ordinary runs without a window, profile or network. This is a
 // balance probe, not a requirement that an automated pilot clear every tier.
 #include "pilot.hpp"
+#include "run_clock.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -67,10 +68,12 @@ bool measure(unsigned seed,Diver diver,bool alternate,Difficulty tier,unsigned d
         for(auto pair:imprintPairs)links+=pair.active(p.boons);
         std::sort(cost.begin(),cost.end());
         const char* result=s.phase==RunPhase::Victory?"clear":s.phase==RunPhase::Defeat?"defeat":"timeout";
-        std::printf("%u,%s,%d,%s,%u,%u,%s,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.0f,%.0f,%u,%.2f,%.2f,%.2f,%d,%d,%d,%d\n",
+        std::printf("%u,%s,%d,%s,%u,%u,%s,%d,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.0f,%.0f,%u,%.2f,%.2f,%.2f,%d,%d,%d,%d,%u,%d,%d,%u,%d,%d\n",
             seed,diverName(diver),int(alternate),difficultyName(tier),s.depth,s.seed,result,s.room+1,s.tick,
             s.kills,living,worstFrame,crowded,maxGroup,pending,hazards,events,signature,ultimate,links,first,
-            double(std::min(p.hp,low)),double(p.hp),p.renown,cost[cost.size()/2],cost[cost.size()*95/100],cost[cost.size()*99/100],jammed,answered,operatorPeak,operatorTick);
+            double(std::min(p.hp,low)),double(p.hp),p.renown,cost[cost.size()/2],cost[cost.size()*95/100],cost[cost.size()*99/100],jammed,answered,operatorPeak,operatorTick,
+            s.runTicks,itemTotal(p),int(std::count_if(p.items.copies.begin(),p.items.copies.end(),[](auto n){return n>0;})),
+            clockRank(s),threatLife(s),threatDamage(s));
         std::fflush(stdout);
         if(s.phase==RunPhase::Defeat)return true;
         if(s.phase!=RunPhase::Victory)return false;
@@ -87,11 +90,11 @@ int main(int argc,char** argv) {
         std::fprintf(stderr,"usage: motherland_pressure [first-seed [seed-count [districts]]]\n");
         return 2;
     }
-    std::puts("run,hero,alt,difficulty,depth,seed,result,sector,ticks,kills,peak,peakTick,ticks40,group,queue,hazards,events,signature,ultimates,links,firstHurt,lowHp,hp,renown,medianUs,p95Us,p99Us,jammed,answered,operatorPeak,operatorTick");
+    std::puts("run,hero,alt,difficulty,depth,seed,result,sector,ticks,kills,peak,peakTick,ticks40,group,queue,hazards,events,signature,ultimates,links,firstHurt,lowHp,hp,renown,medianUs,p95Us,p99Us,jammed,answered,operatorPeak,operatorTick,liveTicks,items,itemTypes,threat,foeHealth,foeDamage");
     bool ok=true;
     for(unsigned n=0;n<count;++n)
-        for(auto tier:{Difficulty::Story,Difficulty::Standard,Difficulty::Onslaught,Difficulty::Cataclysm,Difficulty::Insane})
-            for(auto hero:{Diver::Vesper,Diver::Rook,Diver::Sable})for(bool alternate:{false,true})
+        for(auto tier:{Difficulty::Story,Difficulty::Standard,Difficulty::Onslaught,Difficulty::Cataclysm,Difficulty::Insane,Difficulty::InsaneII,Difficulty::InsaneIII})
+            for(auto hero:{Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote})for(bool alternate:{false,true})
                 if(!measure(start+n,hero,alternate,tier,districts))ok=false;
     return ok?0:1;
 }

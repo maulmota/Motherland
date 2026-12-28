@@ -4,6 +4,7 @@
 #include "divers.hpp"
 #include "themes.hpp"
 #include "difficulty.hpp"
+#include "items.hpp"
 #include "grid.hpp"
 #include "overdrive.hpp"
 #include <algorithm>
@@ -29,13 +30,15 @@ constexpr PartyKits seatKits(int seat,bool alternate,std::uint8_t tune) {
 inline constexpr const char* RoomNames[RoomCount]={"Silt Gate","The Kilns","Jackal Row","The Cut","Motherwell"};
 enum class Element : uint8_t { Arc, Fire, Corruption };
 enum class Action : uint8_t { Idle, Run, Attack, Dash, Cast, Down };
-enum class EnemyKind : uint8_t { Hound, Spitter, Brute, Elite, Boss, Raider, Gunner, Drone, Breaker, Warden, Hexer };
+enum class EnemyKind : uint8_t { Hound, Spitter, Brute, Elite, Boss, Raider, Gunner, Drone, Breaker, Warden, Hexer, Skater, Howitzer, Leech, Conduit };
+inline constexpr int enemyKindCount=int(EnemyKind::Conduit)+1;
 enum class Affix : uint8_t { None, Snare, Siphon, Static, Rupture };
 enum class EnemyAction : uint8_t { Idle, Chase, Windup, Strike, Recover, Stagger, Dead };
 enum class HazardKind : uint8_t { Bolt, Slam, Beam, Pool, Fire, Corruption, Shockwave };
 enum class PickupKind : uint8_t { Heal, Energy, Cache };
 enum class EventKind : uint8_t { Swing, Dash, Cast, Hit, Kill, Hurt, Chain, Ignite, Corrupt, Blast,
-    EnemyAttack, Spawn, Pickup, Down, Revive, Clear, Boon, Victory, Defeat, Rail, Quake, Ultimate, Trigger };
+    EnemyAttack, Spawn, Pickup, Down, Revive, Clear, Boon, Victory, Defeat, Rail, Quake, Ultimate, Trigger, Spell, Salvage };
+inline constexpr int eventKindCount=int(EventKind::Salvage)+1;
 // Trigger events carry the reaction in value. The simulation resolves damage
 // separately, so these presentation cues can be safely dropped or replayed.
 enum class Reaction : uint8_t { Cadence, Bastion, LockOn, Detonator, Slipmine,
@@ -53,6 +56,8 @@ struct Input {
     int8_t element{-1}, choice{-1}; // choices 3..5 accept the corresponding risk
     bool ultimate{}, proceed{}, callRoute{}; // one crew signal, never a terminal hold
     std::uint8_t deal{}; // accompanies the choice or the victory confirm
+    bool summon{}; // held input, not a one-shot event
+    std::int8_t lootFocus{-1}; // -1 leaves the current signal untouched
 };
 // Visual source for a short handoff between interrupted poses. Only Impact
 // populates this on a displayed copy. The simulation and network ignore it.
@@ -95,8 +100,21 @@ struct Player {
     std::uint8_t linkTicks{};
     Vec2 pin{};
     std::uint16_t pinTicks{};
+    Inventory items{};
     bool showcase{}; // Local menu pose only. Never enters packets or the simulation.
 };
+constexpr int itemStacks(const Player& p,ItemId id) {
+    return validItem(id)?p.items.copies[unsigned(id)]:0;
+}
+constexpr int itemTotal(const Player& p) { return inventoryCount(p.items); }
+// Large stacks keep growing, with softer gains after the first copy.
+constexpr float itemPower(const Player& p,ItemId id) {
+    const int n=itemStacks(p,id);
+    return n ? 1.f+float(n-1)/(1.f+.10f*float(n-1)) : 0.f;
+}
+constexpr int huskPercent(const Player& p) {
+    return std::min(65,20+5*itemStacks(p,ItemId::Husk));
+}
 constexpr int boonRank(const Player& p,Boon b) {
     if(b>=Boon::Count || !(p.boons & (1u<<unsigned(b))))return 0;
     return 1+p.bonusRanks[unsigned(b)];
@@ -151,8 +169,14 @@ struct BanditCall {
         return phase==CallPhase::Calling && target==id;
     }
 };
+inline constexpr int patrolGrace=8*60;
 struct State {
     uint32_t seed{}, tick{};
+    std::uint32_t runTicks{}; // Gameplay time, carried across districts.
+    int patrolTicks{patrolGrace}; // Time to the next arrival while on a road.
+    std::uint16_t summonTicks{}; // Consecutive ticks of the captain's signal.
+    std::uint8_t skipped{}; // No draft or catch-up rewards for skipped streets.
+    std::uint8_t arsenal{}; // Highest personal item count so far, capped for pressure.
     uint32_t depth{1}, runSeed{};
     RunPhase phase{RunPhase::Combat};
     Difficulty difficulty{Difficulty::Standard};
@@ -179,9 +203,17 @@ struct State {
 };
 static_assert(std::is_trivially_copyable_v<State>);
 
+// A road remains open during a patrol. Include the last falling body so
+// the killing hit can finish its drive and reactor effects before cleanup.
+// Room zero never has a road leading to it.
+constexpr bool combatActive(const State& s) {
+    return s.phase==RunPhase::Combat ||
+           (s.phase==RunPhase::Travel && s.room>0 && (s.remaining>0 || s.enemyCount>0));
+}
+
 inline constexpr float droneRange=12.f;
 inline bool droneActive(const State& s,int slot) {
-    if(s.phase!=RunPhase::Combat || !s.remaining || unsigned(slot)>=MaxPlayers ||
+    if(!combatActive(s) || !s.remaining || unsigned(slot)>=MaxPlayers ||
        (s.bots&(1u<<slot)) || !s.players[slot].active || s.players[slot].action!=Action::Down)return false;
     for(const auto& p:s.players)if(p.active && p.hp>0 && p.action!=Action::Down)return true;
     return false;
@@ -249,7 +281,7 @@ inline constexpr bool guardianVulnerable(const State& s,const Enemy& e){
            e.hp>0 && e.action==EnemyAction::Recover;
 }
 
-// A full circuit visits all four districts. The last detour opts the
+// A full circuit spans four districts. The last detour opts the
 // team into a shielded guardian with two physical breakers at its flanks.
 constexpr bool circuitEnd(const State& s){return s.depth>0 && s.depth%4u==0;}
 // Can be previewed before taking the last road. Only a live Blackout
@@ -376,9 +408,9 @@ public:
     // Only runs at a victory boundary. Storage is borrowed until the next
     // crossing or destruction. It can reuse the current map allocation.
     bool nextDistrict(Map& storage);
-    // When hiring a single ally, allow either complementary role. Veteran
+    // When hiring a single ally, allow any complementary role. Veteran
     // helpers keep their current health and loadout on every roster refresh.
-    void setBots(int count,bool otherCompanion=false);
+    void setBots(int count,int partnerIndex=0);
     bool enterArcology(Map& storage);
     // Host-observed link measurements only. Never populated from player input.
     struct DodgeStats { std::uint32_t held{}, saved{}; };

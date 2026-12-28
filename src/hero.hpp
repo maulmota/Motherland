@@ -7,7 +7,8 @@
 namespace ml {
 
 // Attachment points come from the same solver that places the weapon.
-// The blade tip, hammer face and carbine muzzle each define the live end.
+// The blade tip, hammer face, carbine muzzle or orrery crystal is the live end.
+// Mote's base is the floating staff's foot. Bolts travel along player yaw.
 // Edge is a unit vector in the weapon frame, also used for trail orientation.
 struct BladePose {
     Vector3 base{}, tip{}, edge{}, leftHand{}, rightHand{};

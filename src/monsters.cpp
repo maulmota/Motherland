@@ -373,11 +373,10 @@ void Sculpt::face(Vector3 a,Vector3 b,Vector3 c,Ink ink) {
     // Suppress competing rust light on pursuing basic enemies. Keep gold
     // visor markings, weapon charge, impact flashes and operator cues intact.
     if(quiet>0.f && tint.r>tint.g*1.55f && tint.r>tint.b*1.32f) {
-        const float k=quiet*(1.f-flash*3.5f);
         const float gap=float(tint.r-tint.b);
-        tint.r=static_cast<unsigned char>(tint.r-.27f*gap*k);
-        tint.b=static_cast<unsigned char>(tint.b+.18f*gap*k);
-        heat*=1.f-.51f*k;
+        tint.r=static_cast<unsigned char>(tint.r-.27f*gap*quiet);
+        tint.b=static_cast<unsigned char>(tint.b+.18f*gap*quiet);
+        heat*=1.f-.51f*quiet;
     }
     if(dying) {
         a=fall.move(a); b=fall.move(b); c=fall.move(c);
@@ -460,6 +459,10 @@ struct Pose {
         case EnemyKind::Gunner: steps=16; break;
         case EnemyKind::Drone: steps=12; break;
         case EnemyKind::Breaker: steps=10; break;
+        case EnemyKind::Skater: steps=10; break;
+        case EnemyKind::Howitzer: steps=15; break;
+        case EnemyKind::Leech: steps=24; break;
+        case EnemyKind::Conduit: steps=13; break;
         }
         if(e.kind!=EnemyKind::Boss) steps+=parts.cadence;
         strideSpan=25.6f/(steps*(swarmHound(e)?packScale:1.f));
@@ -477,10 +480,16 @@ struct Pose {
         // Running attacks move before Strike. Track the real travel so
         // a blocked dash plants sooner. Starts match enemy_specs and hunts.
         const bool widowRush=e.kind==EnemyKind::Boss&&e.bossForm==BossForm::Widow&&e.pattern==0;
-        if(winding&&(e.kind==EnemyKind::Raider||e.kind==EnemyKind::Breaker||widowRush||widowBrood(e))) {
-            const float start=widowRush?.55f:widowBrood(e)?.62f:e.kind==EnemyKind::Raider?.60f:.50f;
+        if(winding&&(e.kind==EnemyKind::Raider||e.kind==EnemyKind::Breaker||
+                    e.kind==EnemyKind::Leech||widowRush||widowBrood(e))) {
+            const float start=widowRush?.55f:widowBrood(e)?.62f:e.kind==EnemyKind::Leech?.67f:
+                              e.kind==EnemyKind::Raider?.60f:.50f;
             move=ramp(.02f,.94f,speed)*ramp(start,start+.073f,t)*(1-ramp(.899f,1,t));
         }
+        // The Leech scuttles back along its approach immediately after the
+        // bite. Its hooks reverse with travel as the tongue pulls free.
+        if(striking&&e.kind==EnemyKind::Leech)
+            move=ramp(.02f,.94f,speed)*ramp(0,.116f,t)*(1-ramp(.891f,1,t));
         const P velocity{e.vel.x,0,e.vel.z};
         const float inverse=1.f/std::max(.001f,speed);
         travel={dp(velocity,fwd)*inverse,0,dp(velocity,side)*inverse};
@@ -1798,6 +1807,7 @@ void boss(Sculpt& m,const Pose& p,Theme theme) {
     }
 }
 
+#include "storm_pack.inl"
 #include "guardians.inl"
 #include "tyrant_art.inl"
 
@@ -1820,13 +1830,15 @@ void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,
     const auto start=geometry.vertices.size();
     Sculpt m{geometry,p.origin,p.fwd,p.side,.235f*ramp(.027f,.123f,enemy.hurt)};
     m.wearSeed=enemy.id;
+    const bool regionalPack=enemy.kind==EnemyKind::Skater||enemy.kind==EnemyKind::Leech;
     if((enemy.kind==EnemyKind::Hound && !widowBrood(enemy)) ||
-        enemy.kind==EnemyKind::Raider || enemy.kind==EnemyKind::Gunner) {
+        enemy.kind==EnemyKind::Raider || enemy.kind==EnemyKind::Gunner || regionalPack) {
         const float progress=std::clamp(enemy.phase,0.f,1.f);
-        const float ease=enemy.action==EnemyAction::Chase?1.f:
+        const bool waiting=regionalPack&&(enemy.action==EnemyAction::Idle||enemy.action==EnemyAction::Stagger);
+        const float ease=enemy.action==EnemyAction::Chase||waiting?1.f:
             enemy.action==EnemyAction::Recover?progress:
             enemy.action==EnemyAction::Windup?std::max(0.f,1.f-progress*6.f):0.f;
-        m.quiet=ease*std::clamp(crowdPressure,0.f,1.f);
+        m.quiet=ease*std::clamp(crowdPressure,0.f,1.f)*(1.f-m.flash*3.5f);
     }
     if(dying) {
         m.dying=true;
@@ -1858,6 +1870,10 @@ void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,
         case EnemyKind::Gunner: gunner(m,p,enemy); break;
         case EnemyKind::Drone: drone(m,p,enemy); break;
         case EnemyKind::Breaker: breaker(m,p,enemy); break;
+        case EnemyKind::Skater: storm::skater(m,p,enemy); break;
+        case EnemyKind::Howitzer: storm::howitzer(m,p,enemy); break;
+        case EnemyKind::Leech: storm::leech(m,p,enemy); break;
+        case EnemyKind::Conduit: storm::conduit(m,p,enemy); break;
     }
     // A late crown plate can outlive the support that was holding it up.
     // Keep the surviving pieces together on the ground as they cool.
@@ -1883,6 +1899,10 @@ Vector3 monsterMuzzle(const Enemy& enemy,float timeSeconds,Tyrant tyrant) {
     if (enemy.kind==EnemyKind::Drone) return p.world(Sentry(p,enemy).nozzle);
     if (enemy.kind==EnemyKind::Raider) return p.world(OilKnife(p,Bandit(p,enemy)).at(.193f,.077f));
     if (enemy.kind==EnemyKind::Breaker) return p.world(Wrecker(p,enemy).drum-Y*.419f);
+    if (enemy.kind==EnemyKind::Skater) return p.world(storm::Skater(p,enemy).tip);
+    if (enemy.kind==EnemyKind::Howitzer) return p.world(storm::Howitzer(p,enemy).bore);
+    if (enemy.kind==EnemyKind::Leech) return p.world(storm::Leech(p,enemy).tongue);
+    if (enemy.kind==EnemyKind::Conduit) return p.world(storm::Conduit(p,enemy).terminal);
     return p.world(Y*(monsterHeight(enemy)*.52f));
 }
 
@@ -1907,6 +1927,10 @@ float monsterHeight(EnemyKind kind) {
         case EnemyKind::Breaker: return 2.82f;
         case EnemyKind::Warden: return 2.32f;
         case EnemyKind::Hexer: return 2.35f;
+        case EnemyKind::Skater: return 1.94f;
+        case EnemyKind::Howitzer: return 2.68f;
+        case EnemyKind::Leech: return 1.23f;
+        case EnemyKind::Conduit: return 2.94f;
     }
     return 2.f;
 }

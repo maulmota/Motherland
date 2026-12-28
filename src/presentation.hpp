@@ -67,9 +67,10 @@ public:
         next.cast|=IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)||press(GAMEPAD_BUTTON_RIGHT_FACE_UP)||(power&&!trigger);
         next.interact|=IsKeyDown(KEY_E)||down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         next.dash|=IsKeyPressed(KEY_SPACE)||press(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)||press(GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
-        next.callRoute|=IsKeyPressed(KEY_G)||press(GAMEPAD_BUTTON_LEFT_THUMB);
+        next.summon=IsKeyDown(KEY_B)||(down(GAMEPAD_BUTTON_LEFT_TRIGGER_1)&&down(GAMEPAD_BUTTON_LEFT_THUMB));
+        next.callRoute|=IsKeyPressed(KEY_G)||(!next.summon&&press(GAMEPAD_BUTTON_LEFT_THUMB));
         next.ultimate|=IsKeyPressed(KEY_R)||press(GAMEPAD_BUTTON_LEFT_FACE_DOWN);
-        next.cycle|=IsKeyPressed(KEY_Q)||press(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
+        next.cycle|=IsKeyPressed(KEY_Q)||(!next.summon&&press(GAMEPAD_BUTTON_LEFT_TRIGGER_1));
         constexpr int buttons[]={GAMEPAD_BUTTON_LEFT_FACE_LEFT,GAMEPAD_BUTTON_LEFT_FACE_UP,GAMEPAD_BUTTON_LEFT_FACE_RIGHT};
         for(int i=0;i<3;i++)if(IsKeyPressed(KEY_ONE+i)||IsKeyPressed(KEY_KP_1+i)||press(buttons[i]))next.element=int8_t(i);
         trigger=power;
@@ -151,12 +152,17 @@ public:
             numbers[index++%numbers.size()]={e.to,0,e.value,side,e.element,e.kind==EventKind::Hurt,anchor,0.f,e.id};written++;
         }
     }
-    void draw(const Camera3D& view,const State& state){
+    void draw(const Camera3D& view,const State& state,int slot){
+        if(slot<0 || slot>=MaxPlayers)return;
+        const auto& owner=state.players[slot];
+        const auto body=DiverBounds::project(view,owner);
         const float hud=std::min(GetScreenWidth()/1600.f,GetScreenHeight()/900.f);
+        if(hud<=0.f)return;
         // Keep the amount above any health strip it crosses. Preserve that
         // upward displacement for the rest of its short life to prevent jitter.
         std::array<Rectangle,MaxEnemies+1> occupied{};
         int total=0;
+        if(body.box.width>0)occupied[total++]=body.box;
         for(int j=0;j<state.enemyCount;j++){
             const auto& e=state.enemies[j];
             if(e.hp<=0 || e.action==EnemyAction::Dead)continue;
@@ -170,7 +176,10 @@ public:
             const auto at=GetWorldToScreen({e.pos.x,healthBarY(e.kind),e.pos.z},view);
             const float radius=hud*((elite||radio)?59.f:27.f);
             const float top=radio?45.f:elite?34.f:4.f;
-            occupied[total++]={at.x-radius,at.y-top*hud,2*radius,(top+11.f)*hud};
+            const bool captain=e.id==state.grid.raidTarget;
+            const bool key=radio || elite || captain || (owner.focus==e.id && owner.trait>0);
+            const float y=body.strip({at.x/hud,at.y/hud},captain?112.f:key?65.f:25.f,hud,key?45.f:0.f);
+            occupied[total++]={at.x-radius,(y-top)*hud,2*radius,(top+11.f)*hud};
         }
         std::sort(occupied.begin(),occupied.begin()+total,[](Rectangle a,Rectangle b){return a.y>b.y;});
         const float scale=std::clamp(GetScreenHeight()/1000.f,.79f,2.5f);
@@ -188,6 +197,9 @@ public:
             float size=std::round(scale*(n.hurt?23:19)*weight*(1+.27f*std::exp(-17*t)));
             Color color=n.hurt?Color{255,99,80,255}:n.element==Element::Arc?Color{168,239,255,255}:
                 n.element==Element::Fire?Color{255,211,151,255}:Color{216,185,255,255};
+            if(!n.hurt && owner.diver==Diver::Mote)
+                color=n.element==Element::Arc?Color{163,241,255,255}:
+                      n.element==Element::Fire?Color{214,181,255,255}:Color{255,220,140,255};
             float opacity=std::min(1.f,(1-t)*2.5f);
             char msg[16];std::snprintf(msg,sizeof(msg),"%d",int(std::round(n.amount)));
             const float width=MeasureTextEx(digits,msg,size,0).x;
@@ -201,7 +213,7 @@ public:
                     p.y=bar.y-size-2.f;
             }
             n.lift=std::max(n.lift,start-p.y);
-            if(n.lift>scale*48.f)continue;
+            if(!n.hurt && n.lift>scale*54.f)continue;
             p.y=std::round(p.y);
             const Rectangle box{p.x-2.f,p.y-1.f,width+4.f,size+2.f};
             if(!n.hurt && std::any_of(labels.begin(),labels.begin()+shown,
@@ -238,7 +250,8 @@ inline void advancePose(State& s,const Map& map,float elapsed) {
         const Vec2 from=p.pos;
         if(p.action!=Action::Idle){
             Vec2 d=offset(p.vel,dash?.72f:.21f);
-            if(dash && p.duration>.001f){
+            if(dash && p.diver==Diver::Mote)d={};
+            else if(dash && p.duration>.001f){
                 // The dash covers a quadratic distance. Derive the next
                 // segment from the previous one, including time to touchdown.
                 const float a=std::max(0.f,1.f-p.phase);
@@ -292,7 +305,7 @@ struct PartySpacing {
             const auto& p=s.players[i];
             alive[i]=p.active && p.hp>0 && p.action!=Action::Down;
             count+=alive[i];
-            if(i==local || !alive[i])offset[i]={};
+            if(i==local || !alive[i] || (p.diver==Diver::Mote && p.action==Action::Dash))offset[i]={};
             if(p.action!=Action::Dash)goal[i]=offset[i]*.68f;
         }
         if(count<2){clear();return;}
@@ -341,6 +354,14 @@ struct PartySpacing {
             for(int n=0;n<s.eventCount;n++){
                 auto& e=s.events[n];
                 if(e.slot!=i)continue;
+                // Move a staff launch with its owner. Leave split rays and
+                // impact-only spells at their confirmed world positions.
+                const bool spell=e.kind==EventKind::Spell && (e.value<=1.f || e.value==4.f);
+                if(p.diver==Diver::Mote && (spell || e.kind==EventKind::Cast || e.kind==EventKind::Ultimate)
+                   && lengthSq(e.from-p.pos)<.25f){
+                    if(e.from==e.to)e.to+=shift;
+                    e.from+=shift;
+                }
                 if((e.kind==EventKind::Hit||e.kind==EventKind::Kill||e.kind==EventKind::Rail||e.kind==EventKind::Quake)
                    && lengthSq(e.from-p.pos)<.25f)
                     e.from+=shift;
@@ -369,7 +390,7 @@ struct CrowdFrame {
         const Vec2 down=normalized({camera.position.x-camera.target.x,camera.position.z-camera.target.z});
         Vec2 centre{};
         float weight=0.f;
-        if(s.phase==RunPhase::Combat && s.remaining>12) {
+        if(combatActive(s) && s.remaining>12) {
             for(int i=0;i<s.enemyCount;++i){
                 const auto& e=s.enemies[i];
                 if(e.hp<=0 || e.action==EnemyAction::Dead)continue;
@@ -403,19 +424,25 @@ struct CrowdFrame {
 // during the approach, then hand the view back as the boss closes to melee.
 struct DuelFrame {
     Vec2 lead{};
-    float wide{},lift{},headroom{};
+    float wide{},lift{},headroom{},multi{};
     void clear(){ *this={}; }
     void update(Camera3D& camera,const State& s,const Map& map,int slot,float dt,bool motion){
         if(!motion || slot<0 || slot>=MaxPlayers || !bossFight(s)){clear();return;}
         const auto& p=s.players[slot];
-        Vec2 target=map.rooms.back().center;
+        Vec2 target=map.rooms.back().center,centroid{};
+        int guards=0;
         bool present=s.phase==RunPhase::Travel,alive=false;
         for(int i=0;i<s.enemyCount;i++){
             const auto& e=s.enemies[i];
             if(e.kind==EnemyKind::Boss && e.hp>0){
-                target=e.pos;present=alive=true;break;
+                if(!guards)target=e.pos;
+                centroid+=e.pos;++guards;
+                present=alive=true;
             }
         }
+        // Average the living group instead of swinging to an arbitrary
+        // first boss. Ease the view back in as individual guardians fall.
+        if(guards>1)target=centroid*(1.f/float(guards));
         const Vec2 v=target-p.pos;
         const float d=length(v);
         auto ease=[](float v){v=std::clamp(v,0.f,1.f);return v*v*(3.f-2.f*v);};
@@ -427,7 +454,27 @@ struct DuelFrame {
         const auto shift=Vector3{lead.x,0,lead.z};
         camera.target+=shift;
         camera.position+=shift;
-        camera.fovy*=1.f+.17f*wide;
+        // Keep the two outside machines and their ground warnings clear
+        // of both HUD strips. Scale with formation spread, not just count.
+        float group=0.f;
+        if(guards>1) {
+            const auto eye=camera.position-camera.target;
+            const auto horizontal=std::max(.001f,std::hypot(eye.x,eye.z));
+            const float slope=eye.y/std::hypot(horizontal,eye.y);
+            const float vertical=horizontal/std::hypot(horizontal,eye.y);
+            float nearEdge=0,farEdge=0;
+            for(int i=0;i<s.enemyCount;++i) {
+                const auto& e=s.enemies[i];
+                if(e.kind!=EnemyKind::Boss || e.hp<=0)continue;
+                const float z=((e.pos.x-p.pos.x)*eye.x+(e.pos.z-p.pos.z)*eye.z)/horizontal;
+                nearEdge=std::max(nearEdge,z+e.radius);
+                farEdge=std::min(farEdge,z-e.radius);
+            }
+            const float fit=((nearEdge-farEdge)*slope+4.8f*vertical)/.66f;
+            group=std::clamp(fit/std::max(camera.fovy,1.f)-1.f,.18f,.74f);
+        }
+        multi+=(group-multi)*(1.f-std::exp(-dt*(group>multi?5.6f:2.3f)));
+        camera.fovy*=1.f+std::max(.17f*wide,multi);
         // When the crown comes between the camera and the diver, look
         // farther down at the floor. Keep the horizontal aim axes fixed.
         const auto arm=camera.position-camera.target;
@@ -455,7 +502,12 @@ struct DuelFrame {
                     const float depth=((point.x-camera.target.x)*arm.x+(point.z-camera.target.z)*arm.z)/horizontal;
                     return (height-camera.target.y)*(horizontal*side/mag)-depth*slope;
                 };
-                const float top=up(target,5.9f)-size*.385f;
+                float top=up(target,5.9f)-size*.385f;
+                if(guards>1)for(int i=0;i<s.enemyCount;++i) {
+                    const auto& e=s.enemies[i];
+                    if(e.kind==EnemyKind::Boss && e.hp>0)
+                        top=std::max(top,up(e.pos,4.9f)-size*.38f);
+                }
                 const float floor=up(p.pos,0.f)+size*.215f;
                 const float need=alive?std::max(0.f,std::min({top,floor,size*.112f})):0.f;
                 headroom+=(need-headroom)*(1.f-std::exp(-dt*5.8f));
@@ -570,14 +622,15 @@ struct Impact {
             // guard to a full stride. Never slow the root or its stride clock.
             constexpr float gaitIn=.14f, release=.10f, catchUp=.22f;
             const bool continuous=last.ready && last.diver==p.diver && dist(last.pos,p.pos)<2.4f;
-            const bool strafing=p.diver==Diver::Sable && p.action!=Action::Dash &&
+            const bool ranged=diverRanged(p.diver);
+            const bool strafing=ranged && p.action!=Action::Dash &&
                 p.action!=Action::Down && lengthSq(p.vel)>.0025f;
             // Velocity also drives knees, boot tracks and cloth. Use a
             // bounded vector change on the displayed copy so a corner, a
             // network correction or a late release can never flip the feet
             // in one frame. Keep the distance clock tied to the real root.
             const bool wasRunning=last.pose.action==Action::Run ||
-                (p.diver==Diver::Sable && last.runTime>0.f && lengthSq(last.pose.vel)>.0025f);
+                (ranged && last.runTime>0.f && lengthSq(last.pose.vel)>.0025f);
             const bool settling=continuous && wasRunning && p.action==Action::Idle && !strafing &&
                 !p.choosing && (s.phase==RunPhase::Combat || s.phase==RunPhase::Travel);
             const bool running=(p.action==Action::Run || strafing || settling) && p.hp>0;
@@ -586,7 +639,7 @@ struct Impact {
             if(continuous && running && wasRunning){
                 if(settling)p.vel={};
                 const Vec2 diff=p.vel-last.groundSpeed;
-                const float cap=diverWalk(p.diver)*(p.diver==Diver::Sable?9.f:12.f)*std::max(0.f,dt);
+                const float cap=diverWalk(p.diver)*(ranged?9.f:12.f)*std::max(0.f,dt);
                 if(lengthSq(diff)>cap*cap)p.vel=last.groundSpeed+normalized(diff)*cap;
                 if(settling && lengthSq(p.vel)>.0025f)p.action=Action::Run;
             }
@@ -596,10 +649,10 @@ struct Impact {
                 const float contact=cutting?diverAttackPhase(p.diver,p.combo):diverCastPhase(p.diver);
                 const float left=(contact-p.phase)*p.duration;
                 const bool walking=p.action==Action::Run || p.action==Action::Idle;
-                float limit=(walking ? (p.diver==Diver::Sable?28.f:19.f) : 37.f)*dt;
+                float limit=(walking ? (ranged?28.f:19.f) : 37.f)*dt;
                 if(p.diver==Diver::Sable && p.action==Action::Cast && p.phase>=diverCastPhase(p.diver))
                     limit=18.f*dt;
-                if(running && p.diver!=Diver::Sable && last.runTime<release){
+                if(running && !ranged && last.runTime<release){
                     // Separate the guard release from the pivot, then finish a
                     // reversal at the normal run turn rate. Split at the time
                     // boundaries so fractional frames pay exactly the same yaw.
@@ -608,16 +661,16 @@ struct Impact {
                 }
                 // A new aim may be 180 degrees away. Complete the pivot in
                 // the windup, with the blade aligned before the first hit.
-                if((cutting||p.action==Action::Cast) && (p.diver!=Diver::Sable || left>=0.f))
+                if((cutting||p.action==Action::Cast) && (!ranged || left>=0.f))
                     limit=std::max(limit,std::abs(gap)*dt/(dt+std::max(left,0.f)));
                 if(walking)p.yaw=locomotion::face(last.yaw,p.yaw,dt,limit/dt);
                 else p.yaw=std::remainder(last.yaw+std::clamp(gap,-limit,limit),2.f*PI);
             }
             // A melee diver steps into the turn. Tracking only velocity on a
             // reversal sends a boot across the other leg while the hips are
-            // still side-on. Sable keeps the independent strafe track.
+            // still side-on. Ranged heroes keep independent strafe tracks.
             const Vec2 groundSpeed=p.vel;
-            if(p.action==Action::Run && p.diver!=Diver::Sable)
+            if(p.action==Action::Run && !ranged)
                 p.vel=p.vel*.40f+dir(p.yaw)*(.60f*length(p.vel));
             // A live rail leaves from the muzzle. Hold its release direction
             // through the white core, even when the next input pivots. Only
@@ -653,7 +706,7 @@ struct Impact {
             }
             last={true,p.yaw,p.pos,runTime,{p.vel,p.stride,p.phase,p.chain,0,0,p.action,p.element,p.combo},p.from,p.diver,recoil,groundSpeed};
         }
-        if(!motion||slot<0||slot>=MaxPlayers||s.phase!=RunPhase::Combat){pause=0;return;}
+        if(!motion||slot<0||slot>=MaxPlayers||!combatActive(s)){pause=0;return;}
         auto& p=s.players[slot];
         for(int i=0;i<s.eventCount;i++) {
             const auto& e=s.events[i];
@@ -661,8 +714,11 @@ struct Impact {
             if(e.kind==EventKind::Rail) {
                 // Keep the gunner's feet responsive through the muzzle flash.
                 accent=std::max(accent,e.value>=2?.82f:e.value>=1?.34f:.14f);
+            }else if(e.kind==EventKind::Spell){
+                if(e.value==3.f)accent=std::max(accent,.63f);
+                else if(e.value<=1.f)accent=std::max(accent,e.value>0?.32f:.13f);
             }else if(e.kind==EventKind::Quake)accent=1.f;
-            else if(e.kind==EventKind::Hit && p.action==Action::Attack && p.diver!=Diver::Sable){
+            else if(e.kind==EventKind::Hit && p.action==Action::Attack && !diverRanged(p.diver)){
                 const bool hammer=p.diver==Diver::Rook;
                 const bool heavy=hammer?p.combo==1:p.combo==2;
                 accent=std::max(accent,heavy?.9f:hammer?.63f:.39f);

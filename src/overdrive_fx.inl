@@ -620,7 +620,7 @@ struct Releases {
         }
     }
     bool active(const State& s) const {
-        return count || (s.phase==RunPhase::Combat && std::any_of(s.players.begin(),s.players.end(),pinned));
+        return count || (combatActive(s) && std::any_of(s.players.begin(),s.players.end(),pinned));
     }
 
     void begin(const State& frame,const Event& event,Reaction kind,U seed,float seconds) {
@@ -769,7 +769,7 @@ struct Releases {
         for (int n=0;n<MaxPlayers;++n) {
             const int seat=(local+n)%MaxPlayers;
             const auto& p=frame.players[seat];
-            if (frame.phase==RunPhase::Combat && pinned(p))
+            if (combatActive(frame) && pinned(p))
                 layer(seat,[&]{pin(c,p,seat==local?.96f:.53f,high&&!busy,seat==local);});
             if (n) weapons(seat);
             for (int i=Flame;i<Stride;++i) emit(cues[seat*Stride+i]);

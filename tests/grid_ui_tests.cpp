@@ -112,7 +112,10 @@ int main() {
     assert(gridUi::consequence(s,3).find("can fire beams")!=std::string::npos);
     assert(gridUi::consequence(s,3).find("wave")==std::string::npos);
     s.depth=2;
+    assert(gridUi::consequence(s,3).find("can fire beams")!=std::string::npos);
+    s.runTicks=clockRankTicks;
     assert(gridUi::consequence(s,3).find("cross beams")!=std::string::npos);
+    s.runTicks=0;
     s.grid={};
     s.difficulty=Difficulty::Cataclysm;
     assert(gridUi::consequence(s,1).find("+3")!=std::string::npos);

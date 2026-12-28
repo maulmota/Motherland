@@ -31,6 +31,29 @@ constexpr float healthBarY(EnemyKind kind){
         default:return 2.91f;
     }
 }
+// Pixel bounds shared by hit text, elite badges and health bars. Reserve
+// extra space above Mote for the tilting brim. Project each frame so zoom,
+// motion settings and the dual-guardian camera use the same silhouette.
+struct DiverBounds {
+    Rectangle box{};
+    static DiverBounds project(const Camera3D& camera,const Player& p) {
+        if(!p.active || p.hp<=0 || camera.fovy<=0.f)return {};
+        const float height=p.diver==Diver::Mote?2.54f:2.04f;
+        const auto top=GetWorldToScreen({p.pos.x,height,p.pos.z},camera);
+        const auto foot=GetWorldToScreen({p.pos.x,0,p.pos.z},camera);
+        const float px=GetScreenHeight()/camera.fovy;
+        const float r=px*(p.diver==Diver::Mote?.69f:.55f);
+        return {{foot.x-r,top.y-px*.29f,2*r,foot.y-top.y+.42f*px}};
+    }
+    // Important plates follow their target up. Drop plain health strips
+    // instead of displacing them onto an unrelated enemy.
+    float strip(Vector2 at,float half,float scale,float above=0) const {
+        const float x=at.x*scale,y=at.y*scale;
+        if(box.width<=0 || x+half*scale<=box.x || x-half*scale>=box.x+box.width ||
+           y+10*scale<=box.y || y-above*scale>=box.y+box.height)return at.y;
+        return box.y/scale-12.f;
+    }
+};
 struct UiFrame {
     const State& world;
     const Map& map;
@@ -59,6 +82,7 @@ struct UiFrame {
     std::string_view internetStatus{};
     bool internetFailed{};
     bool runHistory{};              // Personal run stats on this device.
+    std::int8_t lootFocus{-1};       // Signal selected while solo time is paused.
 };
 
 struct UiCommand {
@@ -75,9 +99,10 @@ struct UiCommand {
     Difficulty difficulty{Difficulty::Standard};
     int bots{};                    // Requested AI allies for Solo or Host. Guests take priority.
     std::uint8_t deal{};           // Draft selection or the optional assault on Proceed.
-    bool otherCompanion{};         // One AI only. Select the second complementary diver.
+    int partnerIndex{};         // One AI only. Select any of the three complementary divers.
     bool internet{};
     std::string internetInvite;    // Canonical guest invite, retained only for retry.
+    std::int8_t lootFocus{-1};
 };
 
 // Construct and destroy while the window/context is live. Load from assetRoot/fonts/.
@@ -102,6 +127,7 @@ public:
     void events(const State&);
     void draw(const UiFrame&);
     bool capturesInput(const UiFrame&) const;
+    bool inventoryOpen() const;
     void setDiver(Diver);
     Diver diver() const;
     void setDifficulty(Difficulty);

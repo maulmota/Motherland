@@ -20,7 +20,8 @@ using Pcm=std::vector<std::int16_t>;
 using Samples=std::span<const std::int16_t>;
 
 constexpr std::array enemies{EnemyKind::Raider,EnemyKind::Gunner,EnemyKind::Drone,EnemyKind::Breaker,
-                             EnemyKind::Warden,EnemyKind::Hexer};
+                             EnemyKind::Warden,EnemyKind::Hexer,EnemyKind::Skater,EnemyKind::Howitzer,
+                             EnemyKind::Leech,EnemyKind::Conduit};
 constexpr int originalReactions=int(Reaction::Backfire)+1;
 constexpr int overdriveCount=int(Reaction::Assist)-int(Reaction::Scissor)+1;
 struct TyrantMove { Tyrant kind; int pattern; };
@@ -30,13 +31,14 @@ constexpr TyrantMove tyrantMoves[]{
 };
 constexpr int tyrantCount=int(std::size(tyrantMoves));
 enum Scene {
-    Tempest,Undertow,FaultLine,Meltdown,Skywire,Crossfire,
-    Raider,Gunner,Drone,Breaker,Warden,Hexer,BladeReady,GunReady,BeamReady,RamReady,Brace,HexReady,
+    Tempest,Undertow,FaultLine,Meltdown,Skywire,Crossfire,Starbeam,Orbit,
+    Raider,Gunner,Drone,Breaker,Warden,Hexer,Skater,Howitzer,Leech,Conduit,
+    BladeReady,GunReady,BeamReady,RamReady,Brace,HexReady,SkateReady,BreechReady,DrainReady,CoilReady,
     Remote,AllyThenLocal,GroundSteps,PartyBurst,MissingOwner,Invalid,
     Scatter,ScatterFinish,ScatterHit,ScatterParty,Late,
     ReactionStart,ReactionEnd=ReactionStart+originalReactions-1,RemoteBlock,GuestFirst,
     SpiderReady,SpiderLeap,ArcContact,FireContact,RotContact,
-    BossReady,BossAttack=BossReady+4,Bell=BossAttack+16,Prism,Press,
+    BossReady,BossAttack=BossReady+bossFormCount,Bell=BossAttack+4*bossFormCount,Prism,Press,Glacier,TwinJet,
     Horde,Collision,
     DriveStart,DriveEnd=DriveStart+driveCount-1,RaidStart,RaidEnd=RaidStart+driveCount-1,
     WonStart,WonEnd=WonStart+driveCount-1,HeatStart,HeatEnd=HeatStart+maxHeat-1,
@@ -53,8 +55,13 @@ enum Scene {
     LocalHit,HammerHit,LongShot,BotHit,BotHitFirst,BotMod,BotModFirst,RemoteAssist,RemoteAssistFirst,
     FarCrew,BotVolley,Interrupted,FeedPreview,AssistStack,GuestAssistStack,OverdriveCollision,
     LinkFirst,LinkSecond,LinkAway,LinkAwayFirst,DroneOwn,DroneAcross,DroneBack,DroneAllyFirst,
-    QuietTeam,TeamStack,TeamCollision,Hold,TailLimit,ReactorRun,DroneRun,Count
+    QuietTeam,TeamStack,TeamCollision,
+    FrostBolt,GravityBolt,PrismBolt,Trident,Finisher,Split,Shatter,Pulse,Nova,Freeze,Blink,
+    FrostCast,GravityCast,PrismCast,CommonDrop,RareDrop,RelicDrop,RemoteBolt,FarBolt,RemoteFan,StaffCollision,
+    Hold,TailLimit,ReactorRun,DroneRun,PulseRun,Count
 };
+static_assert(Raider==2*diverCount&&BladeReady-Raider==enemies.size()&&CoilReady+1-BladeReady==enemies.size());
+static_assert(TwinJet-Bell+2==themeCount);
 constexpr int blocks=60,samplesPerBlock=800*2;
 
 void release(State& s,unsigned id,int slot,bool full,Vec2 origin={}){
@@ -71,7 +78,8 @@ void release(State& s,unsigned id,int slot,bool full,Vec2 origin={}){
             const float z=id==Skywire ? float(i-1)*1.65f : 0.f;
             add(EventKind::Rail,origin+Vec2{0,z},id==Skywire?5.f:3.f,108);
         }
-    }else if(id==FaultLine)add(EventKind::Quake,origin,2.25f,4);
+    }else if(id==Starbeam||id==Orbit)add(EventKind::Spell,origin,4.f,0);
+    else if(id==FaultLine)add(EventKind::Quake,origin,2.25f,4);
     else add(EventKind::Blast,origin,7.f,0);
 }
 void hostile(State& s,EnemyKind kind,bool winding,Vec2 from={}){
@@ -324,6 +332,68 @@ void teamScene(State& s,int scene,bool full){
     }
 }
 
+void staffScene(State& s,int scene,bool full){
+    const int slot=scene==RemoteBolt||scene==FarBolt||scene==RemoteFan?1:0;
+    s.players[slot].diver=Diver::Mote;
+    s.players[slot].alternate=scene==Trident||scene==RemoteFan;
+    const Vec2 origin=slot?Vec2{scene==FarBolt?-22.f:-6.f,0}:Vec2{};
+    auto add=[&](EventKind kind,Element element,float value,Vec2 from=Vec2{}){
+        s.events[s.eventCount++]={kind,element,from,{6,0},value,slot,42};
+    };
+    if(scene>=CommonDrop&&scene<=RelicDrop){
+        // A guardian can award several items to a seat on one tick.
+        if(full){
+            add(EventKind::Salvage,Element::Arc,float(ItemId::Foil));
+            if(scene==RelicDrop)add(EventKind::Salvage,Element::Arc,float(ItemId::Fork));
+        }
+        const auto item=scene==CommonDrop?ItemId::Primer:scene==RareDrop?ItemId::Bell:ItemId::Spectrum;
+        add(EventKind::Salvage,Element::Arc,float(item));
+    }else if(scene==Blink)add(EventKind::Dash,Element::Arc,4.5f);
+    else if(scene>=FrostCast&&scene<=PrismCast)add(EventKind::Cast,Element(scene-FrostCast),3.1f);
+    else if(scene>=Split&&scene<=Freeze){
+        if(full&&scene==Shatter){
+            add(EventKind::Spell,Element::Corruption,2);
+            add(EventKind::Spell,Element::Arc,6);
+        }
+        const float code=float(scene-Split+2);
+        const Element element=scene==Split?Element::Corruption:Element::Arc;
+        add(EventKind::Spell,element,code,scene==Pulse?Vec2{}:Vec2{6,0});
+    }else if(scene==StaffCollision){
+        release(s,Starbeam,0,full);
+        release(s,Orbit,1,full,{-5,0});
+        boss(s,BossForm::Maelstrom,false,3);
+        hostile(s,EnemyKind::Howitzer,true,{3,0});
+        hit(s,0,{6,0});
+        add(EventKind::Spell,Element::Arc,3);
+        add(EventKind::Salvage,Element::Arc,float(ItemId::Spectrum));
+        if(full)while(s.eventCount<MaxEvents)add(EventKind::Spell,Element::Corruption,2);
+    }else{
+        const auto element=scene<=PrismBolt?Element(scene-FrostBolt):Element::Arc;
+        for(int i=0;i<(full&&s.players[slot].alternate?3:1);++i)
+            add(EventKind::Spell,element,scene==Finisher?1.f:0.f,origin);
+        // A full remote fan cannot advance pitch jitter on a local bolt.
+        if(scene==RemoteFan){
+            s.players[0].diver=Diver::Mote;
+            s.events[s.eventCount++]={EventKind::Spell,Element::Fire,{},{6,0},0,0,0};
+        }
+    }
+}
+
+Pcm readCapture(const fs::path& path,unsigned blockCount){
+    const auto bytes=fs::file_size(path);
+    assert(bytes==44+blockCount*samplesPerBlock*2);
+    std::ifstream input(path,std::ios::binary);
+    std::vector<unsigned char> file(bytes);
+    assert(input.read(reinterpret_cast<char*>(file.data()),std::streamsize(bytes)));
+    Wave w=LoadWaveFromMemory(".wav",file.data(),int(bytes));
+    assert(w.data&&w.channels==2&&w.sampleRate==48000&&w.sampleSize==16);
+    assert(w.frameCount==blockCount*800);
+    const auto* data=static_cast<const std::int16_t*>(w.data);
+    Pcm result(data,data+2*w.frameCount);
+    UnloadWave(w);
+    return result;
+}
+
 Pcm render(Mixer& mix,const fs::path& path,bool full){
     assert(mix.beginCapture(path));
     assert(!mix.beginCapture(path));
@@ -331,8 +401,8 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
         mix.reset();
         State s{};
         s.players[0].active=true;
-        if(scene<=Crossfire)release(s,unsigned(scene),0,full);
-        else if(scene<=HexReady){
+        if(scene<=Orbit)release(s,unsigned(scene),0,full);
+        else if(scene<=CoilReady){
             ++s.enemyCount; // unrelated enemy at index zero
             const auto kind=enemies[(scene-Raider)%enemies.size()];
             // Distant packmates should not steal a closer warning.
@@ -356,7 +426,7 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
             hostile(s,EnemyKind::Hound,false);
             if(full)s.enemyCount=0; // same legacy fallback after the attacker despawns
         }else if(scene==Invalid){
-            release(s,6,0,false);
+            release(s,2*diverCount,0,false);
             release(s,UINT32_MAX,0,false);
             release(s,Tempest,-1,false);
             release(s,Tempest,MaxPlayers,false);
@@ -400,6 +470,16 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
                             std::numeric_limits<float>::quiet_NaN()})
                 s.events[s.eventCount++]={EventKind::Trigger,Element::Fire,{},{},code,0,0};
             boss(s,BossForm::Widow,false,9);
+            boss(s,BossForm(255),true,1);
+            for(const auto kind:{EventKind::Spell,EventKind::Salvage}){
+                for(float value:{-1.f,1.5f,kind==EventKind::Spell?7.f:float(itemCount),
+                                 std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()})
+                    s.events[s.eventCount++]={kind,Element::Arc,{},{},value,0,0};
+                for(int slot:{-1,MaxPlayers})
+                    s.events[s.eventCount++]={kind,Element::Arc,{},{},0.f,slot,0};
+            }
+            s.events[s.eventCount++]={EventKind::Spell,Element(255),{},{},0.f,0,0};
+            s.events[s.eventCount++]={EventKind::Salvage,Element::Arc,{},{},0.f,1,0};
         }else if(scene>=Scatter&&scene<=ScatterParty){
             // Simultaneous guests arrive before the listener's own shot.
             for(int i=scene==ScatterParty?MaxPlayers-1:0;i>=0;--i){
@@ -431,7 +511,7 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
             if(full)for(int i=0;i<16;++i)
                 s.events[s.eventCount++]={EventKind::Blast,Element(i%3),{}, {-9,0},2,-1,5};
             s.events[s.eventCount++]={EventKind::Blast,element,{-8,0},{6,0},2,-1,5};
-        }else if(scene>=BossReady&&scene<=Press){
+        }else if(scene>=BossReady&&scene<=TwinJet){
             const bool winding=scene<BossAttack;
             s.seed=24017u+(scene>=Bell?scene-Bell+1:0);
             const auto form=winding?BossForm(scene-BossReady):
@@ -534,6 +614,8 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
             s.events[s.eventCount++]={EventKind::Ignite,Element::Fire,{}, {-6,0},0,1,0};
         }else if(scene>=ModStart&&scene<=OverdriveCollision)overdriveScene(s,scene,full);
         else if((scene>=LinkFirst&&scene<=TeamCollision)||scene==DroneRun)teamScene(s,scene,full);
+        else if(scene>=FrostBolt&&scene<=StaffCollision)staffScene(s,scene,full);
+        else if(scene==PulseRun)staffScene(s,Pulse,full);
         else if(scene==TailLimit)trigger(s,Reaction::GravityWell);
         else if(scene==ReactorRun)trigger(s,Reaction::SparkRun);
         else{
@@ -552,6 +634,8 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
                 teamScene(s,scene==LinkAwayFirst?LinkSecond:DroneOwn,false);
                 mix.events(s,0);
             }else if(scene==DroneRun&&(block==27||block==54||(full&&(block==1||block==28||block==55))))
+                mix.events(s,0);
+            else if(scene==PulseRun&&block<=21&&(block%5==0||(full&&block%5==1)))
                 mix.events(s,0);
             else if(scene==FeedPreview&&(block==32||(full&&block==33))){
                 // Compress the gap between the street warning and return.
@@ -574,7 +658,8 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
             }else if(full&&block==1&&((scene>=DriveStart&&scene<=HeatEnd)||
                                       (scene>=Unhook&&scene<=RelaySignals)||
                                       (scene>=ModStart&&scene<=LongShot)||
-                                      (scene>=LinkFirst&&scene<=TeamStack))){
+                                      (scene>=LinkFirst&&scene<=TeamStack)||
+                                      (scene>=FrostBolt&&scene<=RelicDrop)||scene==Starbeam||scene==Orbit)){
                 mix.events(s,0); // a duplicate snapshot cannot spend a second onset
             }else if(scene==PeakStack&&block==7){
                 // Deliberately line up four identical local releases against
@@ -628,18 +713,7 @@ Pcm render(Mixer& mix,const fs::path& path,bool full){
         }
     }
     assert(mix.endCapture());
-    const auto bytes=fs::file_size(path);
-    assert(bytes==44+Count*blocks*samplesPerBlock*2);
-    std::ifstream input(path,std::ios::binary);
-    std::vector<unsigned char> file(bytes);
-    assert(input.read(reinterpret_cast<char*>(file.data()),std::streamsize(bytes)));
-    Wave w=LoadWaveFromMemory(".wav",file.data(),int(bytes));
-    assert(w.data&&w.channels==2&&w.sampleRate==48000&&w.sampleSize==16);
-    assert(w.frameCount==Count*blocks*800);
-    const auto* data=static_cast<const std::int16_t*>(w.data);
-    Pcm result(data,data+2*w.frameCount);
-    UnloadWave(w);
-    return result;
+    return readCapture(path,Count*blocks);
 }
 int peak(Samples samples){
     int value=0;
@@ -650,6 +724,52 @@ double energy(Samples samples,int side){
     double result=0;
     for(std::size_t n=side;n<samples.size();n+=2)result+=double(samples[n])*samples[n];
     return result;
+}
+void weatherCheck(Mixer& mix,const fs::path& path){
+    // Repeat the same music transitions with and without weather. The
+    // difference isolates the stereo generator, including its fade-outs.
+    auto capture=[&](bool wet){
+        assert(mix.beginCapture(path));
+        State s{};
+        s.players[0].active=true;
+        for(int i=0;i<720;++i){
+            const bool pause=i>=120&&i<240;
+            const bool play=i<480||i>=600;
+            if(i==660)mix.reset();
+            s.seed=!wet||i>=660?24017u:i<240||i>=600?24021u:24022u;
+            mix.frame(TickDt,play,pause,i>=360&&i<480,wet);
+            if(play&&!pause)mix.events(s,0);
+        }
+        assert(mix.endCapture());
+        return readCapture(path,720);
+    };
+    const auto dry=capture(false);
+    auto weather=capture(true);
+    for(std::size_t n=0;n<weather.size();++n){
+        const int diff=weather[n]-dry[n];
+        assert(std::abs(diff)<1600); // even a close drop stays below the staff
+        weather[n]=std::int16_t(diff);
+    }
+    auto second=[&](int n){return Samples(weather).subspan(n*blocks*samplesPerBlock,blocks*samplesPerBlock);};
+    auto power=[](Samples a){return (energy(a,0)+energy(a,1))/double(a.size());};
+    auto edges=[&](Samples a){
+        double sum=0;
+        for(std::size_t n=2;n<a.size();++n){
+            const double delta=a[n]-a[n-2];
+            sum+=delta*delta;
+        }
+        return sum/(power(a)*double(a.size()));
+    };
+    const auto snow=second(1),rain=second(5);
+    for(auto a:{snow,rain}){
+        assert(power(a)>25*25&&power(a)<200*200);
+        assert(energy(a,0)>.75*energy(a,1)&&energy(a,0)<1.25*energy(a,1));
+    }
+    assert(edges(rain)>2*edges(snow)); // patter above the wind's lower band
+    assert(power(second(3))<.10*power(snow)); // pause
+    assert(power(second(7))<.75*power(rain)); // boss
+    assert(peak(second(9))<=1); // back at the menu
+    assert(peak(second(10))>100&&peak(second(11))==0); // reset between runs
 }
 // With a real clock the beds are audible. Match a block against the
 // isolated onset, differencing adjacent frames per channel so a sustained
@@ -674,12 +794,13 @@ int main(){
     // Device mute, duplicate visual rays and repeated snapshots must leave
     // the offline mix unchanged. Reopen the same mixer to check reset too.
     assert(render(mix,file,true)==pcm);
+    weatherCheck(mix,file);
     assert(fs::remove(file));
     auto clip=[&](int scene){return Samples(pcm).subspan(scene*blocks*samplesPerBlock,blocks*samplesPerBlock);};
-    for(int i=Tempest;i<=HexReady;++i){
+    for(int i=Tempest;i<=CoilReady;++i){
         const auto a=clip(i);
         assert(peak(a.first(samplesPerBlock))>80); // first 16.7 ms
-        assert(peak(a)>(i<=Crossfire?7800:950));
+        assert(peak(a)>(i<=Orbit?7800:950));
         for(int j=0;j<i;++j)assert(!std::ranges::equal(a,clip(j)));
         if(i>=Raider)assert(energy(a,1)>2*energy(a,0)); // shooter right, victim left
     }
@@ -695,7 +816,7 @@ int main(){
     assert(peak(clip(Scatter).subspan(26*samplesPerBlock))==0);
     assert(peak(clip(ScatterHit).subspan(26*samplesPerBlock))>100);
     assert(peak(clip(ScatterParty))>6500&&peak(clip(ScatterParty))<17500);
-    for(int i=ReactionStart;i<=Press;++i){
+    for(int i=ReactionStart;i<=TwinJet;++i){
         if(i==GuestFirst||i==RemoteBlock)continue;
         const auto a=clip(i);
         assert(peak(a.first(samplesPerBlock))>150);
@@ -847,6 +968,26 @@ int main(){
         assert(std::abs(shots[n]-across[n]-ownShot)<=1);
     }
     assert(peak(clip(TeamCollision))>8500&&peak(clip(TeamCollision))<27000);
+    for(int i=FrostBolt;i<=RelicDrop;++i){
+        const auto a=clip(i);
+        assert(peak(a.first(samplesPerBlock))>500);
+        assert(peak(a)>2100&&peak(a)<14500);
+        assert(peak(a.subspan(36*samplesPerBlock))==0);
+        if((i>=Split&&i<=PrismCast)&&i!=Pulse)assert(energy(a,1)>2*energy(a,0));
+        else{
+            const auto balance=energy(a,1)/energy(a,0);
+            assert(balance>.80&&balance<1.2);
+        }
+        for(int j=FrostBolt;j<i;++j)assert(!std::ranges::equal(a,clip(j)));
+    }
+    const auto remoteStaff=clip(RemoteBolt);
+    assert(energy(remoteStaff,0)>2*energy(remoteStaff,1)&&peak(remoteStaff)<peak(clip(FrostBolt))/2);
+    assert(peak(clip(FarBolt))==0);
+    assert(peak(clip(StaffCollision))>6500&&peak(clip(StaffCollision))<27000);
+    assert(peak(clip(RelicDrop).subspan(18*samplesPerBlock))>100);
+    assert(peak(clip(CommonDrop).subspan(18*samplesPerBlock))==0);
+    for(int beat:{0,5,10,15,20})
+        matchAttack(clip(Pulse),clip(PulseRun).subspan(beat*samplesPerBlock));
     for(int beat:{0,27,54}){
         const auto run=clip(DroneRun).subspan(beat*samplesPerBlock);
         constexpr int mark=42*48*2; // source-to-target delay in stereo samples

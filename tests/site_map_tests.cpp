@@ -32,31 +32,43 @@ bool crosses(Vec2 a,Vec2 b,Vec2 c,Vec2 d) {
 void leg(const Map& map,Vec2 a,Vec2 b) {
     // A small crew should be able to take each leg on either side of
     // the drawn line. The pilot can use the two endpoints directly.
-    CHECK(map.clearSegment(a,b,1.55f));
+    CHECK(map.clearSegment(a,b,2.f));
     CHECK(map.pathWaypoint(a,b)==b);
-    CHECK(dist(map.move(a,b-a,1.55f),b)<.001f);
-    CHECK(map.clearSegment(b,a,1.55f));
+    CHECK(dist(map.move(a,b-a,2.f),b)<.001f);
+    CHECK(map.clearSegment(b,a,2.f));
 }
 
-void approach(std::uint32_t example,Vec2 start,float step) {
+void approach(std::uint32_t example,float step) {
     seed=example;
     edge=RoomCount-2;
     const auto map=generateMap(seed);
     const Vec2 goal=map.sites[edge].center;
     const auto& boss=map.rooms.back();
-    for(int n=0;n<500 && dist(start,goal)>.001f;++n) {
-        const Vec2 via=map.pathWaypoint(start,goal);
-        const Vec2 next=map.move(start,normalized(via-start)*std::min(dist(via,start),step));
-        CHECK(dist(start,next)>.00001f);
-        CHECK(clearance(boss.center,start,next)>.85f*boss.radius);
-        start=next;
+    // Approach from both sides of cover at the edge of the cleared room.
+    // A changed seed layout must still exercise a blocked line of sight.
+    const Vec2 out=normalized(goal-map.rooms[edge].center);
+    const Vec2 side{-out.z,out.x};
+    int blocked=0;
+    for(float sign:{-1.f,1.f}) {
+        Vec2 start=map.rooms[edge].center+side*(sign*8.5f);
+        CHECK(map.walkable(start));
+        if(!map.clearSegment(start,goal,.38f)) ++blocked;
+        for(int n=0;n<500 && dist(start,goal)>.001f;++n) {
+            const Vec2 via=map.pathWaypoint(start,goal);
+            CHECK(map.clearSegment(start,via,.38f));
+            const Vec2 next=map.move(start,normalized(via-start)*std::min(dist(via,start),step));
+            CHECK(dist(start,next)>.00001f);
+            CHECK(clearance(boss.center,start,next)>.85f*boss.radius);
+            start=next;
+        }
+        CHECK(dist(start,goal)<=.001f);
     }
-    CHECK(dist(start,goal)<=.001f);
+    CHECK(blocked>0);
 }
 
 void checkSites(const Map& map) {
     CHECK(map.stashes.size()==2);
-    int caches[2]{};
+    int caches[2]{},loops[2]{};
     for(edge=0;edge<RoomCount-1;++edge) {
         const Room& site=map.sites[edge];
         const Vec2 c=site.center, a=map.rooms[edge].center, b=map.rooms[edge+1].center;
@@ -85,7 +97,21 @@ void checkSites(const Map& map) {
         const auto half=link.size()/2;
         const Vec2 mid=.5f*(link[half-1]+link[half]);
         CHECK(clearance(mid,a,c)>7.f && clearance(mid,c,b)>7.f);
-        CHECK(dist(mid,c)<35.f);
+        CHECK(dist(mid,c)>17.f && dist(mid,c)<33.f);
+        CHECK(map.walkable(mid,4.f));
+        if(map.clearSegment(mid,c,1.55f)) {
+            // A party can run from the previous room along the main road,
+            // across to the site and home without entering another room.
+            CHECK(map.clearSegment(c,mid,1.55f));
+            for(int k=0;k<RoomCount;++k) {
+                const auto& room=map.rooms[k];
+                CHECK(clearance(room.center,mid,c)>.85f*room.radius+1.55f);
+                if(k==edge) continue;
+                for(std::size_t j=1;j<=half;++j)
+                    CHECK(clearance(room.center,link[j-1],j==half ? mid : link[j])>.85f*room.radius);
+            }
+            ++loops[edge/2];
+        }
         const bool swap=std::abs((b-a).x)<std::abs((b-a).z);
         const int side=(swap ? (c-mid).x : (c-mid).z)<0 ? -1 : 1;
         for(int w:{3,4}) {
@@ -110,8 +136,8 @@ void checkSites(const Map& map) {
         }
         for(int i=0;i<RoomCount-1;++i) if(i!=edge) {
             const Vec2 other=map.sites[i].center;
-            CHECK(dist(other,c)>=18.f);
-            CHECK(clearance(other,a,c)>9.f && clearance(other,c,b)>9.f);
+            CHECK(dist(other,c)>=21.f);
+            CHECK(clearance(other,a,c)>11.f && clearance(other,c,b)>11.f);
             for(Vec2 end:{a,b}) for(int k:{i,i+1}) CHECK(!crosses(c,end,other,map.rooms[k].center));
         }
         for(Vec2 cache:map.stashes) if(dist(c,cache)<=site.radius) {
@@ -120,20 +146,21 @@ void checkSites(const Map& map) {
         }
     }
     CHECK(caches[0]==1 && caches[1]==1);
+    CHECK(loops[0]>=1 && loops[1]>=1);
 }
 }
 
 int main(int argc,char** argv) {
-    // Both players approached from behind cover in the seed 1 co-op run.
-    // The other route leaves its room before the terminal comes into view.
-    approach(1u,{56.44f,30.41f},.13f);
-    approach(1u,{53.93f,17.23f},.13f);
-    approach(2752156464u,{68.35f,91.75f},.63f);
+    approach(1u,.13f);
+    approach(2752156464u,.63f);
+    approach(24021u,.13f);
+    approach(24022u,.63f);
     const int count=argc>1 ? std::max(1,std::atoi(argv[1])) : 128;
-    // Include tight zigzags, folded waterfronts and an old crossing pair.
-    constexpr std::uint32_t fixtures[]{0u,0xffffffffu,24017u,24018u,24019u,24020u,
+    // Include tight zigzags, folded waterfronts, an old crossing pair, an
+    // impossible set of banks and a map using the fallback quay.
+    constexpr std::uint32_t fixtures[]{0u,0xffffffffu,24017u,24018u,24019u,24020u,24021u,24022u,
                                        24034u,3816266640u,2734062869u,3066443385u,
-                                       3423894628u,2142016285u,2128677677u};
+                                       3423894628u,2142016285u,2128677677u,2254357440u,2388162210u,3921659029u};
     for(int i=0;i<count;++i) {
         seed=argc>2 ? std::uint32_t(std::strtoul(argv[2],nullptr,0))+std::uint32_t(i)
                     : (i<int(std::size(fixtures)) ? fixtures[i] : std::uint32_t(i)*0x9e3779b9u);
@@ -145,6 +172,6 @@ int main(int argc,char** argv) {
             CHECK(peer.sites[edge].radius==map.sites[edge].radius);
         }
     }
-    std::printf("Site maps OK | %d seeds, four open forks, approach, return, activation and caches\n",count);
+    std::printf("Site maps OK | %d seeds, four open forks, road loops, approach, return, activation and caches\n",count);
 }
 

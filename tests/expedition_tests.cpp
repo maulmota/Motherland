@@ -75,8 +75,8 @@ void growth(){
         for(unsigned i=1;i<=4096;++i){
             auto current=districtSeed(seed,i);
             if(i==1)assert(current==seed);
-            else assert(unsigned(themeFor(current))==(1u+unsigned(themeFor(last)))%4u);
-            if(i>4)assert(current!=districtSeed(seed,i-4));
+            else assert(unsigned(themeFor(current))==(1u+unsigned(themeFor(last)))%themeCount);
+            if(i>themeCount)assert(current!=districtSeed(seed,i-themeCount));
             last=current;
         }
     }

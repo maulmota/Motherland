@@ -56,7 +56,7 @@ int pressTicks(const Player& p,int ticks) {
 int linkSeat(const UiFrame& f) {
     const auto& s=f.world;
     const auto* p=player(f);
-    if(!p || !standing(*p) || aiSeat(s,f.localSlot) || s.phase!=RunPhase::Combat ||
+    if(!p || !standing(*p) || aiSeat(s,f.localSlot) || !combatActive(s) ||
        s.remaining<=0 || p->ultimate<100 || p->castingUltimate || waitingForHost(f))return -1;
     // Normal attacks and casts can chain an ultimate part-way through
     // recovery. A queued tap has to survive until that first legal frame.

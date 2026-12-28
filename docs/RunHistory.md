@@ -1,6 +1,6 @@
 # Your run history
 
-Motherland 0.6.4 can keep a private record of your own fights. Press **F8** or click **Run History** on the title or pause screen. The label shows the saved setting. Turn it on before you start if you want to see the whole trip. A fresh profile starts with history off.
+Motherland can keep a private record of your own fights. Press **F8** or click **Run History** on the title or pause screen. The label shows the saved setting. Turn it on before you start if you want to see the whole trip. A fresh profile starts with history off.
 
 ![The Run History switch on the title screen](../design/visuals/064-history.png)
 
@@ -16,6 +16,7 @@ To inspect your own choices, compare how often a card was offered with how often
 
 - Each district gets one JSON file. Pushing deeper keeps a random local run ID across districts. The game updates the file around transitions, after about 30 seconds of active play and on exit. A crash can lose the last interval.
 - Files include a UTC start time, seeds, build, difficulty, hero, kit, party size, your choices and ranks, Reactor effects, health changes, low-life time, attacks, powers, dashes, revives, objectives, kills, results and connection timing. Aggregate party kills and party size give context. Other players have no individual report on your PC.
+- In Critical Mass, compare entry and exit gear, personal drop focus, time spent hunting, kills and peak pressure between sectors, sectors skipped by a boss call and the Threat rank of each fight. Older reports omit these fields.
 - A guest uses confirmed host updates. Short events can be missed between updates. Health totals track visible changes and are not an exact damage log. The game does not store names, invite secrets, network addresses, raw controls, voice or video.
 - There is no upload or automatic tuning. Automated playbacks and benchmarks do not write personal reports. Each friend can turn recording on for their own device.
 - The game retains at most **256 district reports or 16 MiB**, whichever fills first. A fresh installation cannot reconstruct earlier play.

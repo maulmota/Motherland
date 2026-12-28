@@ -53,10 +53,11 @@ void drawInsignia(const Canvas& c,Diver diver,std::uint64_t rank,float x,float y
                       tier==4?alloy:Color{164,96,32,255};
     const Color field{12,21,30,255};
     const Color core=diver==Diver::Rook?Color{61,31,27,255}:
+                     diver==Diver::Mote?Color{29,33,68,255}:
                      diver==Diver::Sable?Color{46,28,61,255}:Color{16,51,55,255};
     const Color inlay=tier>=4?accent:ivory;
 
-    // At 26 px a sword guard, a piston cap and a reticle have only two or
+    // At 26 px a sword guard, piston cap, star or reticle has only two or
     // three physical pixels each. Cut those silhouettes on a simpler die.
     if(small){
         const bool tiny=size*c.s<18;
@@ -83,6 +84,8 @@ void drawInsignia(const Canvas& c,Diver diver,std::uint64_t rank,float x,float y
                 block(2,4,2,2,accent);block(4,6,2,2,accent);
             }else if(diver==Diver::Rook){
                 block(2,3,6,2,ivory);block(4,5,2,3,ivory);
+            }else if(diver==Diver::Mote){
+                block(4,2,2,6,ivory);block(2,4,6,2,ivory);block(4,4,2,2,accent);
             }else{
                 block(3,3,4,4,ivory);block(4,4,2,2,field);
             }
@@ -119,6 +122,10 @@ void drawInsignia(const Canvas& c,Diver diver,std::uint64_t rank,float x,float y
             p.poly(ivory,{{-19,-14},{19,-14},{19,2},{-19,2}});
             p.line(ivory,{0,-2},{0,20},11);
             p.line(accent,{0,-13},{0,0},8);
+        }else if(diver==Diver::Mote){
+            p.gem(ivory,0,0,22,9);
+            p.gem(ivory,0,0,9,24);
+            p.gem(accent,0,0,5,7);
         }else{
             DrawRing(p.at({0,0}),p.k*c.s*10,p.k*c.s*19,0,360,20,ivory);
             p.gem(accent,0,0,6,6);
@@ -141,13 +148,21 @@ void drawInsignia(const Canvas& c,Diver diver,std::uint64_t rank,float x,float y
             p.poly(shade,{v(25,22),v(37,13),v(32,23),v(14,34)});
         }
         if(tier>=4){
-            // A pair of swept blades, an impact cage or two vanes of a sight.
+            // Each diver gets a different silhouette at the two highest ranks.
             if(diver==Diver::Rook){
                 p.poly(ink,{v(16,-20),v(35,-36),v(47,-22),v(47,11),v(18,31)});
                 p.poly(shine,{v(24,-21),v(35,-32),v(44,-21),v(30,-14)});
                 p.poly(metal,{v(25,-10),v(44,-17),v(44,3),v(25,16)});
                 p.line(ink,v(34,-4),v(44,-9),3);
                 p.poly(accent,{v(20,25),v(44,6),v(40,16),v(10,38)});
+            } else if(diver==Diver::Mote) {
+                // Two satellites hang above the arms of the orrery.
+                p.poly(ink,{v(21,4),v(48,-11),v(44,14),v(15,35)});
+                p.poly(metal,{v(23,10),v(45,-7),v(40,11),v(20,27)});
+                p.tri(shine,v(23,10),v(45,-7),v(40,3));
+                p.gem(ink,39*side,-20,11,13);
+                p.gem(accent,39*side,-20,8,10);
+                p.gem(ivory,39*side,-22,4,5);
             } else {
                 const float tip=diver==Diver::Vesper?-42.f:-29.f;
                 p.poly(ink,{v(20,-15),v(50,tip-4),v(43,11),v(12,35)});
@@ -205,6 +220,15 @@ void drawInsignia(const Canvas& c,Diver diver,std::uint64_t rank,float x,float y
         weapon.gem(ink,0,-7,8,8);
         weapon.gem(tier>=4?ivory:accent,0,-7,5,5);
         if(etched)weapon.line(ink,{-5,10},{5,7},2.4f);
+    } else if(diver==Diver::Mote) {
+        // Facet each arm separately and leave the corners open.
+        for(float u:{-1.f,1.f})for(float v:{-1.f,1.f}) {
+            weapon.tri(u<0?shine:inlay,{0,0},{0,25*v},{8*u,8*v});
+            weapon.tri(v<0?ivory:inlay,{0,0},{23*u,0},{8*u,8*v});
+        }
+        weapon.gem(ink,0,0,7,9);
+        weapon.gem(tier>=4?ivory:accent,0,0,4,6);
+        if(etched)for(float side:{-1.f,1.f})weapon.gem(shine,14*side,-14*side,3,4);
     } else {
         // A split gun sight. Keep the four outer ticks detached from the lens.
         for(int i=0;i<4;++i){

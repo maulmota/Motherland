@@ -36,7 +36,7 @@ bool near(Vec2 a,Vec2 b) { return dist(a,b)<.001f; }
 
 void supportDrone(){
     auto map=range();
-    for(auto hero:{Diver::Vesper,Diver::Rook,Diver::Sable}){
+    for(auto hero:{Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote}){
         auto s=scene(hero);
         s.players[0].action=Action::Down;s.players[0].hp=0;
         target(s,{8,.1f});target(s,{-3,0});
@@ -101,7 +101,7 @@ void coverAndBodies(){
     assert(cursor(view,g,origin,0,false,far).out);
     assert(cursor(view,g,origin,0,false,view.floor(origin)).held);
     wall(map,40);
-    for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable}){
+    for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable,Diver::Mote}){
         s=scene(d);target(s,{3,0});
         g=guide(s,map,0,0,0,{});
         assert(g.count==1&&g.lanes[0].wall&&!g.marked);
@@ -241,6 +241,94 @@ void releases(){
     }
 }
 
+void spells(){
+    const auto map=range();
+    const View view{isometricCamera(origin,12.55f),1440,900};
+    for(bool alternate:{false,true})for(bool power:{false,true})for(bool third:{false,true}){
+        Sim sim(map,Diver::Mote,alternate);
+        auto& s=sim.state;
+        auto& p=s.players[0];
+        s.enemyCount=s.eventCount=s.pickupCount=s.hazardCount=0;
+        p.charge=3;
+        if(third){p.combo=1;p.chain=.3f;}
+        target(s,{4,.2f});target(s,{6,0});
+        target(s,dir(moteHeading(0,-1))*4);target(s,dir(moteHeading(0,1))*4);
+        Feedback fx;
+        const int wanted=alternate&&!power?3:1;
+        bool fired=false;
+        for(int tick=0;tick<26&&!fired;++tick){
+            const Guide before=guide(s,map,0,0,0,fx);
+            sim.step({Input{.attack=!power,.cast=power&&tick==0,.element=2}});
+            fx.update(s,0,TickDt);
+            int count=0;
+            for(int i=0;i<s.eventCount;++i){
+                const auto& e=s.events[i];
+                assert(e.kind!=EventKind::Swing&&e.kind!=EventKind::Rail);
+                if(power?e.kind!=EventKind::Cast:e.kind!=EventKind::Spell||e.value>1)continue;
+                assert(count<before.count&&near(before.lanes[count].to,e.to));
+                if(power)assert(before.fieldRadius==moteCastRadius(3)&&e.value==before.fieldRadius);
+                else assert(e.value==float(third));
+                ++count;
+            }
+            if(!count)continue;
+            assert(count==wanted&&before.count==wanted&&before.power==power);
+            assert(!before.committed&&!before.sweeping&&before.reach==moteReach(p.reach,alternate&&!power));
+            assert(before.lanes[0].body&&before.contacts[0]==0);
+            assert(before.marked==(power?4:wanted));
+            const auto held=guide(s,map,0,PI,0,fx);
+            assert(held.released&&held.count==wanted&&near(held.lanes[0].to,before.lanes[0].to));
+            assert(cursor(view,held,p.pos,PI,true,{}).held);
+            fired=true;
+        }
+        assert(fired);
+    }
+    auto s=scene(Diver::Mote);
+    auto& p=s.players[0];
+    p.alternate=true;
+    assert(cursor(view,guide(s,map,0,0,0,{}),origin,0,false,view.floor(origin+Vec2{8,0})).out);
+    p.action=Action::Cast;p.phase=.2f;
+    auto g=guide(s,map,0,0,0,{});
+    assert(!g.lanes[0].wall&&near(g.lanes[0].to,origin+Vec2{5,0}));
+    assert(g.fieldRadius==moteCastRadius(0));
+    auto blocked=map;wall(blocked,41);
+    g=guide(s,blocked,0,0,0,{});
+    assert(g.lanes[0].wall&&near(g.lanes[0].to,{41.f,origin.z}));
+    for(bool radial:{false,true}){
+        Sim sim(map,Diver::Mote,radial);
+        auto& world=sim.state;
+        auto& caster=world.players[0];
+        caster.ultimate=100;
+        world.enemyCount=world.eventCount=world.pickupCount=world.hazardCount=0;
+        target(world,{5,0});target(world,{0,5});
+        Feedback fx;
+        int pulses=0;
+        for(int i=0;i<44;++i){
+            const float aim=i<27?0.f:PI*.5f;
+            sim.step({Input{.aim=aim,.ultimate=i==0}});
+            fx.update(world,0,TickDt);
+            auto sight=guide(world,map,0,aim,0,fx);
+            if(channeling(caster)){
+                assert(fx.ultimate&&sight.power&&!sight.released&&sight.count==int(!radial));
+                if(!radial)assert(sight.marked==1&&sight.contacts[0]==int(i>=27));
+            }
+            for(int j=0;j<world.eventCount;++j){
+                const auto& beam=world.events[j];
+                if(beam.kind!=EventKind::Spell||beam.value!=4)continue;
+                assert(radial ? beam.from==beam.to : near(beam.to,sight.lanes[0].to));
+                ++pulses;
+            }
+        }
+        assert(pulses==5&&!fx.ultimate);
+    }
+    // The pose layer must leave a strafing staff mobile through a hit.
+    Impact impact;
+    p.action=Action::Attack;p.vel={0,3};p.duration=diverAttackTime(p.diver,0);
+    s.events[0]={EventKind::Hit,Element::Arc,origin,origin+Vec2{5,0},40,0,71};
+    s.eventCount=1;
+    impact.update(s,0,TickDt,true);
+    assert(!impact.pause&&p.vel.x==0&&p.vel.z>0);
+}
+
 void overdrive(){
     const auto map=range();
     for(auto d:{Diver::Vesper,Diver::Rook,Diver::Sable})for(bool alternate:{false,true})for(std::uint8_t tune=0;tune<4;++tune){
@@ -347,6 +435,6 @@ void lifecycle(){
 } // namespace
 
 int main(){
-    supportDrone();projection();coverAndBodies();melee();sight();releases();overdrive();corrections();lifecycle();
+    supportDrone();projection();coverAndBodies();melee();sight();releases();spells();overdrive();corrections();lifecycle();
     std::puts("Targeting camera, cover, weapons, releases, powers and feedback passed.");
 }

@@ -48,7 +48,7 @@ static void profileFlow(Options& opts){
           "browsing links cannot launch a run, change a diver or create progress");
     tap(KEY_ESCAPE);
     check(s->ui.screen==UiScreen::Gallery && !s->active,"Escape returns from Collection to the same gallery");
-    tap(KEY_D);snap("vesper");
+    tap(KEY_D);snap("mote");tap(KEY_D);snap("vesper");
     tap(KEY_D);tap(KEY_FOUR);snap("rook");
     tap(KEY_D);tap(KEY_TWO);
     check(s->ui.diver()==d && s->ui.difficulty()==Difficulty::Standard,"restore Sable and Standard");

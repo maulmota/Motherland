@@ -104,7 +104,23 @@ inline bool priority(const Enemy& e) {
 }
 inline bool heavy(EnemyKind kind) {
     return kind==EnemyKind::Boss || kind==EnemyKind::Elite ||
-           kind==EnemyKind::Breaker || kind==EnemyKind::Brute;
+           kind==EnemyKind::Breaker || kind==EnemyKind::Brute || kind==EnemyKind::Howitzer;
+}
+inline bool artillery(EnemyKind kind) {
+    return kind==EnemyKind::Gunner || kind==EnemyKind::Drone ||
+           kind==EnemyKind::Howitzer || kind==EnemyKind::Conduit;
+}
+inline bool rushing(EnemyKind kind) {
+    return kind==EnemyKind::Raider || kind==EnemyKind::Breaker ||
+           kind==EnemyKind::Skater || kind==EnemyKind::Leech;
+}
+inline bool threateningAlly(const State& s,const Player& p,const Enemy& e) {
+    for(const auto& ally:s.players) {
+        if(&ally==&p || !ally.active || ally.hp<=0)continue;
+        if(e.action==EnemyAction::Windup && dist(e.target,ally.pos)<2.5f)return true;
+        if((rushing(e.kind) || ally.hp<.5f*ally.maxHp) && dist(ally.pos,e.pos)<e.radius+2.5f)return true;
+    }
+    return false;
 }
 
 // Score a line from visible bodies, keeping the current heading on close
@@ -142,13 +158,14 @@ inline void ultimate(const State& s,const Player& p,const Sight& visible,Vec2 fo
     if(p.ultimate<100 || p.action==Action::Dash || p.action==Action::Cast)return;
     Lane shot{forward};
     if(!p.altUltimate() && p.diver!=Diver::Vesper) {
-        shot=p.diver==Diver::Rook ? lineOfFire(s,p,visible,forward,8.f,1.8f)
+        shot=p.diver==Diver::Mote ? lineOfFire(s,p,visible,forward,moteBeamReach,moteBeamWidth)
+             :p.diver==Diver::Rook ? lineOfFire(s,p,visible,forward,8.f,1.8f)
                                   : lineOfFire(s,p,visible,forward,16.f,.8f,1.65f);
     } else {
         // Close before spending a nova. Let the outer rank join the fight.
         const bool pull=p.altUltimate() && p.diver==Diver::Vesper;
         const Vec2 centre=pull ? p.pos+forward*2.6f : p.pos;
-        const float reach=p.diver==Diver::Rook ? 6.5f : pull ? 6.7f : 8.f;
+        const float reach=p.diver==Diver::Mote ? moteNovaRadius : p.diver==Diver::Rook ? 6.5f : pull ? 6.7f : 8.f;
         for(int i=0;i<s.enemyCount;++i) {
             const auto& e=s.enemies[i];
             if(!visible[i] || dist(centre,e.pos)>reach+e.radius)continue;
@@ -161,6 +178,111 @@ inline void ultimate(const State& s,const Player& p,const Sight& visible,Vec2 fo
     in.ultimate=true;
     in.attack=in.cast=in.dash=false;
     in.move={};
+}
+
+// Spend stars where the spell lands. A pack at the far end of the sight
+// matters even when there is nobody near the caster. A threatened partner
+// gets Frost to interrupt a pursuit and set up the next shattering hit.
+inline void staff(const State& s,const Map& map,const Player& p,const Enemy& target,
+                  const Sight& visible,Vec2 axis,bool ready,bool recovery,Input& in) {
+    in.attack=in.cast=false;
+    if(p.castingUltimate) {
+        if(!p.altUltimate())in.aim=yaw(lineOfFire(s,p,visible,axis,moteBeamReach,moteBeamWidth).axis);
+        return;
+    }
+    const float gap=dist(p.pos,target.pos)-target.radius;
+    const bool protect=threateningAlly(s,p,target);
+    bool nearby=false;
+    for(int i=0;i<s.enemyCount && !nearby;++i) {
+        const auto& e=s.enemies[i];
+        if(&e!=&target && visible[i] && dist(e.pos,target.pos)<=moteCastRadius(p.charge)+e.radius &&
+           map.clearSegment(target.pos,e.pos))nearby=true;
+    }
+    const bool fullVolley=s.remaining>=12 && !protect;
+    const bool spend=p.charge==3 || (!fullVolley && p.charge>=2 && (nearby || protect || heavy(target.kind)));
+    in.cast=(ready || recovery) && p.castCd<=0 && p.energy>=diverCastCost(p.diver) && spend && gap<=p.reach;
+    in.attack=!in.cast && ready && gap<=moteReach(p.reach,p.alternate);
+    // Stack chill against isolated targets. Prism splits through a group
+    // while building stars, then Gravity collects it in the charged field.
+    in.element=std::int8_t(protect || !nearby ? Element::Arc :
+                           in.cast ? Element::Fire : Element::Corruption);
+}
+
+// A blink has one landing point. A walking caster can still steer through
+// a gap. Compare both with the warnings at impact, accounting for movement
+// during a spell and for bolts travelling towards the caster.
+inline float crossingRisk(const Hazard& h,const Player& p,Vec2 from,Vec2 velocity,bool& danger) {
+    if(!h.hostile || h.phase>=1.f || h.duration<=0)return 0;
+    float time=(1.f-h.phase)*h.duration;
+    const Vec2 d=from-h.pos;
+    float margin;
+    if(h.kind==HazardKind::Bolt) {
+        const Vec2 relative=h.vel-velocity;
+        time=std::clamp(dot(d,relative)/std::max(.01f,lengthSq(relative)),0.f,time);
+        margin=length(d-relative*time)-h.radius-.44f;
+    } else if(h.kind==HazardKind::Shockwave) {
+        if(length(d)-h.radius*h.phase<-.8f)return 0;
+        time=std::min(.35f,time);
+        margin=length(d+velocity*time)-h.radius*(h.phase+time/h.duration)-.8f;
+    } else {
+        if(h.kind==HazardKind::Pool)time=.25f;
+        Vec2 next=d+velocity*time;
+        if(h.kind==HazardKind::Beam) {
+            const Vec2 line=h.to-h.pos;
+            next-=line*std::clamp(dot(next,line)/std::max(.01f,lengthSq(line)),0.f,1.f);
+        }
+        margin=length(next)-h.radius-.44f;
+    }
+    if(time>=.58f || time<p.invuln)return 0;
+    if(time<.46f && margin<.58f)danger=true;
+    return std::max(0.f,.42f-margin)*(time<.32f?36.f:12.f);
+}
+
+// In a crowd the nearest pursuer can change every tick. Prefer a continuous
+// escape route clear of the whole pack. In large fights a brawler still
+// needs a target in reach when the next hit lands. Gunners can pull back.
+inline bool needsEscapeRoute(const State& s,const Player& p,int pack) {
+    return p.diver==Diver::Mote || (s.difficulty>=Difficulty::Insane && pack>=4);
+}
+inline void kite(const State& s,const Map& map,const Player& p,const Sight& visible,Input& in,
+                 const Player* leader=nullptr) {
+    if(s.difficulty<Difficulty::Onslaught || s.grid.raid || blackoutLive(s))return;
+    const bool melee=p.diver==Diver::Rook || p.diver==Diver::Vesper;
+    float gap=99.f;
+    for(int j=0;j<s.enemyCount;++j)if(visible[j]) {
+        const auto& e=s.enemies[j];
+        gap=std::min(gap,dist(p.pos,e.pos)-e.radius);
+    }
+    if(gap>=(s.hazardCount?6.5f:5.f) && !in.dash)return;
+    const Vec2 prior=normalized(p.vel),start=in.move;
+    const float speed=diverWalk(p.diver)*(p.action==Action::Cast ? diverSteerCast(p.diver)
+                                         : diverSteerAttack(p.diver,p.combo,p.phase));
+    float best=-1e8f;
+    bool unsafe=false;
+    for(int i=0;i<16;++i) {
+        const Vec2 axis=dir(i*.392699f);
+        const Vec2 dest=p.pos+axis*(in.dash ? diverDashDistance(p.diver) : 2.35f);
+        if(!map.clearSegment(p.pos,dest,.4f))continue;
+        float score=dot(prior,axis)+dot(axis,start)*.35f;
+        if(leader)score-=std::max(0.f,dist(leader->pos,dest)-7.f)*3.f;
+        float nearest=6.f;
+        for(int j=0;j<s.enemyCount;++j)if(visible[j]) {
+            const auto& e=s.enemies[j];
+            const float space=dist(dest,e.pos)-e.radius;
+            nearest=std::min(space,nearest);
+            score-=std::max(0.f,4.f-space)*.27f;
+        }
+        bool danger=false;
+        for(int j=0;j<s.hazardCount;++j)
+            score-=crossingRisk(s.hazards[j],p,in.dash?dest:p.pos,axis*speed,danger);
+        score+=nearest*1.6f;
+        if(melee)score-=std::max(0.f,nearest-2.3f)*4.f;
+        if(score>best){best=score;in.move=axis;unsafe=danger;}
+    }
+    // Keep moving at full speed through a warning. Once clear, a close
+    // Frost burst immobilizes pursuers that survive the blast.
+    if(unsafe && p.invuln<.25f && p.shield<12.f)in.cast=in.ultimate=false;
+    if(p.diver==Diver::Mote && in.cast && gap<3.f)in.element=std::int8_t(Element::Arc);
 }
 
 // Use the displayed warnings. A drone beam and a rush landing have a finite
@@ -258,7 +380,9 @@ inline int relayAssignment(const State& s,const Map& map,int slot) {
             cost[i][n]=std::max(p.dashCd,(gap-reach-.8f)/diverWalk(p.diver))+.025f*gap;
             if(p.action==Action::Dash) {
                 const Vec2 axis=dir(p.yaw);
-                const float along=std::clamp(dot(axis,delta),0.f,reach*(1-p.phase)*(1-p.phase));
+                const float remaining=p.diver==Diver::Mote ? (p.phase<moteBlinkPhase?reach:0.f)
+                                                            : reach*(1-p.phase)*(1-p.phase);
+                const float along=std::clamp(dot(axis,delta),0.f,remaining);
                 if(length(delta-axis*along)<relayRadius)cost[i][n]=-1.f;
             }
         }
@@ -379,8 +503,8 @@ inline void bait(const State& s,const Map& map,int slot,Input& in) {
         if(!q.active || !map.clearSegment(b.pos,q.pos,.05f))continue;
         const float d=dist(q.pos,b.pos);
         if(d<close){close=d;nearest=i;}
-        // A lone rifle can keep its distance without losing the aim.
-        const float offset=crew==1 && q.diver==Diver::Sable ? 4.5f : 1.f;
+        // A lone ranged diver can keep distance without losing the aim.
+        const float offset=crew==1 && diverRanged(q.diver) ? 4.5f : 1.f;
         for(int n=0;n<2;++n) {
             if(s.grid.relays&(1u<<n))continue;
             const Vec2 ring=relayPoint(map,n);
@@ -421,7 +545,7 @@ inline void bait(const State& s,const Map& map,int slot,Input& in) {
 inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMask) {
     const Player& p=s.players[slot];
     Input in{};
-    const bool rifle=p.diver==Diver::Sable;
+    const bool rifle=p.diver==Diver::Sable, mage=p.diver==Diver::Mote;
     if(s.phase==RunPhase::Choice) {
         if(!p.choosing)return in;
         // The sector heal is already included. Extra life matters most
@@ -431,9 +555,10 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
                 for(std::int8_t i=0;i<3;++i)if(p.choices[i]==boon && !boonMaxed(p,boon)){in.choice=i;return in;}
         }
         constexpr Boon rail[]{Boon::Adrenaline,Boon::Teeth,Boon::LightningRod,Boon::HighVoltage,Boon::Reclaim};
+        constexpr Boon orrery[]{Boon::HighVoltage,Boon::Adrenaline,Boon::HeatSink,Boon::Teeth,Boon::Reclaim};
         constexpr Boon hammer[]{Boon::Aftershock,Boon::Adrenaline,Boon::Teeth,Boon::Counterpulse,Boon::Reclaim};
         constexpr Boon blade[]{Boon::Adrenaline,Boon::Teeth,Boon::Aftershock,Boon::HighVoltage,Boon::Reclaim};
-        for(auto boon:rifle?rail:p.diver==Diver::Rook?hammer:blade)
+        for(auto boon:mage?orrery:rifle?rail:p.diver==Diver::Rook?hammer:blade)
             for(std::int8_t i=0;i<3;++i)if(p.choices[i]==boon && !boonMaxed(p,boon)){in.choice=i;return in;}
         in.choice=0;
         for(std::int8_t i=0;i<3;++i)
@@ -457,7 +582,7 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
     Sight visible{};
     for(int i=0;i<s.enemyCount;++i) {
         const auto& e=s.enemies[i];
-        if(e.hp<=0 || (captain>=0 && i!=captain))continue;
+        if(e.hp<=0 || e.action==EnemyAction::Dead || (captain>=0 && i!=captain))continue;
         const float d=dist(e.pos,p.pos)-e.radius;
         if(survival && d>p.reach && dist(e.pos,arena.center)>raidReach(arena))continue;
         visible[i]=map.clearSegment(p.pos,e.pos);
@@ -466,9 +591,8 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
             continue;
         }
         if(d<5.f)++pack;
-        const bool shooting=e.kind==EnemyKind::Gunner || e.kind==EnemyKind::Drone;
-        const bool rushing=e.kind==EnemyKind::Raider || e.kind==EnemyKind::Breaker;
-        const float threat=e.action!=EnemyAction::Windup ? 0.f : shooting ? 1.25f : rushing ? .75f : 0.f;
+        float threat=e.action!=EnemyAction::Windup ? 0.f : artillery(e.kind) ? 1.25f : rushing(e.kind) ? .75f : 0.f;
+        if(mage && d<=p.reach && threateningAlly(s,p,e))threat+=2.5f;
         if(d-threat<best){target=i;best=d-threat;}
     }
     const bool skywire=rifle && p.castingUltimate && !p.altUltimate();
@@ -476,7 +600,7 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
         if(hidden>=0 || (raid && dist(p.pos,arena.center)>arena.radius)) {
             const Vec2 goal=hidden>=0 ? s.enemies[hidden].pos : arena.center;
             in.move=approach(map.pathWaypoint(p.pos,goal)-p.pos);
-            in.aim=skywire ? p.yaw : yaw(in.move);
+            in.aim=skywire || (mage && p.action==Action::Cast) ? p.yaw : yaw(in.move);
         } else in.aim=p.yaw;
         evade(s,map,p,side(dir(p.yaw)),in);
         return in;
@@ -490,23 +614,27 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
     in.aim=yaw(to);
     in.element=injured ? 2 : std::int8_t((s.room+s.wave+slot+int(rifle))%3);
     const bool bossWindup=s.depth>1 && p.diver==Diver::Vesper && foe.kind==EnemyKind::Boss &&
+                          foe.bossForm!=BossForm::Whiteout && foe.bossForm!=BossForm::Maelstrom &&
                           foe.action==EnemyAction::Windup && gap<4.5f;
-    if(rifle) {
-        // Scatter loses four metres on its primary only. Get close enough
-        // for the outer pellets to catch the same body, then plant a trap
-        // under a pursuing pack as we slide away.
-        const float reach=p.reach-(p.alternate?4.f:0.f);
-        const float standoff=p.alternate ? 2.65f : 5.6f;
-        const bool charge=p.charge==3 || (p.charge>=2 && (pack>=3 || heavy(foe.kind)));
-        in.cast=ready && charge && gap<=p.reach+1.35f;
-        in.attack=gap<=reach;
-        const bool lance=!p.castingUltimate && (in.cast || p.action==Action::Cast);
-        const bool pierce=p.action==Action::Attack?p.combo==2:p.chain>0 && p.combo==1;
-        // The host marks the windup. An ordinary lance can also start at
-        // zero meter. Hold Skywire's chosen lane through its release.
-        if(skywire)in.aim=p.yaw;
-        else if(lance || pierce)
-            in.aim=yaw(lineOfFire(s,p,visible,to,lance?p.reach+2.f:reach,lance?.54f+.15f*p.charge:.38f).axis);
+    if(rifle || mage) {
+        const float standoff=mage ? (p.alternate ? 3.9f : 5.35f) : p.alternate ? 2.65f : 5.6f;
+        if(mage)staff(s,map,p,foe,visible,to,true,false,in);
+        else {
+            // Scatter loses four metres on its primary only. Get close enough
+            // for the outer pellets to catch the same body, then plant a trap
+            // under a pursuing pack as we slide away.
+            const float reach=p.reach-(p.alternate?4.f:0.f);
+            const bool charge=p.charge==3 || (p.charge>=2 && (pack>=3 || heavy(foe.kind)));
+            in.cast=ready && charge && gap<=p.reach+1.35f;
+            in.attack=gap<=reach;
+            const bool lance=!p.castingUltimate && (in.cast || p.action==Action::Cast);
+            const bool pierce=p.action==Action::Attack?p.combo==2:p.chain>0 && p.combo==1;
+            // The host marks the windup. An ordinary lance can also start at
+            // zero meter. Hold Skywire's chosen lane through its release.
+            if(skywire)in.aim=p.yaw;
+            else if(lance || pierce)
+                in.aim=yaw(lineOfFire(s,p,visible,to,lance?p.reach+2.f:reach,lance?.54f+.15f*p.charge:.38f).axis);
+        }
         // With a thin sightline around cover, backing up as soon as a
         // target appears can hide it again before the shot leaves the rail.
         const bool sparse=s.remaining<=3 && foe.kind!=EnemyKind::Boss;
@@ -523,7 +651,7 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
             const float strafe=map.clearSegment(p.pos,p.pos+orbit*1.6f,.38f) ? speed : -speed;
             in.move=to*radial+orbit*strafe+normalized(leash)*pull;
         }
-        if(!closeIn && p.dashCd<=0 && gap<(p.altMobility()?1.9f:1.55f) && p.action!=Action::Cast) {
+        if(!closeIn && p.dashCd<=0 && gap<(p.altMobility()?1.9f:1.55f) && p.action!=Action::Cast && !(mage&&in.cast)) {
             in.dash=true;
             in.move=normalized(across-to*.8f);
         }
@@ -537,7 +665,7 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
         // Keep the opening gate's camera timing. Then queue one circuit
         // per cut, even through a dash-cancelled recovery. An ordinary
         // power would reset the chain before the third contact.
-        if(!hammer && (s.depth>1 || s.room>0)) {
+        if(!hammer && (s.depth>1 || s.room>0 || s.difficulty>=Difficulty::Insane)) {
             constexpr Element weave[]{Element::Corruption,Element::Fire,Element::Arc};
             const bool linking=p.action==Action::Attack || p.chain>TickDt;
             const int next=linking ? (p.combo+1)%3 : 0;
@@ -585,6 +713,7 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
     }
 
     // Give a downed ally a hand without scattering the party at a doorway.
+    bool rescuing=false;
     for(int i=0;i<MaxPlayers;++i) {
         if(i==slot || !s.players[i].active)continue;
         const auto& ally=s.players[i];
@@ -593,13 +722,14 @@ inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMas
         if(ally.hp<=0 && d<8.f && p.hp>p.maxHp*.3f) {
             const bool assisting=d<1.75f && map.clearSegment(p.pos,ally.pos);
             in.move=assisting ? Vec2{} : approach(map.pathWaypoint(p.pos,ally.pos)-p.pos);
-            in.interact=true;in.dash=false;
+            in.interact=true;in.dash=false;rescuing=true;
             break;
         }
         if(!in.dash && !in.ultimate && d<1.75f)
             in.move+=(d>.01f?delta/d:across)*(.65f*(1.75f-d));
     }
     evade(s,map,p,across,in);
+    if(!rescuing && needsEscapeRoute(s,p,pack))kite(s,map,p,visible,in);
     // Cross behind the boss on its marked attack. This keeps the return
     // to blade range clear of the Salt Divide's lingering pool.
     if(bossWindup && in.dash && foe.pattern==3 && gap<2.f)

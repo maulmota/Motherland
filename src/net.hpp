@@ -7,7 +7,7 @@
 namespace ml {
 
 inline constexpr std::uint16_t DefaultNetPort = 42963;
-inline constexpr std::uint32_t NetProtocol = 0x4D4C0010u; // "ML", wire revision 16.
+inline constexpr std::uint32_t NetProtocol = 0x4D4C0011u; // "ML", wire revision 17.
 
 // Single-threaded game-loop endpoint. Only the host runs Sim. A dedicated
 // server runs the same game without occupying a local player slot.

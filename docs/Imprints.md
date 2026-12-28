@@ -98,3 +98,4 @@ The same shapes identify weapons, mobility skills and ultimates in the gallery a
 | Vesper | Floodgate cutter has a split blade. Leech edge has a hook and a drop. | Dash has two chevrons. Phase cut slices through the trail. | Tempest radiates lightning. Undertow curls inward. |
 | Rook | Piston hammer shows a striking die. Kiln hammer has a slotted grate. | Ram shows a helmet at impact. Cinder step leaves a fork of flame. | Fault Line splits a slab. Meltdown erupts above two vents. |
 | Sable | Rail carbine shows a fork and sight. Scatter rail has three bores. | Slip shows a low slide. Tripwire connects two posts. | Skywire fires three parallel shots. Crossfire fires around a ring. |
+| Mote | Orrery has an open ring and a star. Trident has three tips. | Blink ends in a flash. Nova Step sends splinters out from the center. | North Star projects a beam. Supernova expands into a ring. |

@@ -1,4 +1,5 @@
 #include "net.hpp"
+#include "run_clock.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -463,8 +464,8 @@ struct Wire {
         if (p.maxHp <= 0 || p.maxEnergy <= 0 || p.reach < 0 || p.reach > 32) ok = false;
     }
     void enemy(Enemy& e) {
-        id(e.id); kind(e.kind, EnemyKind::Hexer); kind(e.action, EnemyAction::Dead);
-        kind(e.affix, Affix::Rupture); kind(e.bossForm, BossForm::Obelisk);
+        id(e.id); kind(e.kind, EnemyKind(enemyKindCount-1)); kind(e.action, EnemyAction::Dead);
+        kind(e.affix, Affix::Rupture); kind(e.bossForm, BossForm(bossFormCount-1));
         // Sparse fields are self-contained in this single frame. A missed packet
         // can never remove a target, an attack tell or a status from a later one.
         const U32 fields = raw((e.vel != Vec2{} ? 1u : 0u) | (e.hp != e.maxHp ? 2u : 0u) |
@@ -588,7 +589,7 @@ struct Wire {
     // Keep the original fixed-point location in either case.
     void event(Event& e, const State& s) {
         constexpr U32 SpawnAtOffset = 64, SpawnAtRow = 128;
-        static_assert(unsigned(EventKind::Trigger) < SpawnAtOffset && MaxEnemies <= 128);
+        static_assert(unsigned(eventKindCount) <= SpawnAtOffset && MaxEnemies <= 128);
         if (!reading && e.kind == EventKind::Spawn && e.element == Element::Corruption &&
             e.slot == -1 && e.id && e.from == e.to && std::isfinite(e.from.x) && std::isfinite(e.from.z)) {
             for (int i = 0; i < s.enemyCount; ++i) {
@@ -615,7 +616,7 @@ struct Wire {
             if (code == SpawnAtOffset) { displacement(e.from, body.pos); e.to = e.from; }
             return;
         }
-        if (code > U32(EventKind::Trigger)) { ok = false; return; }
+        if (code >= U32(eventKindCount)) { ok = false; return; }
         e.kind = static_cast<EventKind>(code);
         kind(e.element, Element::Corruption);
         bool different = e.from != e.to;
@@ -627,7 +628,11 @@ struct Wire {
         // A basic rail shot has zero extra cells. A quake always has a radius.
         if (e.kind == EventKind::Rail && (e.slot < 0 || e.value < 0)) ok = false;
         if (e.kind == EventKind::Quake && (e.slot < 0 || e.value <= 0)) ok = false;
-        if (e.kind == EventKind::Ultimate && (e.slot < 0 || e.value <= 0 || e.id >= 6u)) ok = false;
+        if (e.kind == EventKind::Ultimate && (e.slot < 0 || e.value <= 0 || e.id >= unsigned(2*diverCount))) ok = false;
+        if (e.kind == EventKind::Spell && (e.slot < 0 || e.value < 0 || e.value > 6 ||
+                                           std::trunc(e.value)!=e.value)) ok=false;
+        if (e.kind == EventKind::Salvage && (e.slot < 0 || e.value < 0 || e.value >= itemCount ||
+                                             std::trunc(e.value)!=e.value)) ok=false;
         if (e.kind == EventKind::Trigger && (e.slot < 0 || e.value < 0 || e.value >= float(Reaction::Count) ||
                                               std::trunc(e.value) != e.value)) ok = false;
     }
@@ -711,7 +716,7 @@ struct Wire {
             id(order.target);
             range(order.owner, 1, MaxPlayers);
             range(order.ticks, 1, focusTicks);
-            if (!ok || !order.target || s.phase != RunPhase::Combat ||
+            if (!ok || !order.target || !combatActive(s) ||
                 !(roster & (1 << (order.owner - 1))) || !s.players[order.owner - 1].active) {
                 ok = false; return;
             }
@@ -738,10 +743,63 @@ struct Wire {
         if (street.target ? !marked : marked && pursuing) ok = false;
         position(street.pos); position(street.to);
     }
+    void runProgress(State& s) {
+        id(s.runTicks);
+        range(s.arsenal,0,255);
+        // A boss call ends road travel. Until it completes the skip count
+        // is zero, so both live timers fit in the same two progress bytes.
+        if(s.phase==RunPhase::Travel) {
+            constexpr int combinations=(patrolGrace+1)*summonDuration;
+            static_assert(combinations>256 && combinations<=65536);
+            if(!reading && (s.skipped || s.summonTicks>=summonDuration ||
+                            s.patrolTicks<0 || s.patrolTicks>patrolGrace)){ok=false;return;}
+            int timers=reading?0:s.patrolTicks*summonDuration+s.summonTicks;
+            range(timers,0,combinations-1);
+            if(reading) {
+                s.patrolTicks=timers/summonDuration;
+                s.summonTicks=std::uint16_t(timers%summonDuration);
+                s.skipped=0;
+            }
+        } else {
+            range(s.summonTicks,0,summonDuration-1);
+            range(s.skipped,0,RoomCount-1);
+            if(reading)s.patrolTicks=patrolGrace;
+        }
+        if(s.skipped && (s.room!=RoomCount-1 || s.grid.raid))ok=false;
+        // Skip empty bags. A bit per owned item avoids transmitting
+        // 24 zero counts per seat, including in the opening snapshot.
+        static_assert(itemCount==24);
+        for(auto& p:s.players) {
+            if(!p.active)continue;
+            auto& bag=p.items;
+            if(!reading && bag.focus>LootFocus::Brawl){ok=false;return;}
+            const auto code=raw(unsigned(bag.last)|(unsigned(bag.spent)<<5)|(unsigned(bag.focus)<<6),1);
+            const auto last=code&31u;
+            bag.focus=LootFocus(code>>6);
+            if(last>itemCount || (!reading && unsigned(bag.last)>itemCount)){ok=false;return;}
+            bag.last=ItemId(last);
+            bag.spent=(code&32u)!=0;
+            if(last==itemCount) {
+                if(bag.spent || bag.received || inventoryCount(bag))ok=false;
+                continue;
+            }
+            id(bag.received);
+            if(bag.received>s.runTicks){ok=false;return;}
+            U32 mask=0;
+            if(!reading)for(int i=0;i<itemCount;++i)if(bag.copies[i])mask|=1u<<i;
+            mask=raw(mask,3);
+            for(int i=0;i<itemCount;++i)if(mask&(1u<<i)) {
+                U32 n=bag.copies[i];id(n);
+                if(!n || n>65535u){ok=false;return;}
+                bag.copies[i]=std::uint16_t(n);
+            }
+            if(!bag.copies[last] || (bag.spent && !itemStacks(p,ItemId::Husk)))ok=false;
+        }
+    }
     void state(State& s, const EnemyFrame* base, Byte roster) {
         word(s.seed); word(s.runSeed); id(s.depth); word(s.tick); kind(s.phase, RunPhase::Defeat);
         if (!s.depth) ok = false;
-        kind(s.difficulty, Difficulty::Insane); kind(s.bossForm, BossForm::Obelisk);
+        kind(s.difficulty, lastDifficulty); kind(s.bossForm, BossForm(bossFormCount-1));
         range(s.waveTotal, 0, 255); range(s.reinforcements, 0, 65535);
         kind(s.call.phase, CallPhase::Answered);
         if (s.call.phase != CallPhase::Quiet) {
@@ -797,6 +855,7 @@ struct Wire {
         }
         range(s.eventCount, 0, MaxEvents);
         for (int i = 0; i < s.eventCount; ++i) event(s.events[i], s);
+        if(ok)runProgress(s);
     }
     void command(Input& input, bool& pulse) {
         fixed(input.move.x, 16384.0f); fixed(input.move.z, 16384.0f);
@@ -811,12 +870,20 @@ struct Wire {
         input.ultimate = (flags & 64) != 0; input.proceed = (flags & 128) != 0;
         // Element, route edge and the deal share a byte, leaving room for
         // all six recovery copies even with a five-byte offer serial.
-        int selection = (int(input.element) + 1) | (int(input.callRoute) << 2) | (int(input.deal) << 3);
-        range(selection, 0, 63);
+        int selection = (int(input.element) + 1) | (int(input.callRoute) << 2) | (int(input.deal) << 3) | (int(input.summon)<<6);
+        range(selection, 0, 127);
         input.element = static_cast<std::int8_t>((selection & 3) - 1);
         input.callRoute = (selection & 4) != 0;
-        input.deal = static_cast<Byte>(selection >> 3);
-        range(input.choice, -1, redrawChoice);
+        input.deal = static_cast<Byte>((selection >> 3) & 7);
+        input.summon = (selection & 64) != 0;
+        // Preserve the original command byte count and low three bits.
+        static_assert(redrawChoice==6);
+        if(!reading && (input.choice< -1 || input.choice>redrawChoice ||
+                       input.lootFocus< -1 || input.lootFocus>int(LootFocus::Brawl))){ok=false;return;}
+        int pick=int(input.choice)+1+8*(int(input.lootFocus)+1);
+        range(pick,0,39);
+        input.choice=std::int8_t((pick&7)-1);
+        input.lootFocus=std::int8_t((pick>>3)-1);
         if ((input.callRoute || input.proceed) && !pulse) ok = false;
         if (!validDeal(input)) ok = false;
         if (lengthSq(input.move) > 1.0f) input.move = normalized(input.move);
@@ -852,6 +919,8 @@ struct CommandQueue {
             held.aim = command.aim;
             held.attack = command.attack;
             held.interact = command.interact;
+            held.summon = command.summon;
+            held.lootFocus = command.lootFocus;
         }
         // Process an edge on whichever channel arrives first. A delayed recovery
         // copy must never replay a dash or execute one long after the player moved on.
@@ -876,7 +945,9 @@ struct CommandQueue {
                                    lastMove - pending.front().sequence > 18)) pending.pop_front();
         if (pending.empty()) { consumed = lastMove; return held; }
         if (newer(pending.front().sequence, consumed)) consumed = pending.front().sequence;
-        const auto command = pending.front().input;
+        auto command = pending.front().input;
+        command.summon=held.summon;
+        command.lootFocus=held.lootFocus;
         pending.pop_front();
         return command;
     }
@@ -1171,7 +1242,7 @@ struct Net::Impl {
         Diver selection{};
         bool alternate{};
         Byte tune{};
-        data.kind(selection, Diver::Sable);
+        data.kind(selection, Diver(diverCount-1));
         bool requireSeat{};
         data.loadout(alternate, tune, requireSeat);
         if (!data.ok) return reject(c, Invalid);
@@ -1428,7 +1499,7 @@ struct Net::Impl {
                 Wire hello(Message::Hello);
                 hello.raw(GameplayBuild, 4);
                 for (auto& word : joiningToken) hello.word(word);
-                hello.kind(requested, Diver::Sable);
+                hello.kind(requested, Diver(diverCount-1));
                 hello.loadout(requestAlternate, requestTune, resumeOnly);
                 hello.bytes.insert(hello.bytes.end(), key.begin(), key.end());
                 if (!sendPacket(server, Control, hello)) fail("Could not send invite");
@@ -1712,6 +1783,7 @@ struct Net::Impl {
         if (mode != Mode::Guest) return;
         if (!std::isfinite(command.move.x) || !std::isfinite(command.move.z) || !std::isfinite(command.aim)
             || command.choice < -1 || command.choice > redrawChoice || command.element < -1 || command.element > 2
+            || command.lootFocus < -1 || command.lootFocus > int(LootFocus::Brawl)
             || !validDeal(command)) {
             ++stats.rejected;
             return;

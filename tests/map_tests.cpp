@@ -23,20 +23,27 @@ void fail(const char* check,int line) {
 #define CHECK(expr) do { if(!(expr)) fail(#expr,__LINE__); } while(false)
 constexpr int N=MapSize;
 constexpr int Count=N*N;
+constexpr bool integrationSeed(std::uint32_t seed) {
+    return seed>=24017u && seed<24017u+themeCount;
+}
 
 struct Fixture { std::uint32_t seed; std::uint64_t layout; };
-constexpr std::array<Fixture,20> fixtures{{
-    {0u,0x3fee4a0255f90172ULL}, {0xffffffffu,0x6b5c65e4899c8eb0ULL},
-    {1919u,0x2703e04d4ec57495ULL}, {78u,0x9b7e13213a40af26ULL},
-    // Four independent examples of each layout family, in biome order.
-    {24017u,0x808aec67aa209176ULL}, {24018u,0x98ad474e6a2ea7c6ULL},
-    {24019u,0x99e04c8e751b6eb5ULL}, {24020u,0x47d80eb0426b38ccULL},
-    {24025u,0x2fa417f4a40d1005ULL}, {24026u,0x4b3720bdda05a9e6ULL},
-    {24027u,0x751b8647d1c8bfbbULL}, {24028u,0x7c6c0e9ea1d3995aULL},
-    {24021u,0xdca08e6644377ac9ULL}, {24022u,0xc25e90db65d352f4ULL},
-    {24023u,0xa5f47d2ade1f28abULL}, {24024u,0x12c81b59311393dfULL},
-    {24053u,0x173aa623924bf4a6ULL}, {24054u,0x5e3b425bacbbce89ULL},
-    {24055u,0x7c222ec49e5bfe03ULL}, {24056u,0xcfffe4b2235fd106ULL}
+constexpr std::array<Fixture,28> fixtures{{
+    {0u,0x6be7609d3f32256dULL}, {0xffffffffu,0xba5a0673e930f13eULL},
+    {1919u,0x168cd1dd21cf9af5ULL}, {78u,0xe0a05d55d5977ae2ULL},
+    // Four route families, each ordered Salt through Rain.
+    {24017u,0xd29d8efe4e541761ULL}, {24018u,0x49e56a89e84864f4ULL},
+    {24019u,0xa5928e06462036b4ULL}, {24020u,0xe935dcdc4b94dc15ULL},
+    {24021u,0x2c0cb3465e9c8bf6ULL}, {24022u,0x918a50ff9871c07fULL},
+    {24035u,0xe652db1f967129c6ULL}, {24036u,0x2e6afdfea8956036ULL},
+    {24037u,0x5647f7593d09c030ULL}, {24038u,0x28810bd6e58101e8ULL},
+    {24039u,0x41b3292af44e4d22ULL}, {24040u,0x9b9d2946de861a93ULL},
+    {24029u,0xc9ae17094ab29ba5ULL}, {24030u,0xbd6acbc18c73103eULL},
+    {24031u,0xcc5dcc5a6a438ebfULL}, {24032u,0xf47c93ade333c644ULL},
+    {24033u,0x7b16319f4c122e27ULL}, {24034u,0xae6fe4b915f55798ULL},
+    {24041u,0x105ea59a566c3f25ULL}, {24042u,0x747b7527934f638aULL},
+    {24043u,0x23fe5187a1039577ULL}, {24044u,0x176d5994ee65f596ULL},
+    {24045u,0xb9a8878d5e79079eULL}, {24046u,0xf0a38b0f4b5f0a92ULL}
 }};
 
 bool close(Vec2 a,Vec2 b,float e=0.001f) { return lengthSq(a-b)<=e*e; }
@@ -128,13 +135,21 @@ void testSweepGeometry() {
         state=state*1664525u+1013904223u;
         return float(state>>8)/16777216.0f;
     };
-    for(int i=0;i<10000;++i) {
+    for(int i=0;i<14000;++i) {
         const float r=0.01f+draw()*2;
-        const Vec2 a{31.5f+draw()*22,49.5f+draw()*22};
-        const Vec2 b{31.5f+draw()*22,49.5f+draw()*22};
+        // Also cross the whole district on long diagonals. The row clip
+        // must include the nearest corner in both travel directions.
+        const auto point=[&]() -> Vec2 {
+            if(i<10000) return {31.5f+draw()*22,49.5f+draw()*22};
+            return {3.f+draw()*(N-6),3.f+draw()*(N-6)};
+        };
+        const Vec2 a=point(), b=point();
         if(a.x==b.x || a.z==b.z || !m.walkable(a,r)) continue;
         const double gap=distanceToTile(a,b)-double(r)*r;
-        if(std::abs(gap)>1e-5) CHECK(m.clearSegment(a,b,r)==(gap>0));
+        if(std::abs(gap)>1e-5) {
+            CHECK(m.clearSegment(a,b,r)==(gap>0));
+            CHECK(m.clearSegment(b,a,r)==(gap>0));
+        }
         CHECK(m.walkable(m.move(a,b-a,r),r));
     }
 }
@@ -142,7 +157,7 @@ void testSweepGeometry() {
 void testRoute(const Map& m) {
     for(const auto& road:m.roads) {
         const Vec2 start=road.front(), end=road.back(), span=end-start;
-        CHECK(length(span)>=31 && length(span)<=43);
+        CHECK(length(span)>=42 && length(span)<=58);
         switch(themeFor(m.seed)) {
         case Theme::Brine: {
             // Either deck must be accessible along its entire length. The
@@ -152,10 +167,10 @@ void testRoute(const Map& m) {
                 const Vec2 d=road[j]-road[j-1];
                 CHECK((d.x==0)!=(d.z==0));
             }
-            const Vec2 offset=normalized(road[2]-road[1])*-4.f;
-            CHECK(m.clearSegment(road[1],road[1]+offset,.65f));
-            CHECK(m.clearSegment(road[1]+offset,road[4]+offset,.65f));
-            CHECK(m.clearSegment(road[4]+offset,road[4],.65f));
+            const Vec2 offset=normalized(road[2]-road[1])*-5.f;
+            CHECK(m.clearSegment(road[1],road[1]+offset,1.4f));
+            CHECK(m.clearSegment(road[1]+offset,road[4]+offset,1.4f));
+            CHECK(m.clearSegment(road[4]+offset,road[4],1.4f));
             break;
         }
         case Theme::Glass:
@@ -165,6 +180,25 @@ void testRoute(const Map& m) {
             CHECK(road.size()==4);
             const Vec2 left{-span.z,span.x};
             CHECK(dot(left,road[1]-start)*dot(left,road[2]-start)<0);
+            break;
+        }
+        case Theme::Frost: {
+            CHECK(road.size()==4);
+            // Two opposing galleries peel away from the same chord.
+            const Vec2 third{std::round(span.x/3),std::round(span.z/3)};
+            const Vec2 offset=road[1]-(start+third);
+            CHECK(length(offset)>=5 && road[2]==end-third+offset);
+            const Vec2 c=start+third-offset, d=end-third-offset;
+            CHECK(m.clearSegment(start,c,1.55f) && m.clearSegment(c,d,1.55f));
+            CHECK(m.clearSegment(d,end,1.55f));
+            break;
+        }
+        case Theme::Rain: {
+            CHECK(road.size()==6);
+            const Vec2 left{-span.z,span.x};
+            const auto bank=[&](int i){ return dot(left,road[i]-start); };
+            CHECK(bank(1)*bank(2)>0 && bank(2)*bank(3)<0 && bank(3)*bank(4)>0);
+            CHECK(m.clearSegment(road[2],road[3],3.5f));
             break;
         }
         case Theme::Salt:
@@ -178,11 +212,32 @@ void testRotation() {
     for(const Fixture& example:fixtures) {
         currentSeed=example.seed;
         CHECK(districtSeed(currentSeed,1)==currentSeed);
-        for(std::uint32_t first:{1u,2u,71u,0xfffffffcu}) {
+        for(std::uint32_t first:{1u,2u,71u,0xffffffffu-(themeCount-1u)}) {
             unsigned mask=0;
-            for(std::uint32_t j=0;j<4;++j)
+            for(std::uint32_t j=0;j<themeCount;++j)
                 mask|=1u<<unsigned(themeFor(districtSeed(currentSeed,first+j)));
-            CHECK(mask==15u);
+            CHECK(mask==(1u<<themeCount)-1u);
+        }
+    }
+}
+
+void testCourseFamilies() {
+    // Exclude props, paint, translation, rotation and reflection. The four
+    // examples per theme must differ in the arrangement of the arenas.
+    static_assert(fixtures.size()==4+4*themeCount);
+    for(unsigned theme=0;theme<themeCount;++theme) {
+        using Spans=std::array<int,RoomCount*(RoomCount-1)/2>;
+        std::array<Spans,4> layouts{};
+        for(unsigned family=0;family<layouts.size();++family) {
+            currentSeed=fixtures[4+family*themeCount+theme].seed;
+            CHECK(unsigned(themeFor(currentSeed))==theme);
+            const auto m=generateMap(currentSeed);
+            auto& spans=layouts[family];
+            int index=0;
+            for(int i=1;i<RoomCount;++i) for(int j=0;j<i;++j)
+                spans[index++]=int(lengthSq(m.rooms[i].center-m.rooms[j].center));
+            std::sort(spans.begin(),spans.end());
+            for(unsigned j=0;j<family;++j) CHECK(spans!=layouts[j]);
         }
     }
 }
@@ -190,9 +245,13 @@ void testRotation() {
 // Close the central seven metres on either side of the marked road.
 // A second route only counts if a player can walk around the closure
 // and return to the same link, without circling the entire district.
-bool canDetour(const Map& m,const std::vector<Vec2>& road) {
+bool canDetour(const Map& m,int edge,bool closeSiteBank=false) {
+    const auto& road=m.roads[edge];
     const Vec2 a=road.front(), b=road.back();
     const Vec2 mid=.5f*(road[road.size()/2-1]+road[road.size()/2]);
+    const Vec2 site=m.sites[edge].center;
+    Vec2 side=normalized(Vec2{a.z-b.z,b.x-a.x});
+    if(dot(site-a,side)<0) side=-side;
     const int start=int(a.z)*N+int(a.x), end=int(b.z)*N+int(b.x);
     std::array<bool,Count> seen{};
     std::array<std::uint16_t,Count> queue;
@@ -207,7 +266,9 @@ bool canDetour(const Map& m,const std::vector<Vec2>& road) {
             seen[neighbor]=true;
             const Vec2 p{float(neighbor%N)+.5f,float(neighbor/N)+.5f};
             const float d2=lengthSq(p-mid);
-            if(d2>=7.f*7.f && d2<=35.f*35.f) queue[tail++]=std::uint16_t(neighbor);
+            if(d2<7.f*7.f || d2>35.f*35.f) continue;
+            if(closeSiteBank && (dot(p-a,side)>5.f || lengthSq(p-site)<81.f || !m.walkable(p,.55f))) continue;
+            queue[tail++]=std::uint16_t(neighbor);
         }
     }
     return false;
@@ -215,7 +276,7 @@ bool canDetour(const Map& m,const std::vector<Vec2>& road) {
 
 bool canFlank(const Map& m,const Room& room) {
     for(const auto& prop:m.props) {
-        if(prop.half!=Vec2{1.5f,1.5f} || dist(room.center,prop.center)>14.f) continue;
+        if(prop.half!=Vec2{1.5f,1.5f} || dist(room.center,prop.center)>room.radius) continue;
         constexpr Vec2 corners[]{{3,3},{-3,3},{-3,-3},{3,-3}};
         bool ring=true, entrance=false;
         for(int i=0;i<4;++i) {
@@ -229,15 +290,21 @@ bool canFlank(const Map& m,const Room& room) {
 }
 
 void testFlanks(const Map& m) {
-    int branches=0, covered=0;
-    for(const auto& road:m.roads) if(canDetour(m,road)) ++branches;
+    int covered=0;
+    bool thirdRoute=false;
+    for(int i=0;i<RoomCount-1;++i) {
+        CHECK(canDetour(m,i));
+        if(integrationSeed(m.seed) && canDetour(m,i,true)) thirdRoute=true;
+    }
+    // Each of the six integration districts includes a route that still
+    // works when the site bank and the marked street both close.
+    if(integrationSeed(m.seed)) CHECK(thirdRoute);
     for(const auto& room:m.rooms) {
         if(canFlank(m,room)) ++covered;
-        for(Vec2 offset:{Vec2{10,0},Vec2{-10,0},Vec2{0,10},Vec2{0,-10}})
+        for(Vec2 offset:{Vec2{12,0},Vec2{-12,0},Vec2{0,12},Vec2{0,-12}})
             CHECK(m.clearSegment(room.center,room.center+offset,1.55f));
     }
-    CHECK(branches==RoomCount-1);
-    CHECK(covered>=2);
+    CHECK(covered>=3);
 }
 
 void testGraph(const Map& m) {
@@ -246,6 +313,8 @@ void testGraph(const Map& m) {
     CHECK(m.seed==currentSeed && m.props.size()>=30);
     CHECK(m.walkable(m.spawn,1.7f));
     CHECK(close(m.spawn,m.rooms[0].center+Vec2{4,4}));
+    CHECK(m.clearSegment(m.spawn,m.rooms.front().center,1.7f));
+    for(int i=0;i<4;++i) CHECK(m.walkable(m.spawn+dir(float(i)*2.4f)*1.1f));
     CHECK(m.stashes.size()==2 && dist(m.stashes[0],m.stashes[1])>=14.0f);
     for(Vec2 s:m.stashes) {
         CHECK(m.walkable(s,2.0f));
@@ -253,10 +322,10 @@ void testGraph(const Map& m) {
     }
     for(int i=0;i<RoomCount;++i) {
         const Room& room=m.rooms[i];
-        CHECK(room.radius>=10 && room.radius<=14);
-        CHECK(m.walkable(room.center,i==RoomCount-1 ? 10.0f : 7.0f));
+        CHECK(i==RoomCount-1 ? room.radius==17.f : room.radius>=13 && room.radius<=15);
+        CHECK(m.walkable(room.center,i==RoomCount-1 ? 12.0f : 9.0f));
         CHECK(m.props[i].kind==signature[i] && m.props[i].room==i);
-        for(int j=0;j<i;++j) CHECK(dist(room.center,m.rooms[j].center)>=30.0f);
+        for(int j=0;j<i;++j) CHECK(dist(room.center,m.rooms[j].center)>=40.0f);
         if(i==RoomCount-1) continue;
         const auto& road=m.roads[i];
         CHECK(road.size()>=2 && road.front()==room.center && road.back()==m.rooms[i+1].center);
@@ -284,7 +353,7 @@ void testGraph(const Map& m) {
         ++materials[int(t)];
         if(isFloor(t)) ++floors;
     }
-    CHECK(floors>1800 && floors<5200);
+    CHECK(floors>5500 && floors<9000);
     for(Tile t:{Tile::Concrete,Tile::Sand,Tile::Asphalt,Tile::Metal}) CHECK(materials[int(t)]>40);
     CHECK(materials[int(Tile::Pit)]>0 && materials[int(Tile::Ruin)]>0);
     std::array<bool,Count> seen{};
@@ -362,9 +431,19 @@ void testPassageWidth() {
 }
 
 void testBlindPocket() {
-    currentSeed=districtSeed(24018,19);
-    const auto m=generateMap(currentSeed);
-    const Vec2 start=m.rooms[2].center, diver{95.3f,63.3f};
+    // Isolate the two original pursuit failures from the district layout.
+    // A narrow stair below the pillar leads to a pocket in the lower wall.
+    const auto fill=[](Map& m,int x0,int z0,int x1,int z1,Tile t=Tile::Concrete) {
+        for(int z=z0;z<z1;++z) for(int x=x0;x<x1;++x) m.tiles[z*N+x]=t;
+    };
+    Map m;
+    fill(m,85,52,102,62);
+    fill(m,95,59,96,61,Tile::Block);
+    fill(m,97,58,99,61,Tile::Block);
+    fill(m,95,62,97,67);
+    fill(m,93,63,95,67);
+    fill(m,93,64,94,66,Tile::Block);
+    const Vec2 start{88.5f,55.5f}, diver{95.3f,63.3f};
     CHECK(m.walkable(diver,.38f) && !m.clearSegment(start,diver,.05f));
     // A small body can round the corner. A larger one cannot enter this
     // pocket, but can reach an angle with a clear view of the actual diver.
@@ -383,8 +462,16 @@ void testBlindPocket() {
 
     // A body projected to a free tile from the opposite side of cover
     // still needs a route to the real actor's side.
-    currentSeed=24017;
-    const auto other=generateMap(currentSeed);
+    Map other;
+    fill(other,60,86,78,97);
+    fill(other,60,97,77,98);
+    fill(other,60,98,76,100);
+    fill(other,60,100,75,102);
+    fill(other,63,102,74,103);
+    fill(other,65,103,73,104);
+    fill(other,68,104,71,105);
+    fill(other,73,94,75,98,Tile::Block);
+    fill(other,69,100,72,102,Tile::Block);
     const Vec2 actor{72.53f,101.37f};
     Vec2 p{65.5f,91.5f};
     CHECK(!other.clearSegment(other.nearestFree(actor,1.72f),actor,.05f));
@@ -444,6 +531,7 @@ int main(int argc,char** argv) {
     testPassageWidth();
     testBlindPocket();
     testRotation();
+    testCourseFamilies();
     std::unordered_set<std::uint64_t> shapes;
     for(int k=0;k<count;++k) {
         currentSeed=(argc>2 ? std::uint32_t(std::strtoul(argv[2],nullptr,0))+std::uint32_t(k)
@@ -463,7 +551,10 @@ int main(int argc,char** argv) {
         for(Vec2 s:m.stashes) travel(m,m.spawn,s,0.38f,200.0f);
         for(int i=1;i<RoomCount;++i)
             travel(m,m.rooms[i-1].center,m.rooms[i].center,1.55f,200.0f);
-        if(k%16==0) travel(m,m.spawn,m.rooms.back().center,0.38f,0.22f);
+        // A stride coprime to the six themes exercises every kind of road
+        // in consecutive-seed sweeps, including the long approach to a boss.
+        if(k%17==0 || integrationSeed(currentSeed))
+            travel(m,m.spawn,m.rooms.back().center,0.38f,0.22f);
     }
     const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
     std::printf("Map OK | %d distinct seeds, connected floor, stage clearance, forks, flanks, ingress, props, sweeps and navigation (%.2fs)\n",

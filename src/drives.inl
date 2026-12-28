@@ -50,7 +50,7 @@
     }
 
     void driveDash(int slot) {
-        if(s.phase!=RunPhase::Combat || !hasDrive(s,Drive::Wire))return;
+        if(!combatActive(s) || !hasDrive(s,Drive::Wire))return;
         auto& d=drives[slot];
         d.anchor=s.players[slot].pos;
         d.dashing=true;
@@ -89,7 +89,7 @@
     // One primaryContact per body, including a lethal hit. Wait for every
     // weapon trace to finish before changing any neighbouring target.
     void driveContact(int slot,int index) {
-        if(s.phase!=RunPhase::Combat)return;
+        if(!combatActive(s))return;
         auto& d=drives[slot];
         if(motor[slot].contacts==1){d.struck=0;d.reflected=false;}
         if(!d.reflected && hasDrive(s,Drive::Lens))d.lens=true;
@@ -142,7 +142,7 @@
     }
 
     void drivePower(int slot) {
-        if(s.phase!=RunPhase::Combat || !hasDrive(s,Drive::Graft))return;
+        if(!combatActive(s) || !hasDrive(s,Drive::Graft))return;
         const auto origin=s.players[slot].pos;
         DriveMarks drained{};
         float pool=0;
@@ -165,7 +165,7 @@
     }
 
     void driveKill(int slot,Vec2 pos) {
-        if(s.phase!=RunPhase::Combat || !hasDrive(s,Drive::Hunter) || ++crewKills<5)return;
+        if(!combatActive(s) || !hasDrive(s,Drive::Hunter) || ++crewKills<5)return;
         crewKills=0;
         auto& d=drives[slot];
         if(d.bolts<int(d.hunts.size()))d.hunts[d.bolts++]=pos;
@@ -190,7 +190,7 @@
     }
 
     void drivePerfect(int slot) {
-        if(s.phase!=RunPhase::Combat || !hasDrive(s,Drive::Vortex))return;
+        if(!combatActive(s) || !hasDrive(s,Drive::Vortex))return;
         drives[slot].vortex=true;
         drives[slot].centre=s.players[slot].pos;
     }

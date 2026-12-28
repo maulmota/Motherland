@@ -293,7 +293,7 @@ void footwork() {
     }
 }
 
-using Counts = std::array<int,unsigned(Hexer)+1>;
+using Counts = std::array<int,enemyKindCount>;
 struct Group {
     int room{}, wave{};
     Counts kinds{};
@@ -394,13 +394,18 @@ District inspect(std::uint32_t seed,std::uint32_t depth,int party) {
 }
 
 void encounters() {
-    std::array<Counts,4> totals{};
-    std::array<std::set<Counts>,4> mixes{};
-    std::array<std::set<int>,4> times{};
-    for (std::uint32_t seed=24017; seed<24081; ++seed) {
+    std::array<Counts,themeCount> totals{};
+    std::array<std::set<Counts>,themeCount> mixes{};
+    std::array<std::set<int>,themeCount> times{};
+    for (std::uint32_t seed=24017; seed<24017+16*themeCount; ++seed) {
         const auto biome=unsigned(themeFor(seed));
         const District d=inspect(seed,1,1);
-        CHECK(bandits(d.kinds)*5>=d.total);
+        if(biome<unsigned(Theme::Frost))CHECK(bandits(d.kinds)*5>=d.total);
+        else {
+            const auto local=biome==unsigned(Theme::Frost) ? d.kinds[unsigned(Skater)]+d.kinds[unsigned(Howitzer)] :
+                                                            d.kinds[unsigned(Leech)]+d.kinds[unsigned(Conduit)];
+            CHECK(local>0 && (bandits(d.kinds)+local)*5>=d.total);
+        }
         int occupied=0;
         for (const auto& room:d.rooms) occupied+=bandits(room)>0;
         CHECK(occupied>=3);
@@ -410,7 +415,7 @@ void encounters() {
     }
     // The same biome offers different crews and timing. Its signature
     // specialist should still be overrepresented across complete districts.
-    constexpr EnemyKind signature[]{Spitter,Drone,Gunner,Breaker};
+    constexpr EnemyKind signature[]{Spitter,Drone,Gunner,Breaker,Skater,Leech};
     for (unsigned biome=0; biome<totals.size(); ++biome) {
         CHECK(mixes[biome].size()>=12 && times[biome].size()>=8);
         for (auto kind:{Raider,Gunner,Warden,Hexer,Drone,Breaker,Spitter,Brute})
@@ -419,7 +424,7 @@ void encounters() {
         for (unsigned other=0; other<totals.size(); ++other)
             if (other!=biome) CHECK(totals[biome][specialist]>totals[other][specialist]);
     }
-    for (std::uint32_t seed=24017; seed<=24020; ++seed) {
+    for (std::uint32_t seed=24017; seed<=24022; ++seed) {
         const District solo=inspect(seed,1,1);
         CHECK(solo==inspect(seed,1,1));
         const District squad=inspect(seed,1,4);

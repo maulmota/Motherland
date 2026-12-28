@@ -6,6 +6,12 @@ struct GameUpdate {
     ReleaseNote notes[4];
 };
 constexpr GameUpdate updates[]{
+    {"0.6.5","Critical Mass",{
+        {Mark::Orrery,"Mote","A machine in a wizard hat. Freeze and shatter, pull a crowd together or split a bolt between targets."},
+        {Mark::Cache,"24 stackable items","Hold I to inspect gear and steer new drops. Every boss gives everyone loot. Patrols can drop items too."},
+        {Mark::Again,"Race the clock","Hunt across bigger maps or hold B after a kill to call the boss. New enemies grow stronger over time."},
+        {Mark::Frost,"Rime Array and Floodline","Fight new bosses in snow and rain. INSANE II and III bring four or five bosses and 4x or 5x packs."}
+    }},
     {"0.6.4","Breaking Point",{
         {Mark::Strike,"INSANE","Fight three bosses at once. The fifth difficulty sends three times as many enemies as Cataclysm."},
         {Mark::Teeth,"Stack your build","Keep every imprint. Repeat picks add smaller upgrades across 30 cards, 88 ranks and 15 pairs."},

@@ -20,9 +20,10 @@ struct Record {
     std::uint32_t depth{};
     bool operator==(const Record&) const = default;
 };
-using Records = std::array<Record,3>;
-inline constexpr std::array names = {"Vesper", "Rook", "Sable"};
-static_assert(int(Diver::Vesper)==0 && int(Diver::Rook)==1 && int(Diver::Sable)==2);
+using Records = std::array<Record,diverCount>;
+inline constexpr std::array names = {"Vesper", "Rook", "Sable", "Mote"};
+static_assert(names.size()==diverCount && int(Diver::Vesper)==0 && int(Diver::Rook)==1 &&
+              int(Diver::Sable)==2 && int(Diver::Mote)==3);
 constexpr Count plus(Count value,Count amount) {
     return UINT64_MAX-value<amount ? UINT64_MAX : value+amount;
 }
@@ -30,16 +31,25 @@ constexpr Count plus(Count value,Count amount) {
 // Versioned, canonical ASCII. These keys belong to the file format and stay
 // stable even if the display names change. The checksum catches torn writes.
 inline constexpr std::string_view magic = "Motherland career ";
-inline constexpr std::string_view version = "1\n";
+// Keep the original three rows readable and writable by earlier clients.
+// Only Mote's awards touch the companion file and its own backup.
+struct Format {
+    const char* suffix;
+    std::string_view version;
+    std::size_t first,end;
+};
+inline constexpr std::array formats{
+    Format{"","1\n",0,3}, Format{".mote","Mote 1\n",3,4}
+};
 inline std::uint32_t checksum(std::string_view body) {
     std::uint32_t v=2166136261u;
     for(unsigned char b:body)v=(v^b)*16777619u;
     return v;
 }
-inline std::string encode(const Records& records) {
+inline std::string encode(const Records& records,const Format& format) {
     std::string out(magic);
-    out+=version;
-    for(std::size_t i=0;i<records.size();++i){
+    out+=format.version;
+    for(auto i=format.first;i<format.end;++i){
         const auto& r=records[i];
         out+=names[i];
         out+=' ';out+=std::to_string(r.renown);
@@ -50,7 +60,7 @@ inline std::string encode(const Records& records) {
 }
 
 enum class Status { Missing, Valid, Damaged, Unsupported, Inaccessible };
-inline Status read(const fs::path& file,Records& out) {
+inline Status read(const fs::path& file,Records& out,const Format& format) {
     std::error_code ec;
     const auto info=fs::symlink_status(file,ec);
     if(info.type()==fs::file_type::not_found)return Status::Missing;
@@ -69,7 +79,7 @@ inline Status read(const fs::path& file,Records& out) {
     if(!consume(magic))return Status::Damaged;
     // A file cut partway through the version tag can use its mirror. A real
     // version change needs a compatible reader, even with an older backup.
-    if(!consume(version))return version.starts_with(data)?Status::Damaged:Status::Unsupported;
+    if(!consume(format.version))return format.version.starts_with(data)?Status::Damaged:Status::Unsupported;
     if(!stream.eof())return Status::Damaged;
     auto number=[&](auto& value,char delimiter){
         if(data.empty())return false;
@@ -80,24 +90,24 @@ inline Status read(const fs::path& file,Records& out) {
         return true;
     };
     Records parsed{};
-    for(std::size_t i=0;i<parsed.size();++i){
+    for(auto i=format.first;i<format.end;++i){
         auto& r=parsed[i];
         if(!consume(names[i]) || !consume(" ") || !number(r.renown,' ') ||
            !number(r.clears,' ') || !number(r.depth,'\n') ||
            (r.depth==0)!=(r.renown==0) || r.clears>r.renown)return Status::Damaged;
     }
-    if(encode(parsed)!=std::string_view(buffer.data(),std::size_t(stream.gcount())))return Status::Damaged;
+    if(encode(parsed,format)!=std::string_view(buffer.data(),std::size_t(stream.gcount())))return Status::Damaged;
     out=parsed;
     return Status::Valid;
 }
 inline fs::path beside(fs::path file,const char* suffix){file+=suffix;return file;}
 
-inline bool restore(const fs::path& file,Records& records,bool& recovered,bool writing=false) {
-    const auto main=read(file,records);
+inline bool restore(const fs::path& file,Records& records,bool& recovered,const Format& format,bool writing=false) {
+    const auto main=read(file,records,format);
     if(main==Status::Unsupported || main==Status::Inaccessible)return false;
     if(main==Status::Valid && !writing)return true;
     Records copy{};
-    const auto backup=read(beside(file,".bak"),copy);
+    const auto backup=read(beside(file,".bak"),copy,format);
     if(backup==Status::Unsupported || backup==Status::Inaccessible)return false;
     if(main==Status::Valid)return true;
     if(backup==Status::Valid){records=copy;recovered=true;return true;}
@@ -108,8 +118,9 @@ inline bool restore(const fs::path& file,Records& records,bool& recovered,bool w
 // its pending awards. An interrupted write can leave only the private stage.
 struct Writer {
     fs::path folder,stage;
+    const Format& format;
     bool active{};
-    explicit Writer(const fs::path& file):folder(beside(file,".writing")),stage(folder/"next") {
+    Writer(const fs::path& file,const Format& fmt):folder(beside(file,".writing")),stage(folder/"next"),format(fmt) {
         std::error_code ec;
         if(!file.parent_path().empty())fs::create_directories(file.parent_path(),ec);
         if(ec)return;
@@ -124,10 +135,11 @@ struct Writer {
             // version of the game. Accept a partial header after a crash.
             std::ifstream old(stage,std::ios::binary);
             if(!old)return;
-            std::array<char,magic.size()+version.size()> tag{};
-            old.read(tag.data(),std::streamsize(tag.size()));
-            const std::string_view prefix(tag.data(),std::size_t(old.gcount()));
-            if(old.bad() || !(std::string(magic)+std::string(version)).starts_with(prefix))return;
+            const auto tag=std::string(magic)+std::string(format.version);
+            std::string prefix(tag.size(),'\0');
+            old.read(prefix.data(),std::streamsize(prefix.size()));
+            prefix.resize(std::size_t(old.gcount()));
+            if(old.bad() || !tag.starts_with(prefix))return;
             old.close();
             if(!fs::remove(stage,ec))return;
         }
@@ -143,11 +155,11 @@ struct Writer {
     }
     bool replace(const fs::path& target,const Records& rows) const {
         std::ofstream out(stage,std::ios::binary|std::ios::trunc);
-        out<<encode(rows);
+        out<<encode(rows,format);
         out.close();
         if(!out)return false;
         Records verified{};
-        if(read(stage,verified)!=Status::Valid || verified!=rows)return false;
+        if(read(stage,verified,format)!=Status::Valid || verified!=rows)return false;
         std::error_code ec;
         fs::rename(stage,target,ec);
         return !ec;
@@ -160,12 +172,13 @@ class Career {
     using Records=career_detail::Records;
     using Path=std::filesystem::path;
     Records records_{},saved_{};
-    bool recovered_{};
+    std::array<bool,career_detail::formats.size()> recovered_{};
     static constexpr Count goals[]{0,100,250,500,1000};
-    static constexpr const char* titles[3][5]{
+    static constexpr const char* titles[diverCount][5]{
         {"Salvager","Runner","Duelist","Ronin","Eclipse"},
         {"Salvager","Breacher","Foreman","Wrecker","Titan"},
-        {"Salvager","Scout","Sniper","Deadeye","Phantom"}
+        {"Salvager","Scout","Sniper","Deadeye","Phantom"},
+        {"Salvager","Spark","Channeler","Arcanist","Supernova"}
     };
     career_detail::Record row(Diver d) const {
         return validDiver(d)?records_[std::size_t(d)]:career_detail::Record{};
@@ -204,7 +217,10 @@ public:
         return n ? titles[std::size_t(d)][n<5?n:4] : "";
     }
     bool dirty() const {return records_!=saved_;}
-    bool recovered() const {return recovered_;}
+    bool recovered() const {
+        for(bool restored:recovered_)if(restored)return true;
+        return false;
+    }
 
     // Submit each positive reward once. The caller owns expedition identity
     // and converts authoritative cumulative totals to deltas before this call.
@@ -218,21 +234,43 @@ public:
         return old!=r;
     }
     bool load(const Path& file) {
+        if(!file.has_filename() || dirty())return false;
         Records rows{};
-        bool recovered=false;
-        if(file.empty() || dirty() || !career_detail::restore(file,rows,recovered))return false;
+        decltype(recovered_) recovered{};
+        for(std::size_t n=0;n<career_detail::formats.size();++n){
+            const auto& format=career_detail::formats[n];
+            Records part{};
+            if(!career_detail::restore(career_detail::beside(file,format.suffix),part,recovered[n],format))return false;
+            for(auto i=format.first;i<format.end;++i)rows[i]=part[i];
+        }
         records_=saved_=rows;
         recovered_=recovered;
         return true;
     }
     bool save(const Path& file) {
         if(!dirty())return true;
-        if(file.empty())return false;
-        career_detail::Writer writer(file);
+        // A Mote-only save skips the original writer. Still reject a folder
+        // or link before appending a suffix that could name a sibling file.
+        if(!file.has_filename())return false;
+        std::error_code ec;
+        const auto info=std::filesystem::symlink_status(file,ec);
+        if(info.type()!=std::filesystem::file_type::not_found && (ec || !std::filesystem::is_regular_file(info)))return false;
+        for(std::size_t n=0;n<career_detail::formats.size();++n){
+            const auto& format=career_detail::formats[n];
+            bool changed=false;
+            for(auto i=format.first;i<format.end;++i)if(records_[i]!=saved_[i])changed=true;
+            if(changed && !savePart(career_detail::beside(file,format.suffix),n))return false;
+        }
+        return true;
+    }
+private:
+    bool savePart(const Path& file,std::size_t n) {
+        const auto& format=career_detail::formats[n];
+        career_detail::Writer writer(file,format);
         Records merged{};
         bool recovered=false;
-        if(!writer.active || !career_detail::restore(file,merged,recovered,true))return false;
-        for(std::size_t i=0;i<merged.size();++i){
+        if(!writer.active || !career_detail::restore(file,merged,recovered,format,true))return false;
+        for(auto i=format.first;i<format.end;++i){
             auto& disk=merged[i];
             const auto& current=records_[i];
             const auto& base=saved_[i];
@@ -245,10 +283,10 @@ public:
             if(current.depth>disk.depth)disk.depth=current.depth;
         }
         if(!writer.replace(file,merged))return false;
-        records_=saved_=merged;
-        recovered_=false;
-        // The primary is already committed. A mirror error must never replay
-        // the delta on retry. Keep the previous copy until replacement works.
+        // Commit this increment now. A failed mirror or busy second file
+        // must never replay it when the pending awards are retried.
+        for(auto i=format.first;i<format.end;++i)records_[i]=saved_[i]=merged[i];
+        recovered_[n]=false;
         writer.replace(career_detail::beside(file,".bak"),merged);
         return true;
     }

@@ -2,9 +2,10 @@
     // consumes a ticket and a dead body fading out cannot eat the next group.
     enum class Crew { Outlaws, Crossfire, Kennel, Convoy, Salvage, Breach };
     struct Director {
+        int guardsDue{}, guardRetry{};
         int room{}, wave{}, base{}, budget{}, group{}, ticks{}, limit{}, failures{};
         int elites{}, callerGroup{-1}, heat{}, healsDropped{};
-        int pulseSize{}, pulseSent{}, pulseStart{};
+        int pulseSize{}, pulseSent{}, pulseStart{}, pulseInterval{};
         // One short catch-up window after a genuine hit streak per wave.
         bool respite{};
         bool forfeit{}, escortSent{};
@@ -83,6 +84,13 @@
         if (small) b.radius = swarmRadius;
         Vec2 point{};
         if (!entryPoint(point,focus,scatter,b.radius,delay)) return false;
+        enterEnemy(kind,point,delay,small,waiting);
+        return true;
+    }
+
+    void enterEnemy(EnemyKind kind,Vec2 point,float delay,bool small,bool waiting) {
+        Body b=bodies[unsigned(kind)];
+        if(small)b.radius=swarmRadius;
         const int i = s.enemyCount++;
         Enemy& e = s.enemies[i];
         e = {};
@@ -94,7 +102,7 @@
         e.pos = point;
         e.hp = e.maxHp = small ? 22.0f : kind==EnemyKind::Boss ? guardianLife() : b.hp*scaling();
         const int target = firstLiving();
-        e.target = target>=0 ? s.players[target].pos : focus;
+        e.target = target>=0 ? s.players[target].pos : point;
         e.yaw = yaw(e.target-e.pos);
         // Only the initial gate formation is standing at first sight. Every
         // subsequent entry telegraphs its exact location through Idle.
@@ -107,7 +115,6 @@
         ai.lastProbe = e.pos;
         ++s.remaining;
         event(EventKind::Spawn,Element::Corruption,e.pos,e.pos,float(kind),-1,e.id);
-        return true;
     }
 
     // Boss phase changes can request adds outside the scheduled groups.
@@ -171,7 +178,8 @@
         // The district favours a signature approach, but every faction can
         // appear elsewhere. Consecutive groups do not use the same tactic.
         if(d.group==0 && (s.grid.raid || returningGuards()))return securityDetail().crew;
-        constexpr Crew signature[]{Crew::Kennel,Crew::Salvage,Crew::Crossfire,Crew::Convoy};
+        constexpr Crew signature[]{Crew::Kennel,Crew::Salvage,Crew::Crossfire,Crew::Convoy,Crew::Breach,Crew::Outlaws};
+        static_assert(std::size(signature)==themeCount);
         Crew next = d.schedule.pick(3)==0 ? signature[unsigned(themeFor(s.seed))]
                                           : Crew(d.schedule.pick(6));
         if (s.room==1 && s.wave==1 && !d.group) return signature[unsigned(themeFor(s.seed))];
@@ -194,7 +202,7 @@
     }
 
     void deployCaller(Enemy& e) {
-        const int bonus=std::min(36,6+4*directorTier()+int(std::min(s.depth-1u,18u)));
+        const int bonus=std::min(36,6+4*directorTier()+int(std::min(clockRank(s)-1u,18u)));
         s.call={CallPhase::Calling,e.id,BanditCall::duration,bonus*waveMultiplier(s.difficulty)};
         e.hp=e.maxHp*=1.55f;
         director.callerGroup=-1;
@@ -236,6 +244,8 @@
         using K = EnemyKind;
         auto& d = director;
         const bool gate = s.room==0 && s.wave==1;
+        const auto habitat=themeFor(s.seed);
+        const bool cold=habitat==Theme::Frost, wet=habitat==Theme::Rain;
         if (d.group==0 && gate && index<4) {
             constexpr K vanguard[]{K::Raider,K::Gunner,K::Warden,K::Raider};
             return {vanguard[index]};
@@ -250,6 +260,20 @@
         if (gate && d.group==1 && index==1) return {K::Hexer};
         if(d.group==d.callerGroup && index==2)
             return {d.crew==Crew::Convoy ? K::Warden : d.crew==Crew::Salvage ? K::Hexer : K::Gunner};
+        if((cold || wet) && gate && !d.group && index==5)return {cold?K::Skater:K::Leech};
+        if((cold || wet) && gate && !d.group && index==6)return {cold?K::Howitzer:K::Conduit};
+        if((cold || wet) && index==1 && d.group%3!=2 && !(s.grid.raidTicks && d.pulseSent))
+            return {cold?K::Howitzer:K::Conduit};
+        // One late reinforcement in three arrives with a second flank
+        // under cover. Higher threat doubles the frequency. Reserve the
+        // caller, boss, raid, first formation and elite positions.
+        if(d.group && !s.grid.raid && d.group%3<threatFlank(s)) {
+            if(index==4)return {K::Warden};
+            if(index==5)return {cold?K::Howitzer:wet?K::Conduit:
+                                d.crew==Crew::Kennel?K::Spitter:d.group%2?K::Gunner:K::Hexer};
+        }
+        if((cold || wet) && (index==3 || (index>=5 && index%4==1)))
+            return {cold?K::Skater:K::Leech};
         // Specialists shape the engagement, then light bodies carry the
         // pressure. Limit simultaneous shooters, shields and stomps even
         // when 100+ enemies are present.
@@ -311,7 +335,9 @@
     void sendGroup() {
         auto& d = director;
         const auto& tuning=difficultyTuning(s.difficulty).waves;
-        const bool insane=s.difficulty==Difficulty::Insane;
+        const int multiplier=waveMultiplier(s.difficulty);
+        const bool insane=multiplier>1;
+        const int extra=std::max(0,multiplier-3);
         const int retry=insane ? 6 : 12;
         const int space = std::min(MaxEnemies-s.enemyCount,d.limit-s.remaining);
         // Wait for a real opening instead of spawning a lone specialist on
@@ -323,8 +349,8 @@
             if (d.group>0) d.angle += d.turn*d.schedule.range(1.0f,2.5f);
         }
         const int batch = d.pulseSent ? s.reinforcements :
-                          d.group==0 ? std::min(insane?48:42,6+d.budget/4+tuning.groupBonus)
-                                     : std::min(insane?36:28,4+d.budget/9+d.schedule.pick(4)+tuning.groupBonus);
+                          d.group==0 ? std::min(insane?48+4*extra:42,6+d.budget/4+tuning.groupBonus)
+                                     : std::min(insane?36+4*extra:28,4+d.budget/9+d.schedule.pick(4)+tuning.groupBonus);
         // Fold a small tail into the group instead of stranding one enemy.
         const int desired = d.group==0 ? std::min(batch,s.reinforcements-4)
                                      : s.reinforcements-batch<4 ? s.reinforcements : batch;
@@ -365,16 +391,16 @@
         }
         // The cadence deliberately varies even if the party kites forever.
         // Insane accelerates backfill without shortening any enemy tell.
-        const int depth = int(std::min(s.depth-1u,30u));
-        const int floor=insane ? 30 : 48;
-        d.ticks = std::max(floor,tuning.interval-6*depth-5*s.room+d.schedule.pick(tuning.jitter));
+        const int depth = int(std::min(clockRank(s)-1u,30u));
+        const int floor=insane ? 30-3*extra : 48;
+        d.ticks = std::max(floor,tuning.interval-6*depth-5*s.room-std::min(18,int(s.arsenal)/3)+d.schedule.pick(tuning.jitter));
         if (d.crew==Crew::Kennel) d.ticks=std::max(floor,d.ticks*3/4);
         if (s.grid.raid)d.ticks=std::min(108,d.ticks);
         d.ticks=std::max(floor,d.ticks-d.heat*5);
     }
 
     bool reinforcementsPending() const {
-        return s.reinforcements>0 && director.room==s.room && director.wave==s.wave;
+        return (s.reinforcements>0 || director.guardsDue>0) && director.room==s.room && director.wave==s.wave;
     }
 
     void breathe(int slot,float damage){
@@ -391,8 +417,9 @@
 
     void updateDirector() {
         updateCall();
+        if(director.guardsDue && --director.guardRetry<=0)placeGuardians();
         reinforceBoss();
-        if (!reinforcementsPending()) return;
+        if (!reinforcementsPending() || director.guardsDue) return;
         auto& d = director;
         // The local seat is constructed before the host knows its roster.
         // Track the largest paid budget, not just occupied seats. A human
@@ -408,6 +435,8 @@
     }
 
     void beginWave() {
+        if(s.phase==RunPhase::Travel)disengagePatrol();
+        s.summonTicks=0;
         s.grid.calls=0;
         s.phase = RunPhase::Combat;
         s.objective = battlefield().center;
@@ -430,7 +459,7 @@
             // ends on the captain. Only a Sweep requires every last guard.
             s.waveTotal=1;
             const int tier=directorTier();
-            const int depth=int(std::min(s.depth-1u,12u));
+            const int depth=int(std::min(clockRank(s)-1u,12u));
             d.base=7+2*tier+s.room+d.heat+std::min(depth,8);
             if(tier>=2)d.base+=(tier-1)*(3+depth/2);
             d.budget=waveBudget();
@@ -446,12 +475,14 @@
         }
         if (s.room==RoomCount-1) {
             s.waveTotal = 1;
-            if (s.difficulty==Difficulty::Insane) beginInsaneBossFight();
-            else spawn(EnemyKind::Boss,s.objective,0,0.38f);
+            guardianRank=clockRank(s);
+            guardianPercent=threatLife(s);
+            director.guardsDue=waveMultiplier(s.difficulty);
+            placeGuardians();
             return;
         }
         const int tier = directorTier();
-        const int depth = int(std::min(s.depth-1u,120u));
+        const int depth = int(std::min(clockRank(s)-1u,120u));
         if (s.wave==1) {
             const int draw = d.schedule.pick(100);
             const bool bonus = draw < 6+tier*12+4*std::min(depth,7)+4*s.room;
@@ -459,7 +490,7 @@
             // larger queue trades the intermission for extra pressure.
             s.waveTotal = s.room==0 ? 2 : bonus ? 3 : (s.room==2 && draw>=68 ? 1 : 2);
         }
-        d.base = baseWave(s.depth,s.difficulty)+(2+tier)*s.room+2*(s.wave-1)+d.schedule.pick(waveSpread+1);
+        d.base = clockWaveBase(s)+(2+tier)*s.room+2*(s.wave-1)+d.schedule.pick(waveSpread+1);
         if (s.waveTotal==1) d.base += d.base*3/4;
         // Add a fifth to the opening crew before heat and the normal party
         // scaling. Story gets the returning detail at its original size.

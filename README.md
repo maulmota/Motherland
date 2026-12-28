@@ -6,6 +6,12 @@ The city was ordered to shut down. Years later, it’s still growing back.
 
 Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
 
+**Building with us?** Open a [local clone in T3 Code](CONTRIBUTING.md). Describe the change you want. The [agent guide](AGENTS.md) and [gameplay map](docs/GameContext.md) cover the review team, native tests and how to stay in sync on a single computer.
+
+**Source · 0.6.5 Critical Mass** adds Mote, a mechanical wizard in an oversized hat. Try seed **24021** for snow or **24022** for rain. Hunt for 24 stackable items, or hold **B** after a kill and face the guardians early. INSANE II and III bring four and five guardians. [Read the field guide](docs/Changes-0.6.5.md) · [Build and play](CONTRIBUTING.md#build-on-this-computer)
+
+**Downloads · 0.6.4 Breaking Point** are the last packaged release. The download guide and screenshots below describe that version. For co-op, use matching downloads or build the same source revision with the `internet` preset on both computers.
+
 **[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.4/Motherland-0.6.4-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.4/Motherland-0.6.4-macOS-arm64.zip)**
 
 [Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.4)
@@ -18,7 +24,7 @@ Take a salvage diver through its flooded factories, salt flats and neon markets 
 
 **Keep every imprint.** Push deeper with your full build. Repeat a card to rank it up with smaller gains. There are 30 cards, 88 ranks and 15 links. Try **Rivet + Slipguard** to turn a perfect dodge into a shortcut to the fourth hit. [See every pair and cap](docs/Imprints.md).
 
-**Press N on the main menu** for all 11 versions of the [changelog](CHANGELOG.md). **F8** on the title or pause screen turns on [private run history](docs/RunHistory.md). It starts off on new profiles and saves only to your device.
+**Press N on the main menu** to browse the [changelog](CHANGELOG.md). **F8** on the title or pause screen turns on [private run history](docs/RunHistory.md). It starts off on new profiles and saves only to your device.
 
 **Try a raid.** On seed 24017, take the green road to A after the first fight and hold **E** or controller **B** at the terminal. Keep one human in the ring for 30 seconds. On B, hunt the captain with the gold nameplate. The gold road skips the raid. [Survival](design/visuals/063-survival.png) · [Bounty](design/visuals/063-bounty.png)
 
@@ -52,7 +58,7 @@ Choose **Solo Run → Rook → Standard**. Press **G** in the gallery to bring a
 | Mark an enemy or call a route | G | Left stick click |
 | Salvage or revive / check the map | E / hold Tab | B / hold View |
 
-[Full controls and field guide](docs/How-to-play.txt) · [Imprints and Redline](docs/Imprints.md)
+[Current source controls](docs/How-to-play.txt) · [Imprints and Redline](docs/Imprints.md)
 
 ## Pick a diver
 
@@ -86,20 +92,17 @@ The host runs the simulation. The game uses an encrypted peer connection and aut
 
 Motherland uses **C++20**, **raylib 5.5**, **OpenGL 3.3 / GLSL** and **ENet 1.3.18**. The simulation runs at 60 Hz. The game generates its 3D districts, character poses and weapon effects in code.
 
-<details>
-<summary><strong>Build from source</strong></summary>
+### Build the current source
 
-Use a C++20 compiler, CMake 3.24 or newer, Rust 1.91+ with Cargo and a local checkout. The first desktop build fetches the locked Rust dependencies and links the internet transport statically. For a LAN-only build you can omit Rust by passing `-DMOTHERLAND_INTERNET=OFF` to CMake. The first desktop configure fetches a checksum-verified raylib archive. ENet is included.
+Start with the [single-computer instructions](CONTRIBUTING.md). For the game without Internet invites, use `desktop`. For encrypted invitations, use `internet` with Rust 1.91+ and Cargo. For a quick check with just CMake 3.24+ and a C++20 toolchain, use `rules`. All three target the current computer.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix installed
+cmake --preset desktop
+cmake --build --preset desktop
+ctest --preset desktop
+cmake --install build/desktop --config Release
 ```
 
-Launch `installed/motherland.exe` on Windows or `./installed/motherland` on macOS. The install step puts the assets alongside the executable. The Mac ZIP above includes a Finder-ready app. To build only the headless server, follow the [server instructions](docs/Private-server.md#build-without-the-desktop-game).
-
-</details>
+Run `build/desktop/play/motherland.exe` on Windows or `./build/desktop/play/motherland` on macOS. Keep the assets next to the executable.
 
 If something breaks, [open an issue](https://github.com/maulmota/Motherland/issues/new) with your platform, diver, difficulty, district and seed. Leave out private invites, network addresses and personal run files.

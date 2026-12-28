@@ -1,12 +1,29 @@
-// White cutouts for the loadout selector and combat HUD. makeAtlas() bakes
-// the additional row with the other masks, before generating mipmaps.
+// White cutouts for the loadout selector and combat HUD. Mote uses the
+// open space after the six drives on the last row of the atlas.
 namespace kitArt {
 constexpr Rectangle region(Diver d,bool alt,int slot) {
+    if(d==Diver::Mote)return {float(730+(3*int(alt)+slot)*112),1160,100,100};
     const int index=(2*static_cast<int>(d)+int(alt))*3+slot;
     return {float(22+index*112),1038,100,100};
 }
 static_assert(region(Diver::Vesper,false,0).y>=234+3*198+stamp);
 static_assert(region(Diver::Sable,true,2).x+100<=2048 && region(Diver::Sable,true,2).y+100<=1152);
+static_assert(gridUi::region(Drive(driveCount-1)).x+106+12<=region(Diver::Mote,false,0).x);
+static_assert(region(Diver::Mote,true,2).x+100+12<=1470 && region(Diver::Mote,true,2).y+100<=1280);
+
+// Repeat the four-point star of the instrument on each spell. The flared
+// tips and open corners keep it distinct from a plain diamond at HUD size.
+void star(Pen p,float x,float y,float w,float h) {
+    for(float a:{-w,w})for(float b:{-h,h})
+        p.quad(x,y,x+a,y,x+.33f*a,y+.33f*b,x,y+b);
+}
+
+void starfall(Pen p) {
+    star(p,34,66,30,30);
+    p.tri(45,46,90,6,54,55);
+    p.tri(26,33,61,7,37,34);
+    p.tri(66,63,94,39,67,74);
+}
 
 void weapon(Pen p,Diver d,bool alt) {
     if(d==Diver::Vesper) {
@@ -40,6 +57,24 @@ void weapon(Pen p,Diver d,bool alt) {
             p.line(51,32,58,25,10);
             for(float i:{0.f,13.f,26.f}) p.line(44+i,55-i,62+i,73-i,8);
             p.line(50,80,93,37,12);
+        }
+    } else if(d==Diver::Mote) {
+        p.line(11,89,48,52,11);
+        p.diamond(14,86,10,10);
+        if(!alt) {
+            // Open brass orbit, a suspended star and a separate satellite.
+            p.line(31,51,49,69,8);
+            p.arc(62,38,26,-16,286,9);
+            p.diamond(81,19,10,10);
+            star(p,62,38,17,17);
+        } else {
+            // The three tines each carry the head of a bolt.
+            p.line(45,55,79,21,10);
+            p.quad(69,17,94,6,83,31,69,31);
+            p.path({{42,58},{39,37},{56,20}},9);
+            p.quad(48,16,67,6,58,28,48,26);
+            p.path({{42,58},{63,61},{80,44}},9);
+            p.quad(74,52,72,42,94,33,84,52);
         }
     } else if(!alt) {
         p.quad(5,37,33,37,30,52,5,63);
@@ -96,6 +131,21 @@ void mobility(Pen p,Diver d,bool alt) {
             p.tri(6,24,39,32,58,53);
             p.quad(11,43,57,54,42,71,24,71);
             p.tri(5,81,22,60,33,70);
+        }
+    } else if(d==Diver::Mote) {
+        // The dash starts at a small glint and ends in a sharp flash.
+        // Nova Step has a wider impact with four detached splinters.
+        star(p,17,50,14,23);
+        if(!alt) {
+            p.tri(17,27,54,20,42,31);
+            p.tri(17,73,42,69,54,80);
+            star(p,65,50,31,44);
+        } else {
+            star(p,63,50,32,35);
+            p.tri(46,30,26,12,39,9);
+            p.tri(46,70,39,91,26,88);
+            p.tri(79,30,85,9,97,15);
+            p.tri(79,70,97,85,85,91);
         }
     } else if(!alt) {
         // Lead the hips with the helmet. The arm trails the motion and a
@@ -169,6 +219,17 @@ void ultimate(Pen p,Diver d,bool alt) {
         p.quad(51,79,64,45,78,28,73,61);
         p.tri(4,55,48,89,15,79);
         p.tri(96,55,85,79,52,89);
+    } else if(d==Diver::Mote && !alt) {
+        // North Star concentrates its light into one long beam.
+        star(p,50,29,35,26);
+        p.quad(45,41,55,41,59,95,41,95);
+        p.tri(34,45,29,84,20,81);
+        p.tri(66,45,80,81,71,84);
+    } else if(d==Diver::Mote) {
+        // Supernova expands in all directions through the broken halo.
+        star(p,50,50,45,45);
+        for(int i=0;i<4;++i)p.arc(50,50,33,16.f+90.f*i,74.f+90.f*i,9);
+        for(float x:{16.f,84.f})for(float y:{16.f,84.f})p.diamond(x,y,7,7);
     } else if(!alt) {
         // The centre of Skywire travels between two parallel side lanes.
         for(int i=-1;i<=1;++i) {
@@ -181,7 +242,8 @@ void ultimate(Pen p,Diver d,bool alt) {
 } // namespace kitArt
 
 void paintKitMarks() {
-    for(Diver d:{Diver::Vesper,Diver::Rook,Diver::Sable}) for(bool alt:{false,true}) {
+    for(int i=0;i<diverCount;++i) for(bool alt:{false,true}) {
+        const auto d=Diver(i);
         const auto pen=[&](int slot){
             const auto r=kitArt::region(d,alt,slot);
             return Pen{r.x,r.y,r.width*.01f};

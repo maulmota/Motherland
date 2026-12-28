@@ -49,24 +49,30 @@ inline bool visible(const State& s,int slot){
     return (p.active&&p.hp>0&&!p.choosing&&p.action!=Action::Down) || droneActive(s,slot);
 }
 
+inline bool channeling(const Player& p){
+    return p.diver==Diver::Mote && p.action==Action::Cast && p.castingUltimate && p.phase<moteChannelEnd;
+}
+
 // Capture the simulation yaw before the display eases a reversal. Keep real
 // releases briefly, since the input can already be pointing somewhere else
 // and a struck body may have moved or disappeared before the next draw.
 struct Feedback {
     int owner{-1};
+    Diver diver{};
     float yaw{},hit{},release{};
     float castPhase{-1.f},castCd{};
     bool ultimate{};
     std::array<Event,3> fired{};
     int count{};
     void update(const State& s,int slot,float dt){
-        if(!visible(s,slot)||s.phase!=RunPhase::Combat){ *this={};return; }
-        if(owner!=slot)*this={};
+        if(!visible(s,slot)||!combatActive(s)){ *this={};return; }
         const Player& p=s.players[slot];
+        if(owner!=slot||diver!=p.diver)*this={};
+        diver=p.diver;
         // State includes the windup type, even on a client's first snapshot.
         const bool winding=p.action==Action::Cast&&p.phase<diverCastPhase(p.diver);
         if(winding&&(castPhase<0.f||p.phase<castPhase||p.castCd>castCd+.01f))release=0;
-        ultimate=winding&&p.castingUltimate;
+        ultimate=(winding&&p.castingUltimate)||channeling(p);
         castPhase=winding?p.phase:-1.f;castCd=p.castCd;
         owner=slot;
         yaw=p.yaw;
@@ -79,8 +85,20 @@ struct Feedback {
             const auto& e=s.events[i];
             if(e.slot!=slot)continue;
             if(e.kind==EventKind::Hit)hit=1.f;
+            if(e.kind==EventKind::Spell && p.diver==Diver::Mote){
+                // A Trident volley starts in the centre. Splits, shatters,
+                // freezes and satellite bursts are contacts, never new aim.
+                const bool beam=e.value==4.f;
+                if(!beam&&e.value!=0.f&&e.value!=1.f)continue;
+                if(beam||!p.alternate||fresh==3||
+                   (fresh&&(fired[0].kind!=e.kind||fired[0].from!=e.from)))fresh=0;
+                if(!beam||e.from!=e.to)fired[fresh++]=e;
+                count=fresh;
+                release=.087f;
+                continue;
+            }
             if(e.kind==EventKind::Ultimate){
-                ultimate=false;
+                ultimate=channeling(p);
                 release=.126f;
                 count=fresh=0;
                 // Self-centred blasts already have a full field effect.
@@ -88,6 +106,7 @@ struct Feedback {
                 radial=e.from==e.to;
                 if(radial||p.diver!=Diver::Vesper)continue;
             }else if(e.kind!=EventKind::Rail&&e.kind!=EventKind::Cast&&e.kind!=EventKind::Quake)continue;
+            if(e.kind==EventKind::Cast)fresh=0;
             if(radial&&e.kind==EventKind::Rail)continue;
             // A guest can receive several events together. The most recent
             // ray (the centre pellet in a scatter volley) comes first.
@@ -109,7 +128,7 @@ struct Guide {
     int count{};
     std::array<int,4> contacts{};
     int marked{};
-    float reach{},tether{};
+    float reach{},tether{},fieldRadius{};
     bool power{},committed{},sweeping{},released{};
     Vector3 base{},tip{};
     void mark(int index) {
@@ -148,27 +167,76 @@ inline Guide guide(const State& s,const Map& map,int slot,float aim,float second
         if(row>=0)g.mark(row);
         return g;
     }
-    const bool rail=p.diver==Diver::Sable,rook=p.diver==Diver::Rook;
-    g.power=p.action==Action::Cast&&p.phase<diverCastPhase(p.diver);
+    const bool rail=p.diver==Diver::Sable,rook=p.diver==Diver::Rook,staff=p.diver==Diver::Mote;
+    g.power=(p.action==Action::Cast&&p.phase<diverCastPhase(p.diver))||channeling(p);
     const bool scatter=rail&&p.alternate&&!g.power;
     g.tether=rail&&p.alternate?p.reach-4.f:p.reach;
     g.reach=rail&&g.power?p.reach+2.f:g.tether;
-    if(p.action==Action::Dash||s.phase==RunPhase::Travel)return g;
+    if(staff){
+        g.tether=g.reach=channeling(p)?(p.altUltimate()?moteNovaRadius:moteBeamReach)
+                                      :moteReach(p.reach,p.alternate&&!g.power);
+    }
+    if(p.action==Action::Dash||!combatActive(s))return g;
     const bool attack=p.action==Action::Attack&&p.phase<diverAttackEnd(p.diver,p.combo);
     if(fx.owner==slot&&fx.release>0&&!g.power&&!attack){
         g.released=true;
         for(int i=0;i<fx.count;++i){
             const auto& e=fx.fired[i];
-            g.lanes[g.count++]={e.from,e.to,false,e.kind==EventKind::Rail&&e.id!=0};
+            g.lanes[g.count++]={e.from,e.to,false,(e.kind==EventKind::Rail||e.kind==EventKind::Spell)&&e.id!=0};
         }
         return g;
     }
-    const bool ultimate=g.power&&fx.owner==slot&&fx.ultimate;
+    const bool ultimate=staff?channeling(p):g.power&&fx.owner==slot&&fx.ultimate;
     const bool radial=p.diver==Diver::Vesper?!p.altUltimate():p.altUltimate();
     if(ultimate&&radial)return g;
     const auto weapon=heroBlade(p,seconds);
     g.base=weapon.base;
     g.tip=weapon.tip;
+    if(staff){
+        const Vec2 axis=dir(aim);
+        if(ultimate){
+            // The beam can be swept between pulses, including after the
+            // first release or when joining an already active channel.
+            const float reach=shotLength(map,p.pos,axis,g.reach);
+            g.lanes[g.count++]={p.pos,p.pos+axis*reach,reach+.001f<g.reach};
+            for(int i=0;i<s.enemyCount;++i){
+                const auto& e=s.enemies[i];
+                const Vec2 delta=e.pos-p.pos;
+                const float along=dot(delta,axis);
+                const Vec2 point=p.pos+axis*std::clamp(along,0.f,reach);
+                if(e.hp>0&&e.action!=EnemyAction::Dead&&along>=0&&dist(point,e.pos)<=moteBeamWidth+e.radius&&
+                   map.clearSegment(point,e.pos)&&map.clearSegment(p.pos,e.pos))g.mark(i);
+            }
+            return g;
+        }
+        Player bolt=p;
+        bolt.reach=g.reach;
+        for(int lane:{0,-1,1}){
+            bolt.yaw=moteHeading(aim,lane);
+            const auto ray=traceRail(s,map,bolt,false,false,0);
+            Vec2 end=ray.target;
+            float reach=g.reach;
+            if(ray.count){
+                const int first=ray.line[0].index;
+                end=s.enemies[first].pos;
+                g.mark(first);
+            }else if(g.power){
+                reach=5.f;
+                end=p.pos+axis*shotLength(map,p.pos,axis,reach);
+            }
+            g.lanes[g.count++]={p.pos,end,!ray.count&&dist(p.pos,end)+.001f<reach,ray.count>0};
+            if(g.power){
+                g.fieldRadius=moteCastRadius(p.charge);
+                for(int i=0;i<s.enemyCount;++i){
+                    const auto& e=s.enemies[i];
+                    if(e.hp>0&&dist(end,e.pos)<=g.fieldRadius+e.radius&&map.clearSegment(end,e.pos))g.mark(i);
+                }
+                break;
+            }
+            if(!p.alternate)break;
+        }
+        return g;
+    }
     if(rail){
         // Sable tracks the input until release, even while the rendered
         // hips turn. Trace every pellet with the same contact ordering,
@@ -248,6 +316,9 @@ inline Cursor cursor(const View& view,const Guide& g,Vec2 origin,float aim,bool 
 constexpr Color ink{4,10,16,255},ceramic{255,251,234,255},caution{255,183,64,255};
 constexpr Color circuit(Element e) {
     return e==Element::Fire?Color{255,147,64,255}:e==Element::Arc?Color{95,247,237,255}:Color{224,156,255,255};
+}
+constexpr Color school(Element e) {
+    return e==Element::Fire?Color{202,138,255,255}:e==Element::Arc?Color{140,234,255,255}:Color{255,206,88,255};
 }
 
 // A one-pixel feather and a near-black keyline keep fine strokes stable
@@ -373,6 +444,15 @@ inline void drawGuide(const View& view,const State& s,const Guide& g,Cursor curs
     auto clear=[&](Vector2 at,float room){
         return Vector2Distance(at,cursor.at)>(23.f+room)*k&&masks.clear(at,room*k);
     };
+    // Show Starfall's charged footprint during the windup. Leave the
+    // validated body marks, cursor and weapon clear of the perimeter.
+    if(g.fieldRadius>0.f)for(int i=0;i<32;++i){
+        const float angle=2.f*PI*i/32.f;
+        const auto at=view.floor(g.lanes[0].to+dir(angle)*g.fieldRadius,.06f);
+        if(!clear(at,6.f)||!weapon.clear(at))continue;
+        const auto tangent=Vector2Normalize(view.floor(g.lanes[0].to+dir(angle+.01f)*g.fieldRadius,.06f)-at);
+        pen.line(at-tangent*(3.6f*k),at+tangent*(3.6f*k),1.7f,tint,.75f);
+    }
     for(int i=0;i<g.count;++i){
         const auto& lane=g.lanes[i];
         const auto a=view.floor(lane.from);
@@ -458,7 +538,8 @@ public:
         if(!std::isfinite(aim))aim=p.yaw;
         const auto guide=targeting::guide(s,map,slot,aim,seconds,feedback);
         const auto cursor=targeting::cursor(view,guide,p.pos,aim,stick,mouse);
-        const auto color=targeting::circuit(droneActive(s,slot)?Element::Arc:p.element);
+        const auto color=droneActive(s,slot)?targeting::circuit(Element::Arc):
+                         p.diver==Diver::Mote?targeting::school(p.element):targeting::circuit(p.element);
         if(guide.count){
             rlSetTexture(rlGetTextureIdDefault());
             rlBegin(RL_QUADS);
@@ -466,7 +547,7 @@ public:
             rlEnd();
             rlSetTexture(0);
         }
-        const float radius=s.phase==RunPhase::Combat?15.f:12.6f;
+        const float radius=combatActive(s)?15.f:12.6f;
         deferred=Aperture{cursor,color,view.scale(),radius,feedback.owner==slot?feedback.hit:0.f,motion};
         if(!deferAperture)aperture();
     }

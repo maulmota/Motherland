@@ -431,6 +431,13 @@ void recovery(){
     delayed.press(Action::Dash);
     assert(delayed.p.hp==100 && delayed.sim.dodgeStats().saved==1 &&
            delayed.cue(Reaction::Feedback)==1 && !afflicted(delayed.p,Affix::Rupture));
+    Scene road;
+    road.s.phase=RunPhase::Travel;road.s.room=1;road.s.wave=0;
+    road.p.level=2;
+    populate(road,350);
+    assert(road.s.phase==RunPhase::Travel && road.p.hp==100 && road.sim.dodgeStats().held==1);
+    road.run(8);road.press(Action::Dash);
+    assert(road.p.hp==100 && road.sim.dodgeStats().saved==1 && road.cue(Reaction::Feedback)==1);
     Scene expired;populate(expired,350);
     expired.run(9);
     assert(expired.p.hp==local.p.hp && afflicted(expired.p,Affix::Rupture));

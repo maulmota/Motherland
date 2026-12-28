@@ -15,12 +15,13 @@
 
     bool teamFight() const {
         // A lull between scheduled groups is still the same wave.
-        return s.phase==RunPhase::Combat && party>1 && (s.remaining || reinforcementsPending());
+        return combatActive(s) && party>1 && (s.remaining || reinforcementsPending());
     }
 
     // Only the release frame can prime or spend a link. The second caster's
     // overdrive is still live, so neither impact nor kills refund the meter.
     void linkUltimate(int slot) {
+        itemUltimate(slot);
         auto& caster=s.players[slot];
         if (!teamFight() || !living(caster)) return;
         int first=-1;

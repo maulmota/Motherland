@@ -27,6 +27,7 @@ constexpr float primaryDuration(const Player& p) {
 constexpr float dashCooldown(const Player& p) {
     return diverDashCd(p.diver)*(1.f-boonFraction(p,Boon::Slipstream))*(p.risk==1?1.35f:1.f);
 }
+inline void rewindDash(Player& p){p.dashCd=std::max(0.f,p.dashCd-.65f*itemPower(p,ItemId::Rewind));}
 constexpr float powerCooldown(const Player& p) {
     return diverCastCd(p.diver)*(1.f-boonFraction(p,Boon::HeatSink));
 }

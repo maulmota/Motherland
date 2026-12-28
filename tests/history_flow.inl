@@ -60,7 +60,7 @@ static void historyFlow(Options& opts){
     check(s->history.setEnabled(true),"allow a co-op fixture");
     auto peer=std::make_unique<Session>(opts);
     UiCommand room;
-    room.action=UiAction::Host;room.difficulty=Difficulty::Insane;
+    room.action=UiAction::Host;room.difficulty=Difficulty::InsaneIII;
     room.diver=Diver::Rook;room.seed=24017;room.port=0;
     check(s->apply(room) && peer->history.enabled(),"isolated host ready");
     UiCommand join;
@@ -93,7 +93,7 @@ static void historyFlow(Options& opts){
         std::ifstream read(note,std::ios::binary);
         const std::string body(std::istreambuf_iterator<char>{read},{});
         check(body.find("\"humans\":2,\"bots\":0")!=std::string::npos &&
-              body.find("\"difficulty\":\"INSANE\"")!=std::string::npos &&
+              body.find("\"difficulty\":\"INSANE III\"")!=std::string::npos &&
               body.find(secret)==std::string::npos && body.find("127.0.0.1")==std::string::npos,
               "human co-op includes confirmed party size without connection data");
         hosted|=body.find("\"role\":\"host\"")!=std::string::npos && body.find("\"hero\":\"Rook\"")!=std::string::npos;

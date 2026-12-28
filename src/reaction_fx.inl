@@ -50,15 +50,30 @@ void mine(Canvas& c, const Hazard& h, bool crowded) {
     }
 }
 
-// The grenade follows the attack phase, including on a late snapshot.
-// Only the published Slam hazard may paint a footprint under the projectile.
+constexpr Palette RimeShell{
+    pigment(0xfff6e3),pigment(0x7dddff),pigment(0x256cde),pigment(0xff6624)
+};
+constexpr Palette SurgeShell{
+    pigment(0xfff5aa),pigment(0x2af6c3),pigment(0x027b9f),pigment(0xff501b)
+};
+bool lobber(EnemyKind kind) {
+    return kind==EnemyKind::Hexer || kind==EnemyKind::Howitzer || kind==EnemyKind::Conduit;
+}
+Palette shellInk(EnemyKind kind) {
+    return kind==EnemyKind::Howitzer ? RimeShell : kind==EnemyKind::Conduit ? SurgeShell : StaticBolt;
+}
+
+// Evaluate the whole arc from the windup clock, including on late snapshots.
+// Only published hazards may paint footprints under a shell.
 void empThrow(Canvas& c,const Enemy& e) {
     Enemy launch=e;
     launch.phase=std::min(e.phase,.18f);
     const float release=c.now-(e.phase-launch.phase)*e.duration;
     const P hand=monsterMuzzle(launch,release), target=lift(e.target);
     const float t=sat((e.phase-.18f)/.82f);
-    const float peak=std::clamp(mag(target-hand)*.23f,1.13f,2.65f);
+    const bool mortar=e.kind==EnemyKind::Howitzer, conduit=e.kind==EnemyKind::Conduit;
+    const auto col=mortar || conduit ? shellInk(e.kind) : Blight;
+    const float peak=std::clamp(mag(target-hand)*(mortar?.33f:conduit?.15f:.23f),1.13f,mortar?3.65f:2.65f);
     const auto flight=[&](float f) { return between(hand,target,f)+Up*(4.f*f*(1.f-f)*peak); };
     const P p=flight(t);
     P prev=p;
@@ -66,21 +81,35 @@ void empThrow(Canvas& c,const Enemy& e) {
         const float f=float(k)/6.f;
         const P next=flight(std::max(0.f,t-.21f*f));
         c.strip(prev,next,.059f*(1.17f-f),.059f*(1.f-f),
-                plasma(Blight.rim,2.29f,1.16f-f),plasma(Lane.rim,1.84f,1.f-f));
+                plasma(col.rim,2.29f,1.16f-f),plasma(Lane.rim,1.84f,1.f-f));
         prev=next;
     }
-    c.opaque.obox(p,radial(t*11.f)*.117f,Up*.115f,radial(t*11.f+Pi*.5f)*.117f,
-                  Mat(pigment(0x402547),.19f,Surface::Metal));
-    c.halo(p,.48f,plasma(Blight.rim,1.31f,.83f));
+    if (mortar) {
+        const P axis=unit(target-hand+Up*(4.f*(1.f-2.f*t)*peak)), side=unit(cross3(axis,Up));
+        c.opaque.tube(p-axis*.22f,p+axis*.17f,.146f,.084f,Mat(pigment(0x30485f),.19f,Surface::Metal),6);
+        for (float sign:{-1.f,1.f})
+            c.streak(p+side*(sign*.12f),p+side*(sign*.26f)-axis*.57f,.061f,
+                     plasma(col.core,2.33f),plasma(col.wake,1.f,0));
+    } else if (conduit) {
+        for (int i=0;i<3;++i) {
+            const P u=radial(Tau*float(i)/3.f+t*11.f);
+            c.streak(p+u*.17f,p+u*.49f+Up*.38f,.083f,
+                     plasma(col.core,2.37f),plasma(col.wake,.93f,0));
+        }
+    } else c.opaque.obox(p,radial(t*11.f)*.117f,Up*.115f,radial(t*11.f+Pi*.5f)*.117f,
+                         Mat(pigment(0x402547),.19f,Surface::Metal));
+    c.halo(p,.48f,plasma(col.rim,1.31f,.83f));
     c.halo(p-c.view*.19f,.131f,plasma(Lane.core,4.47f));
     collar(c,p,c.right,c.up,.238f,t*8.f,.027f,Lane,1.f);
-    c.light(p,Blight.rim,1.69f,.79f);
+    c.light(p,col.rim,1.69f,.79f);
 }
 
-// The three travelling rigs share the Guardian's volley angles. Other
-// moves only charge the socket. The hazards own every clipped lane,
-// delayed tooth and follow-up wave, including the Obelisk's rotating spokes.
+// The three original travelling rigs share the Guardian's volley angles.
+// The two regional guardians charge only their sockets. Hazards own every
+// clipped lane, delayed tooth and follow-up wave.
 Palette huntInk(BossForm form) {
+    if (form==BossForm::Whiteout) return RimeShell;
+    if (form==BossForm::Maelstrom) return SurgeShell;
     return form==BossForm::Harvester ? Lane : form==BossForm::Obelisk ? StaticBolt : Bile;
 }
 void huntCharge(Canvas& c,const Enemy& e) {
@@ -89,7 +118,38 @@ void huntCharge(Canvas& c,const Enemy& e) {
     const Palette col=huntInk(e.bossForm);
     const float t=sat(e.phase), gain=.24f+.76f*smooth(t);
     const Mat hot=plasma(col.core,2.74f,gain), fadeOut=plasma(col.rim,.79f,0);
-    if (e.bossForm==BossForm::Harvester) {
+    if (e.bossForm==BossForm::Whiteout) {
+        // Six serrated vanes unfold and close into a single frozen iris.
+        const float r=1.26f-.79f*sq(t);
+        // The low press strikes vertically. Its iris opens flat above the
+        // road instead of clipping half the vanes into the street.
+        const bool press=e.pattern==2;
+        const P normal=press ? Up : fwd;
+        for (int i=0;i<6;++i) {
+            const float a=Tau*float(i)/6.f+.68f*t;
+            const P d=side*std::cos(a)+(press?fwd:Up)*std::sin(a), tangent=cross3(d,normal);
+            const P heel=muzzle+d*r+normal*(press?.21f:-.21f), tip=muzzle+d*(r*.35f)+normal*(t*.51f);
+            const Mat ice=plasma(col.rim,1.71f,gain);
+            c.glow.tri(heel+tangent*.19f,heel-tangent*.12f,tip,fadeOut,ice,hot);
+            c.streak(tip,heel+d*.36f,.057f,hot,fadeOut);
+            c.line(heel,heel+d*.19f+tangent*.24f,.026f,ice);
+        }
+    } else if (e.bossForm==BossForm::Maelstrom) {
+        // Three rotating wakes wind into the turbine. The orange leading
+        // edge belongs to the weapon, never an extra projected bolt fan.
+        for (int j=0;j<3;++j) {
+            P prev=muzzle;
+            for (int i=1;i<=10;++i) {
+                const float u=float(i)*.1f, a=Tau*float(j)/3.f+4.1f*u-7.f*sq(t);
+                const P v=side*std::cos(a)+Up*std::sin(a);
+                const P q=muzzle+v*((1.42f-.43f*t)*u)-fwd*(.74f*u);
+                c.strip(prev,q,.083f*(1.1f-u),.083f*(1.f-u),
+                        plasma(i<3?col.core:col.rim,2.f,gain*(1.1f-u)),
+                        plasma(col.rim,1.71f,gain*(1.f-u)));
+                prev=q;
+            }
+        }
+    } else if (e.bossForm==BossForm::Harvester) {
         // Twin brakes spit hot scale as the plough loads.
         for (float s:{-1.f,1.f}) {
             const P hub=muzzle+side*(s*.72f)-Up*.63f;
@@ -114,6 +174,8 @@ void huntCharge(Canvas& c,const Enemy& e) {
             c.line(tip-side*.31f,tip+side*.31f,.026f,hot);
         }
     }
+    if (e.bossForm==BossForm::Whiteout || e.bossForm==BossForm::Maelstrom)
+        c.halo(muzzle-fwd*.04f,.21f+.12f*t,plasma(Lane.rim,2.64f,gain));
     c.halo(muzzle,.32f+.42f*t,plasma(col.rim,1.42f,gain));
     c.light(muzzle,col.rim,2.28f,gain);
 }
@@ -388,6 +450,7 @@ struct ReactionFx {
     // Accumulate fractional presentation frames without extending a release.
     double age{},life{};
     float angle{},radius{.98f},height{1.f};
+    bool spellEcho{};
 
     // Account for float dt rounding too (60 x 20 ms is just under 1.2).
     bool active() const { return age+1.e-7<life; }
@@ -419,6 +482,7 @@ struct ReactionFx {
             case Reaction::Lifeline: life=.67f; break;
             case Reaction::GravityWell: life=.48f; break;
             case Reaction::Echo:
+                spellEcho=p.diver==Diver::Mote;
                 if (e.to!=e.from) angle=yaw(e.to-e.from);
                 life=.29f;
                 break;
@@ -566,6 +630,14 @@ struct ReactionFx {
                 break;
             case Reaction::Feedback:
             case Reaction::Echo: {
+                if (spellEcho) {
+                    for (int i=0;i<2;++i) {
+                        const float u=sat(1.22f*t-.22f*float(i));
+                        mote::glyph(c,element,chest,c.right,c.up,.47f+.73f*out(u),angle+u*.53f,
+                                    .024f,gain*std::sin(Pi*u));
+                    }
+                    break;
+                }
                 const bool dodge=kind==Reaction::Feedback;
                 const P d=radial(angle),side=cross3(d,Up);
                 for (int i=0;i<3;++i) {

@@ -1,6 +1,7 @@
 // Controlled blacksite fights. All tells, contact, dodges and shutdowns
 // run through Sim::step. No test invokes a private hazard callback.
 #include "game.hpp"
+#include "run_clock.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -188,7 +189,7 @@ void pressureLimits() {
     story.guard();
     CHECK(story.arm()>=90 && story.s.hazardCount==1);
     Raid deep(Theme::Salt,Diver::Sable,4,Difficulty::Cataclysm);
-    deep.s.depth=101;
+    deep.s.depth=101;deep.s.runTicks=100*clockRankTicks;
     deep.guard();
     const int warning=deep.arm();
     const auto first=deep.s.hazards[0].id;

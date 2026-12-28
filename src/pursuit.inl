@@ -1,5 +1,6 @@
 #include "hunts.inl"
 #include "boss_pressure.inl"
+#include "regional_combat.inl"
 
     // One short spacing clock per seat and role. A pack can commit a
     // melee blow while a shooter aims. Neither rank queues an entire
@@ -39,6 +40,13 @@
         e.phase = 0;
         e.duration = duration;
         e.vel = {};
+    }
+
+    // A scripted Guardian can still visit either new region. Keep its
+    // four-entry choreography, damage fields and release cue on one theme.
+    Theme guardianSite() const {
+        const Theme site=themeFor(s.seed);
+        return site<=Theme::Graveyard ? site : Theme::Salt;
     }
 
     // A committed rush cannot slide around a corner. Sweep the actual body
@@ -120,7 +128,7 @@
             // Each district has a signature pattern. Every damaging shape is
             // a simulation hazard, so co-op sees the exact locked footprint.
             e.target = p.pos;
-            const Theme site=themeFor(s.seed);
+            const Theme site=guardianSite();
             if(site==Theme::Glass) {
                 // This fixed fan has walkable wedges even for a close player
                 // who backs out during the charge. Each ray stops at cover.
@@ -186,6 +194,10 @@
         if (isTyrant(e)) { releaseTyrant(e); return; }
         const Move move = attackMove(e,e.pattern);
         pose(e,EnemyAction::Strike,move.strike);
+        if (regionalBoss(e) || regionalUnit(e.kind)) {
+            releaseRegional(e,move);
+            return;
+        }
         if (roaming(e)) {
             releaseHunt(e,move);
             return;
@@ -193,7 +205,7 @@
         const bool boss = e.kind==EnemyKind::Boss;
         const bool volley = e.kind==EnemyKind::Spitter || (boss && e.pattern==1);
         const bool cannon = e.kind==EnemyKind::Gunner;
-        const Theme site=themeFor(s.seed);
+        const Theme site=guardianSite();
         const bool signature=boss && e.pattern==3;
         const bool bile=e.kind==EnemyKind::Hound || volley || (signature && site==Theme::Salt);
         const bool arc=e.kind==EnemyKind::Drone || e.kind==EnemyKind::Hexer || (boss && e.pattern==2) ||
@@ -224,6 +236,11 @@
         if (!visible || ai.cooldown>0 || ai.ready>0 || s.hazardCount>=MaxHazards) return false;
         int variant = 0;
         switch (e.kind) {
+        case EnemyKind::Skater:
+        case EnemyKind::Howitzer:
+        case EnemyKind::Leech:
+        case EnemyKind::Conduit:
+            return startRegional(index,slot,distance);
         case EnemyKind::Hound:
             if (distance>(spiderling(e) ? attackMove(e,0).reach : 1.93f)) return false;
             break;
@@ -250,6 +267,7 @@
         case EnemyKind::Boss: {
             if (distance>13.5f) return false;
             if (isTyrant(e)) return startTyrant(index,slot);
+            if (regionalBoss(e)) return startRegional(index,slot,distance);
             if (roaming(e)) {
                 // Leave space for a whole fan or two adjacent spoke sets.
                 if (s.hazardCount>MaxHazards-10) return false;
@@ -266,7 +284,7 @@
                 {{3,0,1,2,3,1},{1,3,2,1,3,0},{3,1,2,3,1,0}},
                 {{3,0,1,3,0,2},{0,3,2,0,1,3},{3,2,0,1,3,0}}
             };
-            variant=cycle[unsigned(themeFor(s.seed))][std::clamp(e.stage,0,2)][ai.turns%6];
+            variant=cycle[unsigned(guardianSite())][std::clamp(e.stage,0,2)][ai.turns%6];
             if (variant==0 && distance>5.45f) variant = e.stage==0 ? 1 : 3;
             break;
         }
@@ -317,7 +335,9 @@
         const Vec2 toward = normalized((slot!=ai.targetSlot ? goal : ai.waypoint)-e.pos);
         Vec2 motion = toward;
         float speed = swarm(e) ? 5.45f : bodies[unsigned(e.kind)].speed;
-        if (visible && e.kind==EnemyKind::Hexer && distance<9.f) {
+        if (visible && (regionalUnit(e.kind) || regionalBoss(e))) {
+            motion=regionalChase(e,ai,goal,distance,direct,toward);
+        } else if (visible && e.kind==EnemyKind::Hexer && distance<9.f) {
             const Vec2 axis = normalized(goal-e.pos);
             const Vec2 side = Vec2{-axis.z,axis.x}*(((e.id+ai.turns)&1u) ? 1.f : -1.f);
             motion = side*.56f+axis*std::clamp((distance-7.f)*.38f,-.8f,.65f);
@@ -395,8 +415,13 @@
         ai.probe += TickDt;
         if (ai.probe>=0.75f) {
             const bool blockedRun = !direct &&
-                (e.kind==EnemyKind::Raider || e.kind==EnemyKind::Breaker || spiderling(e));
-            if (lengthSq(e.pos-ai.lastProbe)<0.16f && (!visible || distance>4.8f || blockedRun))
+                (e.kind==EnemyKind::Raider || e.kind==EnemyKind::Breaker || spiderling(e) ||
+                 e.kind==EnemyKind::Skater || e.kind==EnemyKind::Leech);
+            // A heavy standing off in firing range may be waiting for four
+            // other bosses. Do not relocate it because its orbit is crowded.
+            const bool holding=visible && ((regionalBoss(e) && distance<=13.5f) ||
+                ((e.kind==EnemyKind::Howitzer || e.kind==EnemyKind::Conduit) && distance<=pattern(e.kind,0).reach));
+            if (!holding && lengthSq(e.pos-ai.lastProbe)<0.16f && (!visible || distance>4.8f || blockedRun))
                 ai.stuck += ai.probe;
             else ai.stuck = 0;
             ai.lastProbe = e.pos;
@@ -428,10 +453,11 @@
         cancelTelegraph(e.id);
         if (isTyrant(e)) endOffering(e.id);
         event(EventKind::Blast,Element::Corruption,e.pos,e.pos,4.3f,-1,e.id);
-        if (roaming(e)) summonHunt(e);
+        if (regionalBoss(e)) summonRegional(e);
+        else if (roaming(e)) summonHunt(e);
         else for (int n=0; n<2+party; ++n) {
             auto kind=n==0 && e.stage==2 ? EnemyKind::Spitter : EnemyKind::Hound;
-            const auto site=themeFor(s.seed);
+            const auto site=guardianSite();
             if(n==0 && site==Theme::Brine)kind=e.stage==1?EnemyKind::Raider:EnemyKind::Drone;
             if(n==0 && site==Theme::Glass)kind=e.stage==1?EnemyKind::Gunner:EnemyKind::Drone;
             if(n==0 && site==Theme::Graveyard)kind=e.stage==1?EnemyKind::Raider:EnemyKind::Breaker;
@@ -440,8 +466,8 @@
         // On hard runs a slow second group joins the phase transition.
         // Give the party the first stagger to punish the boss before the
         // flank closes. These summons die with it, like the regular brood.
-        if (directorTier()>=2) {
-            const int wing=directorTier()-1+int(std::min(3u,extraDepth(s.depth)/2u));
+        if (directorTier()>=2 && !regionalBoss(e)) {
+            const int wing=directorTier()-1+int(std::min(3u,extraDepth(clockRank(s))/2u));
             for (int j=0;j<wing;++j)
                 spawn(j==0 ? EnemyKind::Raider : EnemyKind::Hound,e.pos,8.f,.65f+.12f*float(j),j>0);
         }
@@ -486,6 +512,10 @@
             e.phase = advance(e.phase,e.duration);
             const Move move = attackMove(e,e.pattern);
             if (e.action==EnemyAction::Strike && roaming(e)) huntStrike(e,ai,move,previousPhase);
+            if (e.action==EnemyAction::Strike && e.kind==EnemyKind::Skater)
+                e.pos = ai.waypoint+(e.target-ai.waypoint)*smooth(e.phase);
+            if (e.action==EnemyAction::Strike && e.kind==EnemyKind::Leech)
+                e.pos = ai.waypoint+(ai.origin-ai.waypoint)*smooth(e.phase);
             if (e.action==EnemyAction::Windup) prepareStrike(e,ai,move);
             if (e.action==EnemyAction::Strike && e.kind==EnemyKind::Elite && e.pattern==0)
                 e.pos = ai.origin+(e.target-ai.origin)*smooth(e.phase);
@@ -495,12 +525,13 @@
                 case EnemyAction::Strike: pose(e,EnemyAction::Recover,move.recovery); break;
                 case EnemyAction::Recover:
                     ai.cooldown = e.kind==EnemyKind::Boss ? 0.45f-0.12f*float(e.stage) : dice.range(0.37f,0.72f);
-                    if (roaming(e)) ai.cooldown = .70f-.025f*huntPace(e);
+                    if (roaming(e) || regionalBoss(e)) ai.cooldown = .70f-.025f*huntPace(e);
                     // Deeper crowns spend less time circling between moves.
                     // Their full warning and vulnerable recovery both remain.
-                    if (e.kind==EnemyKind::Boss && s.depth>1 && poweredArena()) ai.cooldown*=.25f;
+                    if (e.kind==EnemyKind::Boss && clockRank(s)>1 && poweredArena()) ai.cooldown*=.25f;
                     if (e.kind==EnemyKind::Gunner || e.kind==EnemyKind::Drone || e.kind==EnemyKind::Hexer)
                         ai.cooldown += 0.65f;
+                    if (e.kind==EnemyKind::Howitzer || e.kind==EnemyKind::Conduit) ai.cooldown += 1.f;
                     pose(e,EnemyAction::Chase,0);
                     break;
                 default: pose(e,EnemyAction::Chase,0); break;

@@ -70,21 +70,34 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int 
     const bool guard=p.diver==Diver::Rook, marksman=p.diver==Diver::Sable;
     const Color tone=kit(p.diver).accent;
     const float base=c.h-167;
-    const bool primed=!guard && !marksman && p.trait>=99.9f;
-    const auto title=guard?"BASTION":marksman?"LOCK-ON":"CADENCE";
-    c.tag(title,48,base,21,primed?ivory:tone,.8f,0,110);
-    for(int i=0;i<4;++i){
-        const float x=172.f+37*i;
-        const float q=std::clamp((p.trait-25.f*i)/25.f,0.f,1.f);
-        c.shard(x,base-5,34,10,5,tint(silver,.33f));
-        if(q>0)c.shard(x,base-5,34*q,10,std::min(5.f,34*q),primed?ivory:tone);
-        if(primed)c.box(x,base-6,33,2,tone);
+    if(p.diver==Diver::Mote) {
+        const bool charged=p.charge>=3;
+        const auto light=p.element==Element::Fire?violet:p.element==Element::Arc?tone:amber;
+        c.tag("STARLIGHT",48,base,21,charged?ivory:tone,.8f,0,110);
+        for(int i=0;i<3;++i){
+            const float x=172.f+49*i;
+            c.shard(x,base-7,44,14,7,i<p.charge?light:tint(silver,.31f));
+            if(i<p.charge)c.diamond(x+22,base,charged?12.f:8.f,ivory);
+            if(charged)c.box(x+6,base-8,36,2,ivory);
+        }
+        c.tag(charged?"GUARD":format("%d/3",int(p.charge)),408,base,21,charged?ivory:silver,.5f,1,79);
+    } else {
+        const bool primed=!guard && !marksman && p.trait>=99.9f;
+        const auto title=guard?"BASTION":marksman?"LOCK-ON":"CADENCE";
+        c.tag(title,48,base,21,primed?ivory:tone,.8f,0,110);
+        for(int i=0;i<4;++i){
+            const float x=172.f+37*i;
+            const float q=std::clamp((p.trait-25.f*i)/25.f,0.f,1.f);
+            c.shard(x,base-5,34,10,5,tint(silver,.33f));
+            if(q>0)c.shard(x,base-5,34*q,10,std::min(5.f,34*q),primed?ivory:tone);
+            if(primed)c.box(x,base-6,33,2,tone);
+        }
+        if(!guard && p.tempo>0 && p.trait>0)
+            c.box(172,base+9,145*std::min(1.f,p.tempo/(marksman?2.15f:2.25f)),2,tone);
+        const std::string reading=guard ? (p.shield>0?format("+%.0f",std::ceil(p.shield)):
+            p.tempo>0?format("%.1fs",p.tempo):"0") : primed?"READY":format("%d/4",int(p.trait/25.f+.5f));
+        c.tag(reading,408,base,21,p.trait>0?ivory:silver,.5f,1,76);
     }
-    if(!guard && p.tempo>0 && p.trait>0)
-        c.box(172,base+9,145*std::min(1.f,p.tempo/(marksman?2.15f:2.25f)),2,tone);
-    const std::string reading=guard ? (p.shield>0?format("+%.0f",std::ceil(p.shield)):
-        p.tempo>0?format("%.1fs",p.tempo):"0") : primed?"READY":format("%d/4",int(p.trait/25.f+.5f));
-    c.tag(reading,408,base,21,p.trait>0?ivory:silver,.5f,1,76);
     if(p.shield>0) {
         const float width=360.f*std::clamp(p.shield/p.maxHp,0.f,1.f);
         c.box(48,c.h-97,width,5,aqua);
@@ -98,7 +111,7 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int 
     for(unsigned i=0;i<p.afflictions.size();++i) {
         const float time=p.afflictions[i];
         if(time<=0)continue;
-        const float x=45.f+216.f*(n%2), y=(p.risk<0?147.f:185.f)+42.f*(n/2);
+        const float x=45.f+216.f*(n%2), y=(p.risk<0?181.f:219.f)+42.f*(n/2);
         const Affix a=Affix(i+1);
         const Color hue=statusHue(a);
         c.fadeH(x-6,y-17,219,36,tint(ink,.90f),tint(ink,.46f));
@@ -109,9 +122,10 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int 
         c.box(x+28,y+13,171.f*std::min(1.f,time),1.8f,tint(hue,.84f));
         ++n;
     }
-    if(s.phase!=RunPhase::Combat || f.camera.fovy<=0)return;
+    if(!combatActive(s) || f.camera.fovy<=0)return;
     // A fixed screen-space budget avoids painting the whole horde with labels.
     // Reject overlapping badges and retain the selected target's mark.
+    const auto body=DiverBounds::project(f.camera,p);
     std::array<Vector2,6> shown{};
     int used=0;
     for(int i=0;i<s.enemyCount;++i) {
@@ -121,7 +135,8 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int 
         const Affix a=e.kind==EnemyKind::Hexer ? Affix::Static : e.affix;
         if(!locked && (a==Affix::None || e.kind!=EnemyKind::Elite))continue;
         const Vector2 pos=GetWorldToScreen({e.pos.x,healthBarY(e.kind),e.pos.z},f.camera);
-        const float x=pos.x/c.s,y=pos.y/c.s;
+        const float x=pos.x/c.s;
+        const float y=body.strip({x,pos.y/c.s},s.grid.raidTarget==e.id?112.f:65.f,c.s,45.f);
         if(x<64 || x>c.w-64 || y<106 || y>c.h-120 || (x<458 && y<255) || (x>c.w-377 && y<266))continue;
         if(link>=0 && x>c.w-485 && y>c.h-273 && y<c.h-170)continue;
         if(std::abs(x-c.w*.5f)<314 && y<(street && s.call.phase!=CallPhase::Quiet?218.f:

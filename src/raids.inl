@@ -6,9 +6,9 @@
         static constexpr RaidPulse tuning[]={{5,14,100},{7,21,78},{9,28,64},{11,35,53}};
         const auto plan=tuning[directorTier()];
         const int step=(raidDuration-s.grid.raidTicks)/(10*60);
-        const int depth=int(std::min(6u,extraDepth(s.depth)/2u));
+        const int depth=int(std::min(6u,extraDepth(clockRank(s))/2u));
         const int crew=std::max(0,people()-1)*2+botCount();
-        const int extraLive=s.difficulty==Difficulty::Insane ? 8 : 0;
+        const int extraLive=4*(waveMultiplier(s.difficulty)-1);
         return {std::min(17,plan.bodies+2*step+depth/2+crew/2),
                 std::min(52,plan.live+4*step+depth+crew+extraLive),
                 std::max(34,plan.interval-9*step-depth)};
@@ -24,17 +24,20 @@
 
     void finishPulseBatch(int sent) {
         auto& d=director;
-        // Insane adds two infantry wings to each seeded pulse. A crowded
+        // Higher tiers add infantry wings to each seeded pulse. A crowded
         // deck may split the formation. Keep its undelivered tail and
         // count retries against the interval, without banking more pulses.
-        if(!d.pulseSent)d.pulseStart=s.grid.raidTicks;
-        if(s.difficulty==Difficulty::Insane && s.reinforcements) {
+        if(!d.pulseSent){
+            d.pulseStart=s.grid.raidTicks;
+            d.pulseInterval=survivalPulse().interval;
+        }
+        if(waveMultiplier(s.difficulty)>1 && s.reinforcements) {
             d.pulseSent+=sent;
             d.ticks=6;
             return;
         }
         const int elapsed=d.pulseStart-s.grid.raidTicks;
-        d.ticks=std::max(1,survivalPulse().interval+d.schedule.pick(10)-elapsed);
+        d.ticks=std::max(1,d.pulseInterval+d.schedule.pick(10)-elapsed);
         d.pulseSent=0;
         queuePulse();
     }

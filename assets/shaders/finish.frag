@@ -106,7 +106,15 @@ void main(){
             c=mix(c,suitTint,stroke*suitEdge*.93);
         }
         c=mix(c,rescue,behind*(duel==1?.15:.79));
-        c=mix(c,vec3(.59,.96,1.),behind*stroke*(duel==1?.68:.93));
+        // Ivory stays distinct from the ice blades. The dark keyline
+        // lives inside the suit mask, keeping the extra taps local.
+        if(behind>0.){
+            vec2 k=t*2.22;
+            float farEdge=max(max(texture(playerDepth,uv+vec2(k.x,0.)).r,texture(playerDepth,uv-vec2(k.x,0.)).r),
+                              max(texture(playerDepth,uv+vec2(0.,k.y)).r,texture(playerDepth,uv-vec2(0.,k.y)).r));
+            c=mix(c,vec3(.037,.044,.064),step(.99,farEdge)*behind*.81);
+            c=mix(c,vec3(1.,.97,.83),behind*stroke*(duel==1?.78:.97));
+        }
     }
     float grit=hash(gl_FragCoord.xy+mod(floor(art.x*24.),1024.))-.5;
     c+=grit*.016;

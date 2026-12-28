@@ -86,6 +86,12 @@ struct Arena {
 };
 
 void wire() {
+    Arena patrol(Drive::Wire);
+    patrol.s.phase=RunPhase::Travel;patrol.s.room=1;patrol.s.wave=0;
+    auto& scout=patrol.add({1,0});
+    patrol.press(Action::Dash);
+    CHECK(scout.hp==1176 && patrol.count(Reaction::Wire)==1);
+
     Arena a(Drive::Wire);
     auto& first=a.add({1,0});
     auto& crossing=a.add({2,2});

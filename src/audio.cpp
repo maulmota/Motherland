@@ -29,18 +29,25 @@ enum Cue { Sweep, Back, Cut, Metal, Dash, Boss, Rot, Note, Hit, Arc, Flame,
            QueenBrake, QueenPass, MineLock, MineBurst,
            CopyBlade, CopyHammer, CopyRail, ReturnBlade, ReturnHammer, ReturnRail,
            ReactorFit, SurgeTank, Pact, Rewire, TwinCore, EmptyBox, BoxCore, BoxSurge,
-           PairPulse, DroneSend, DroneMark, Count };
+           PairPulse, DroneSend, DroneMark,
+           BladeIce, Skate, Breech, Shell, Gurgle, Drain, Coil, Discharge,
+           IceMotor, Downpour, Drill, Hail, Snowburst, Glacier, Lash, Impeller, Torrent, TwinJet,
+           RimeBolt, GravityBolt, PrismBolt, Split, Shatter, Freeze, Pulse, Nova, Blink,
+           RimeCast, GravityCast, PrismCast, Starbeam, Orbit, FindLatch, RareFind, RelicFind,
+           RimeFan, GravityFan, PrismFan, Count };
 constexpr Cue reactionCue(Reaction r){return Cue(FirstReaction+int(r));}
 constexpr const char* names[]={"sweep","return","cut","metal","dash","choir","rot","signal","impact","arc","fire",
                                "piston","quake","rupture","rail","lance"};
 static_assert(std::size(names)==Tempest); // Later cues are edited or synthesized at load.
-constexpr Cue ultimates[]={Tempest,Undertow,FaultLine,Meltdown,Skywire,Crossfire};
-static_assert(std::size(ultimates)==2*(unsigned(Diver::Sable)+1));
+constexpr Cue ultimates[]={Tempest,Undertow,FaultLine,Meltdown,Skywire,Crossfire,Starbeam,Orbit};
+static_assert(std::size(ultimates)==2*diverCount);
 struct Threat { EnemyKind kind; Cue tell,release; float level; };
 constexpr Threat threats[]={
     {EnemyKind::Raider,DrawBlade,Slash,.44f}, {EnemyKind::Gunner,Chamber,Volley,.51f},
     {EnemyKind::Drone,LockOn,Beam,.48f}, {EnemyKind::Breaker,WindUp,Crush,.57f},
-    {EnemyKind::Warden,Brace,ShieldBash,.51f}, {EnemyKind::Hexer,HexCharge,HexCast,.47f}
+    {EnemyKind::Warden,Brace,ShieldBash,.51f}, {EnemyKind::Hexer,HexCharge,HexCast,.47f},
+    {EnemyKind::Skater,BladeIce,Skate,.41f}, {EnemyKind::Howitzer,Breech,Shell,.52f},
+    {EnemyKind::Leech,Gurgle,Drain,.39f}, {EnemyKind::Conduit,Coil,Discharge,.47f}
 };
 const Threat* threat(const Enemy& e){
     static constexpr Threat brood{EnemyKind::Hound,Skitter,Fang,.30f};
@@ -98,7 +105,7 @@ struct Trigger {
 // Keep local status changes independent of offensive procs and other seats.
 enum Family { Warning, Attack, Pack, Contact, Rescue, Status, ActionProc, DriveProc, Counter,
               SiteAlarm, SiteReward, DirectHit, MutationProc, ReactorProc, ComboProc,
-              StreetAlarm, StreetResult, BotAction, Guest, Families };
+              StreetAlarm, StreetResult, SpellContact, Loot, BotAction, Guest, Families };
 struct Group {
     std::array<double,3> ends{};
     double ready{};
@@ -243,6 +250,7 @@ bool synth(Effects& clips,Cue cue,unsigned tailMs,std::initializer_list<Stroke> 
 
 #include "drive_sound.inl"
 #include "overdrive_sound.inl"
+#include "weather_sound.inl"
 
 bool loadEffects(Effects& clips){
     bool ok=true;
@@ -420,6 +428,7 @@ bool loadEffects(Effects& clips){
                   {3,395,2820,381,.49f,.33f},{7,475,971,141,.64f,.17f},
                   {53,335,540,2890,.78f,.92f,96}},144);
     if(!loadGridSounds(clips))ok=false;
+    if(!loadWeatherSounds(clips))ok=false;
     return loadOverdriveSounds(clips)&&ok;
 }
 
@@ -484,7 +493,7 @@ struct Capture {
         header();
         return bool(out.flush());
     }
-    void flush(const Tracks& tracks){
+    void flush(const Tracks& tracks,Weather& weather){
         if(!pending||!out||full)return;
         pending=false;
         constexpr uint32_t blockBytes=BlockFrames*4;
@@ -496,6 +505,7 @@ struct Capture {
         Block mix{};
         for(int i=0;i<Count;++i)
             for(std::size_t j=0;j<aliases(i);++j)voices[i][j].mix(mix,effects[i]);
+        weather.mix(mix.data(),BlockFrames,.6875f); // raylib's centre pan weight
         for(int i=0;i<3;++i){
             auto& v=stems[i];
             if(!tracks[i].active){v={};continue;}
@@ -513,8 +523,8 @@ struct Capture {
         out.write(pcm.data(),std::streamsize(pcm.size()));
         if(out)bytes+=blockBytes;
     }
-    bool finish(const Tracks& tracks){
-        flush(tracks);
+    bool finish(const Tracks& tracks,Weather& weather){
+        flush(tracks,weather);
         if(out.seekp(0))header();
         out.close();
         return !full&&bool(out);
@@ -528,6 +538,8 @@ struct Mixer::Impl {
     std::size_t startCount{};
     float recentPower{};
     Tracks tracks{};
+    Weather weather{};
+    AudioStream weatherStream{};
     std::unique_ptr<Capture> capture;
     bool enabled{}, muted{};
     double clock{},victoryReady{};
@@ -545,12 +557,13 @@ struct Mixer::Impl {
     }
     explicit Impl(bool ready) {
         if(!ready)return;
-        SetAudioStreamBufferSizeDefault(4096);
+        SetAudioStreamBufferSizeDefault(Weather::streamFrames);
         InitAudioDevice();
         enabled=IsAudioDeviceReady();
         if(!enabled){TraceLog(LOG_WARNING,"Audio output unavailable. Continuing silently.");return;}
         SetMasterVolume(Master); // Same headroom before and after the first mute toggle.
         AttachAudioMixedProcessor(protectPeaks);
+        weatherStream=LoadAudioStream(SampleRate,32,2);
         Effects effects;
         if(!loadEffects(effects))TraceLog(LOG_WARNING,"Some combat sounds could not be loaded.");
         for(int i=0;i<Count;i++){
@@ -572,6 +585,7 @@ struct Mixer::Impl {
         endCapture();
         if(!enabled)return;
         DetachAudioMixedProcessor(protectPeaks);
+        if(IsAudioStreamValid(weatherStream))UnloadAudioStream(weatherStream);
         for(auto& t:tracks)if(t.music.frameCount)UnloadMusicStream(t.music);
         for(auto& b:bank)if(b.original.frameCount){
             for(auto& s:b.pool)if(s.frameCount)UnloadSoundAlias(s);
@@ -584,23 +598,25 @@ struct Mixer::Impl {
         auto next=std::make_unique<Capture>();
         if(!next->open(output))return false;
         capture=std::move(next);
-        bank={};groups={};tracks={};clock=victoryReady=0;noise=InitialNoise;recentPower=0;
+        bank={};groups={};tracks={};weather={};clock=victoryReady=0;noise=InitialNoise;recentPower=0;
         for(int i=0;i<Count;++i)bank[i].seconds=double(capture->effects[i].wave.frameCount)/SampleRate;
         previousStride=0;lastElement=-1;windingCount=0;lastCall={};prophetPreview=0;muted=false;
         return true;
     }
     bool endCapture(){
         if(!capture)return true;
-        const bool ok=capture->finish(tracks);
+        const bool ok=capture->finish(tracks,weather);
         capture.reset();
         return ok;
     }
     void reset(){
         if(!enabled&&!capture)return;
         if(capture){
-            capture->flush(tracks);
+            capture->flush(tracks,weather);
             capture->voices={};
         }
+        if(enabled&&IsAudioStreamValid(weatherStream))StopAudioStream(weatherStream);
+        weather={};
         for(auto& b:bank){
             if(enabled)for(auto& s:b.pool)if(s.frameCount)StopSound(s);
             b.ready=b.localReady=0;b.remote=false;
@@ -697,12 +713,14 @@ struct Mixer::Impl {
         if(capture){
             // Events for this step arrive after frame(). Commit the previous
             // step first, even when no events arrived after victory.
-            capture->flush(tracks);
+            capture->flush(tracks,weather);
             capture->pending=true;
         }
         clock+=dt;
         recentPower*=std::exp(-3.2f*dt); // Account for the first ~300 ms of a hit.
         if(enabled&&muted!=mute){muted=mute;SetMasterVolume(muted?0.f:Master);}
+        weather.frame(playing,paused,boss,dt);
+        if(enabled)weather.feed(weatherStream);
         const float ambient=playing?.107f:.19f;
         const float gain=paused?.19f:1.f;
         const float levels[]={ambient,playing&&!boss?gain*.285f:.0f,boss&&playing?.34f*gain:0.f};
@@ -727,9 +745,11 @@ struct Mixer::Impl {
     }
     void bossAttack(const State& s,const Enemy& enemy,Vec2 d,bool preparing,float pattern){
         if(!(pattern>=0&&pattern<=3)||std::trunc(pattern)!=pattern)return;
-        constexpr Cue charge[]={Crown,Scythe,Spinneret,Column};
-        constexpr Cue district[]={Rust,Bell,Prism,Press};
-        constexpr float pitch[]={1.f,.91f,1.16f,.86f};
+        constexpr Cue charge[]={Crown,Scythe,Spinneret,Column,IceMotor,Downpour};
+        constexpr Cue district[]={Rust,Bell,Prism,Press,Glacier,TwinJet};
+        constexpr float pitch[]={1.f,.91f,1.16f,.86f,1.07f,.95f};
+        static_assert(std::size(charge)==bossFormCount&&std::size(pitch)==bossFormCount);
+        static_assert(std::size(district)==themeCount);
         const unsigned form=unsigned(enemy.bossForm);
         if(form>=std::size(charge))return;
         // Match the four attacks in pursuit.inl and hunts.inl. Later stings,
@@ -737,7 +757,10 @@ struct Mixer::Impl {
         const Cue strikes[][4]={{Stamp,Salvo,Wavefront,district[unsigned(themeFor(s.seed))]},
                                 {Reap,Salvo,Press,Plow},
                                 {Stamp,Salvo,Rust,Web},
-                                {Rift,Salvo,Wavefront,Spokes}};
+                                {Rift,Salvo,Wavefront,Spokes},
+                                {Drill,Hail,Snowburst,Glacier},
+                                {Lash,Impeller,Torrent,TwinJet}};
+        static_assert(std::size(strikes)==bossFormCount);
         Cue c=preparing?charge[form]:strikes[form][int(pattern)];
         if(enemy.bossForm==BossForm::Guardian&&bossFight(s)&&s.tyrant!=Tyrant::None&&
            s.tyrant<=Tyrant::Mimic&&pattern!=1){
@@ -774,7 +797,7 @@ struct Mixer::Impl {
         // The street preview has no boss body. The Mimic borrows the marked
         // diver's weapon here. The Prophet can feed once under the same ID.
         const auto diver=s.players[e.slot].diver;
-        const int pattern=diver==Diver::Sable?3:diver==Diver::Rook?2:0;
+        const int pattern=diverRanged(diver)?3:diver==Diver::Rook?2:0;
         Cue cue=tyrantTone(s.tyrant,pattern).tell;
         Vec2 d=e.from-listener;
         if(s.tyrant==Tyrant::Prophet&&e.id){
@@ -951,7 +974,9 @@ struct Mixer::Impl {
         windingCount=count;
     }
     void events(const State& s,int local){
-        if((!enabled&&!capture)||muted||local<0||local>=MaxPlayers)return;
+        if((!enabled&&!capture)||local<0||local>=MaxPlayers)return;
+        weather.theme=themeFor(s.seed);
+        if(muted)return;
         auto& p=s.players[local];
         // A guardian clear and Victory share a tick and the same sample.
         // Reserve the stronger release before any smaller signals. It can
@@ -1023,8 +1048,9 @@ struct Mixer::Impl {
                 const float remote=c==Scatter?.29f:.41f;
                 const float weight=own?1.f:remote/(1.f+.022f*lengthSq(origin));
                 const float side=std::clamp(.5f-(origin.x-origin.z)*.041f,.13f,.87f);
-                if(own&&e.kind!=EventKind::Ultimate)
-                    return localAction({c,level*weight,pitch,side,interval},.65f);
+                const bool channel=c==Starbeam||c==Orbit||c==Pulse;
+                if(own&&(e.kind!=EventKind::Ultimate||channel))
+                    return localAction({c,level*weight,pitch,side,interval},channel?0.f:.65f);
                 if(bot&&e.kind!=EventKind::Ultimate)
                     return offer(BotAction,{c,level*weight*.65f,pitch,side,interval},1);
                 const float rate=e.kind==EventKind::Ultimate?pitch:pitch+jitter()*.65f;
@@ -1038,6 +1064,15 @@ struct Mixer::Impl {
                     if(e.slot<0||e.slot>=MaxPlayers||e.id>=std::size(ultimates))break;
                     const Cue release=ultimates[e.id];
                     weapon(release,.82f,1.f,.18f);
+                    // Only the opening pulse is part of the staff release.
+                    // The following beats depend on an uninterrupted channel.
+                    if(release==Starbeam||release==Orbit){
+                        if(i+1<s.eventCount){
+                            const auto& next=s.events[i+1];
+                            if(next.kind==EventKind::Spell&&next.slot==e.slot&&next.value==4.f)++i;
+                        }
+                        break;
+                    }
                     // skills.inl emits the rays, first slam or blast right
                     // after the announcement. Their sound is already in
                     // the release. Keep hits and later fault steps.
@@ -1100,11 +1135,46 @@ struct Mixer::Impl {
                     }
                     break;
                 }
-                case EventKind::Dash:action(Dash,.53f,.89f);break;
+                case EventKind::Spell: {
+                    if((!own&&!ally)||e.element>Element::Corruption||!(e.value>=0&&e.value<=6)||
+                       std::trunc(e.value)!=e.value||!std::isfinite(lengthSq(e.from-p.pos)))break;
+                    const int code=int(e.value);
+                    if(code<2){
+                        // The Trident reports one ray per lane, including
+                        // misses. Use one onset at the staff for the whole fan.
+                        const bool fan=s.players[e.slot].alternate;
+                        const Cue bolt=circuit==Arc?(fan?RimeFan:RimeBolt):
+                                       circuit==Flame?(fan?GravityFan:GravityBolt):(fan?PrismFan:PrismBolt);
+                        if(fan)for(int ray=1;ray<3&&i+1<s.eventCount;++ray){
+                            const auto& next=s.events[i+1];
+                            if(next.kind!=e.kind||next.slot!=e.slot||next.element!=e.element||
+                               next.value!=e.value||next.from!=e.from)break;
+                            ++i;
+                        }
+                        weapon(bolt,code?.54f:.42f,code?.81f:1.f,.11f);
+                    }else if(code==4){
+                        weapon(Pulse,.23f,e.from==e.to?.82f:1.09f,.05f);
+                    }else{
+                        if(distanceSq>=(own?contactRangeSq:allyRangeSq))break;
+                        // Keep the most useful contact in a burst. A shatter
+                        // or a newly frozen target has priority over splinters.
+                        const Cue cueId=code==3?Shatter:code==6?Freeze:code==5?Nova:Split;
+                        const float level=code==3?.43f:code==6?.31f:code==5?.33f:.22f;
+                        const float weight=own?.43f+.57f/(1.f+.010f*distanceSq):gain*(bot?.28f:.44f);
+                        const float rate=.97f+.015f*float(e.id%5);
+                        offer(own?SpellContact:Guest,{cueId,level*weight,rate,pan,.12f},
+                              code==3?3:code==6?2:code==5?1:0);
+                    }
+                    break;
+                }
+                case EventKind::Dash:
+                    if(diver==Diver::Mote)action(Blink,.41f,1.f,.17f);
+                    else action(Dash,.53f,.89f);
+                    break;
                 case EventKind::Hit: {
                     if((!own&&!ally)||distanceSq>=(own?contactRangeSq:allyRangeSq))break;
                     const bool slam=hammer&&s.players[e.slot].action==Action::Attack&&s.players[e.slot].combo==0;
-                    const float level=slam?.51f:diver==Diver::Sable?.37f:.46f;
+                    const float level=slam?.51f:diverRanged(diver)?.37f:.46f;
                     const float weight=own?.38f+.62f/(1.f+.012f*distanceSq):gain*(bot?.32f:.47f);
                     const float rate=(e.value>40?.89f:1.06f)+.015f*float(int(e.id%7)-3);
                     // Resolve the nearest contact after reading the entire
@@ -1120,7 +1190,11 @@ struct Mixer::Impl {
                     }
                     cue(Hit,.50f,.57f,.057f);
                     cue(Cut,.35f,.57f,.13f);break;
-                case EventKind::Cast:action(circuit,.77f,.9f,.24f);break;
+                case EventKind::Cast:
+                    if(diver==Diver::Mote)
+                        action(circuit==Arc?RimeCast:circuit==Flame?GravityCast:PrismCast,.62f,1.f,.24f);
+                    else action(circuit,.77f,.9f,.24f);
+                    break;
                 case EventKind::Blast:
                     if(e.slot<0){
                         const Cue impact=circuit==Arc?Spark:circuit==Flame?Cinder:Spore;
@@ -1151,6 +1225,13 @@ struct Mixer::Impl {
                     else if(int(e.value)==int(EnemyKind::Elite))cue(Boss,.53f,1.4f,2.f);
                     break;
                 case EventKind::Pickup:if(!bot)cue(Note,.2f,1.65f,.3f);break;
+                case EventKind::Salvage:
+                    if(own&&e.value>=0&&e.value<itemCount&&std::trunc(e.value)==e.value){
+                        const auto tier=itemSpec(ItemId(int(e.value))).rarity;
+                        const Cue found=tier==Rarity::Relic?RelicFind:tier==Rarity::Rare?RareFind:FindLatch;
+                        offer(Loot,{found,.28f+.05f*int(tier),1.f,.5f,.65f},int(tier));
+                    }
+                    break;
                 case EventKind::Clear:
                     if(!victory)localAction({Note,.36f,1.f,.5f,.25f},0.f);
                     break;
@@ -1186,6 +1267,8 @@ struct Mixer::Impl {
         commit(ComboProc,.30f);
         commit(StreetAlarm,.85f);
         commit(StreetResult,.85f);
+        commit(SpellContact,.10f);
+        commit(Loot,.65f);
         commit(BotAction,.12f);
         commit(Guest,.15f);
         launch();

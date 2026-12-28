@@ -12,8 +12,13 @@ struct LoadoutPanel {
     bool open{};
     int focus{};
     unsigned equipped{};
+    // play.cfg keeps the original five planes of three divers intact. Mote's
+    // primary and its two pairs of independent swaps occupy bits 15 to 19.
+    static constexpr unsigned presetBit(Diver d,unsigned choice) {
+        return 1u<<(d==Diver::Mote ? 15u+choice : unsigned(d)+3u*choice);
+    }
     bool alternate(const UiFrame& f,Diver d)const{
-        return profileFor(f).unlocked(d) && (equipped&(1u<<unsigned(d)));
+        return profileFor(f).unlocked(d) && (equipped&presetBit(d,0));
     }
     static Rectangle row(const Canvas& c,int i){
         const auto g=GalleryLayout(c);
@@ -26,8 +31,10 @@ struct LoadoutPanel {
     static Rectangle shortcut(const Canvas& c){return GalleryLayout(c).kit();}
     std::array<std::uint8_t,2> draft{};
     std::uint8_t saved(const UiFrame& f,Diver d,bool alt)const {
-        const auto bits=equipped>>(unsigned(d)+(alt?6u:0u));
-        return std::uint8_t(((bits>>3&1u)|(bits>>5&2u)) & profileFor(f).swapMask(d));
+        const unsigned first=alt?3u:1u;
+        const unsigned dash=equipped&presetBit(d,first)?1u:0u;
+        const unsigned ult=equipped&presetBit(d,first+1)?2u:0u;
+        return std::uint8_t((dash|ult)&profileFor(f).swapMask(d));
     }
     std::uint8_t tuning(const UiFrame& f,Diver d)const{return saved(f,d,alternate(f,d));}
     static Rectangle applyArea(const Canvas& c) {
@@ -39,6 +46,7 @@ struct LoadoutPanel {
         return {g.x+1309,g.y+516+108*j,217,71};
     }
     static const char* powerName(Diver d) {
+        if(d==Diver::Mote)return "Starfall";
         return d==Diver::Vesper?"Elemental power":d==Diver::Rook?"Rupture":"Lance";
     }
     struct Moves {const char *weapon,*power,*mobility,*ultimate;};
@@ -54,6 +62,11 @@ struct LoadoutPanel {
                         "Spend charge on a piercing beam.",
                         dash?"Leave an Arc trap behind.":"Slide out of danger.",
                         ult?"Fire rails in every direction.":"Fire three parallel beams."};
+            case Diver::Mote:
+                return {primary?"Fan three bolts over 7.25 m.":"Fire a single bolt up to 9.25 m.",
+                        "3 stars + 3 hits trigger linked blasts.",
+                        dash?"Blink and blast foes on arrival.":"Teleport out of danger.",
+                        ult?"Pulse five times. Link on the fifth.":"Steer five pulses. Link on the fifth."};
             default:
                 return {primary?"Steal life with your cuts.":"Chain three elements for a burst.",
                         "Release your current element.",
@@ -64,6 +77,7 @@ struct LoadoutPanel {
     static std::pair<const char*,const char*> technique(Diver d) {
         if(d==Diver::Rook)return {"BRACE","Use charged Rupture inside a Brute's warning circle to cancel its slam."};
         if(d==Diver::Sable)return {"SIDESTEP","After two hits, strafe 1.5 m. Take one shot at a new target and keep your mark."};
+        if(d==Diver::Mote)return {"SPELL SCHOOLS","Gravity pulls foes together. Frost freezes them. Prism splits bolts between nearby foes."};
         return {"UNHOOK","Hit a Warden's shield. Switch elements on the second cut to stop its bash."};
     }
     bool update(const Canvas& c,const UiFrame& f,Diver d,const Controls& k) {
@@ -93,9 +107,9 @@ struct LoadoutPanel {
             }
         }
         if(selected && (!focus||profile.unlocked(d))){
-            const unsigned bit=1u<<unsigned(d);
-            const unsigned shift=focus?6:0;
-            const unsigned dash=bit<<(3+shift),ult=bit<<(6+shift);
+            const unsigned bit=presetBit(d,0);
+            const unsigned first=focus?3u:1u;
+            const unsigned dash=presetBit(d,first),ult=presetBit(d,first+1);
             equipped&=~(bit|dash|ult);
             if(focus)equipped|=bit;
             if(draft[focus]&1)equipped|=dash;

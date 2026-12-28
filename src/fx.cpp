@@ -167,6 +167,7 @@ struct Canvas {
     std::vector<Light>& lights;
     const P view, right, up;
     float now;
+    bool reduced{};
 
     Canvas(Geo& a, Geo& b, std::vector<Light>& l, Vector3 viewDir, float seconds, Geo* s)
         : opaque(a), glow(b), smoke(s), lights(l), view(unit(viewDir,{-0.57735f,-0.57735f,-0.57735f})),
@@ -569,7 +570,7 @@ struct Trail {
     // edge swept this tick. For a late snapshot with no plausible contact,
     // keep the authoritative target position instead of guessing a hit.
     P contact(P center, float radius, float height, P& impulse) const {
-        if (last.action!=Action::Attack || last.diver==Diver::Sable ||
+        if (last.action!=Action::Attack || last.diver==Diver::Sable || last.diver==Diver::Mote ||
             (last.diver==Diver::Rook && last.combo==1)) return center;
         P point=center;
         float closest=sq(radius+.24f);
@@ -608,6 +609,10 @@ struct Trail {
         const bool replaced=last.diver!=hero.diver;
         if (replaced) knots.count=0;
         live=heroBlade(hero,seconds);
+        if (hero.diver==Diver::Mote) {
+            last=hero;
+            return;
+        }
         const bool dash=hero.action==Action::Dash;
         const bool hammer=hero.diver==Diver::Rook;
         const bool leech=hero.diver==Diver::Vesper && hero.alternate && hero.action==Action::Attack;
@@ -1012,8 +1017,14 @@ void drawEmitter(Canvas& c, const BladePose& pose, const Player& p, Palette col,
     }
 }
 
+#include "mote_fx.inl"
+
 void drawTrail(Canvas& c, const Trail& trail, const Player& p) {
     if (!p.active) return;
+    if (p.diver==Diver::Mote) {
+        mote::staff(c,trail.live,p);
+        return;
+    }
     const Palette col=energy(p.element);
     for (const Knot* begin=trail.knots.begin();begin<trail.knots.end();) {
         const Knot* end=begin+1;
@@ -1068,6 +1079,78 @@ void drawTrail(Canvas& c, const Trail& trail, const Player& p) {
 
 #include "reaction_fx.inl"
 
+// Plan both warning passes from the same snapshot. Sparsely spaced attacks,
+// other hazard kinds and friendly mines never participate. The only shapes
+// shared outright are identical circles. Distinct countdowns always survive.
+struct SlamLayer {
+    int neighbours{};
+    const Hazard* earlier{};
+    const Hazard* simultaneous{};
+    bool sameEdge{},duplicate{};
+    bool dense() const { return neighbours>=2 && earlier; }
+    bool covered(const Hazard& h) const {
+        return dense() && earlier->radius>=h.radius &&
+               lengthSq(earlier->pos-h.pos)<=sq(earlier->radius-h.radius);
+    }
+    float gain() const {
+        return dense() ? 1.f/(1.f+float(neighbours)) : 1.f;
+    }
+};
+
+struct SlamLayers {
+    std::array<SlamLayer,MaxHazards> layers{};
+    std::array<int,MaxHazards> order{};
+    int count{};
+
+    explicit SlamLayers(const State& s) {
+        const int n=std::clamp(s.hazardCount,0,MaxHazards);
+        std::array<float,MaxHazards> eta{};
+        for (int i=0;i<n;++i) {
+            const auto& h=s.hazards[i];
+            if (h.kind!=HazardKind::Slam || !h.hostile || !std::isfinite(h.radius) || h.radius<=0.f) continue;
+            order[count++]=i;
+            eta[i]=std::isfinite(h.duration) && std::isfinite(h.phase) ?
+                   std::max(0.f,h.duration)*(1.f-sat(h.phase)) : 0.f;
+        }
+        if (count<2) return;
+        // Compare real time to impact, not fraction of an attack animation.
+        // Paint the earliest clock last so a later tint cannot obscure it.
+        std::sort(order.begin(),order.begin()+count,[&](int i,int j) {
+            if (eta[i]!=eta[j]) return eta[i]>eta[j];
+            const auto a=s.hazards[i].id,b=s.hazards[j].id;
+            return a!=b ? a>b : i>j;
+        });
+        for (int k=0;k<count-1;++k) {
+            const int i=order[k];
+            const auto& h=s.hazards[i];
+            auto& layer=layers[i];
+            for (int m=k+1;m<count;++m) {
+                const int j=order[m];
+                const auto& first=s.hazards[j];
+                const float d2=lengthSq(h.pos-first.pos);
+                const float small=std::min(first.radius,h.radius);
+                if (d2>sq(.78f*small)) continue;
+                ++layer.neighbours;
+                ++layers[j].neighbours;
+                // A much smaller attack must not reduce the fill of a large
+                // tell. In a mixed stack keep the two scales independent.
+                if (small<.78f*std::max(h.radius,first.radius)) continue;
+                layer.earlier=&first;
+                if (h.radius!=first.radius || h.element!=first.element) continue;
+                if (h.pos==first.pos) {
+                    layer.sameEdge=true;
+                    if (h.duration==first.duration && h.phase==first.phase) layer.duplicate=true;
+                }
+                // Interior line simplification requires near-identical timing,
+                // the same attack duration and the same radius. Never infer an
+                // actor from Hazard::id, which identifies only the footprint.
+                if (h.duration>0.f && h.duration==first.duration && eta[i]-eta[j]<=3.f*TickDt &&
+                    d2<=sq(.52f*small)) layer.simultaneous=&first;
+            }
+        }
+    }
+};
+
 // A narrow post-additive rim preserves its hue over friendly violet light.
 // Both rails live inside the dangerous footprint. The controller never
 // extrapolates past a hazard's last published radius, phase or endpoint.
@@ -1093,14 +1176,28 @@ struct WarningEdge {
             mesh.quad(x,y,b-j,a-i,plasma(pigment(0x32101c),.53f,.992f));
         } else mesh.quad(p,q,b-j,a-i,pale);
     }
-    void arc(P p, float radius, float start=0.f, float sweep=Tau, float sign=1.f) const {
+    void arc(P p, float radius, float start=0.f, float sweep=Tau, float sign=1.f,
+             const Hazard* overlap=nullptr) const {
         if (radius<=.001f) return;
         const int n=32+int(std::min(radius,12.f)*8.f);
         const int count=sweep==Tau ? n : (n+1)/2;
         P a=radial(start);
+        // Only simplify a span fully inside another near-synchronous
+        // impact. Keep the exact edge in orange. Drop its two inside rails
+        // where no safe ground lies between them and the neighbouring hit.
+        const float inset=overlap ? sq(std::max(0.f,overlap->radius-width)) : 0.f;
+        const auto interior=[&](P d) {
+            return overlap && len2(p+d*radius-lift(overlap->pos))<inset;
+        };
+        bool covered=interior(a);
         for (int i=1;i<=count;++i) {
             const P b=radial(start+sweep*float(i)/float(count));
-            span(p+a*radius,p+b*radius,a*sign,b*sign);
+            const bool next=interior(b);
+            if (covered && next) {
+                const float r=radius-width*.51f;
+                mesh.quad(p+a*radius,p+b*radius,p+b*r,p+a*r,plasma(Lane.rim,1.34f,.62f));
+            } else span(p+a*radius,p+b*radius,a*sign,b*sign);
+            covered=next;
             a=b;
         }
     }
@@ -1124,22 +1221,39 @@ float slamCountdown(float radius,float phase) {
 
 // Saturated additive light can erase the timer. Put a fine dark keyline
 // under the warm thread in the depth-tested alpha pass after the flames.
-void slamClock(Geo& out, const Hazard& h) {
+void slamClock(Geo& out, const Hazard& h,const SlamLayer& layer) {
+    if (layer.duplicate) return;
     const P p=lift(h.pos);
     const float r=h.radius, phase=sat(h.phase);
     const float inside=r-WarningEdge::thickness(r);
     const float remaining=slamCountdown(r,phase);
     const float timer=std::min(.016f,.25f*remaining);
     const float w=std::min({timer+.025f,remaining,inside-remaining});
-    const Mat center=plasma(pigment(0xc71c28),.51f,.15f+.04f*phase);
+    const bool paint=!layer.covered(h);
+    const bool quiet=layer.dense() && layer.simultaneous;
+    const float gain=layer.gain();
+    const Mat center=plasma(pigment(0xc71c28),.51f,gain*(.15f+.04f*phase));
     const Mat edge=plasma(pigment(0xe32921),.65f,.27f+.07f*phase);
-    const Mat shadow=plasma(pigment(0x390d16),.58f,.992f);
-    const Mat hand=plasma(pigment(0xffb456),1.33f,.94f);
+    const Mat shadow=plasma(pigment(0x390d16),.58f,quiet?.61f:.992f);
+    const Mat hand=plasma(pigment(0xffb456),1.33f,quiet?.73f:.94f);
+    // Reduce red only where another footprint backs it. A protruding
+    // crescent still receives full-strength paint at its exposed edge.
+    const auto tint=[&](P d) {
+        if (!layer.dense() || !paint) return edge;
+        const float distance=mag(p+d*inside-lift(layer.earlier->pos));
+        const float exposed=smooth((distance-layer.earlier->radius+.055f)/.11f);
+        return plasma(edge.color,edge.emission,(.27f+.07f*phase)*lerp(gain,1.f,exposed));
+    };
     const int n=32+int(std::min(r,12.f)*8.f);
     P a=East;
+    Mat before=tint(a);
     for (int i=1;i<=n;++i) {
         const P b=radial(Tau*float(i)/float(n));
-        out.tri(p,p+a*inside,p+b*inside,center,edge,edge);
+        if (paint) {
+            const Mat after=tint(b);
+            out.tri(p,p+a*inside,p+b*inside,center,before,after);
+            before=after;
+        }
         if (remaining>.005f) {
             const auto band=[&](float d,Mat m) {
                 out.quad(p+a*(remaining-d),p+b*(remaining-d),
@@ -1154,16 +1268,24 @@ void slamClock(Geo& out, const Hazard& h) {
 
 // Orange means incoming damage. Chartreuse marks caustic projectiles.
 // A second ring collapsing onto the center is the time remaining before impact.
-void slam(Canvas& c, const Hazard& h) {
+void slam(Canvas& c, const Hazard& h,const SlamLayer& layer) {
+    if (layer.duplicate) return;
     const P p=lift(h.pos);
     const float r=h.radius;
     const float f=sat(h.phase);
     const float closing=smooth((f-.68f)/.32f);
     const int n=r<1.5f ? 28 : 48;
-    c.disc(p,r,plasma(Lane.wake,.22f,.22f+f*.38f),
-           plasma(Lane.rim,.36f,.55f+closing*.32f),n);
-    c.ring(p,r-.029f,.031f+closing*.012f,plasma(Lane.rim,.71f+1.1f*f),n);
-    c.ring(p,slamCountdown(r,f),.018f,plasma(Lane.mote,1.34f,.78f),n);
+    const float gain=layer.gain();
+    if (!layer.covered(h))
+        c.disc(p,r,plasma(Lane.wake,.22f,gain*(.22f+f*.38f)),
+               plasma(Lane.rim,.36f,gain*(.55f+closing*.32f)),n);
+    if (!layer.sameEdge)
+        c.ring(p,r-.029f,.031f+closing*.012f,plasma(Lane.rim,.71f+1.1f*f,gain),n);
+    if (!(layer.dense() && layer.simultaneous))
+        c.ring(p,slamCountdown(r,f),.018f,plasma(Lane.mote,1.34f,.78f),n);
+    // Leave arrows and a pool of reflected light on the most urgent
+    // footprint. Other timers remain in the post-additive clock pass.
+    if (layer.dense() || layer.sameEdge) return;
     for (int i=0;i<6;++i) {
         const float angle=Tau*(float(i)/6.f)+.29f;
         const P d=radial(angle), side=cross3(d,Up);
@@ -1553,11 +1675,11 @@ void pool(Canvas& c, const Hazard& h) {
 }
 
 
-void drawHazard(Canvas& c, const Hazard& h, bool crowded, bool reduced) {
+void drawHazard(Canvas& c, const Hazard& h, bool crowded, bool reduced,const SlamLayer& layer) {
     if (!std::isfinite(h.radius) || h.radius<=0.f) return;
     switch (h.kind) {
         case HazardKind::Slam:
-            if (h.hostile) slam(c,h);
+            if (h.hostile) slam(c,h,layer);
             else mine(c,h,crowded);
             break;
         case HazardKind::Beam: beam(c,h); break;
@@ -1570,21 +1692,23 @@ void drawHazard(Canvas& c, const Hazard& h, bool crowded, bool reduced) {
 }
 bool hasMuzzle(const Enemy& e) {
     return e.kind==EnemyKind::Spitter || e.kind==EnemyKind::Gunner ||
-           e.kind==EnemyKind::Drone || e.kind==EnemyKind::Hexer ||
+           e.kind==EnemyKind::Drone || lobber(e.kind) ||
            (e.kind==EnemyKind::Boss && (e.pattern==1 || e.bossForm!=BossForm::Guardian));
 }
 
 bool meleeSocket(EnemyKind kind) {
-    return kind==EnemyKind::Raider || kind==EnemyKind::Breaker || kind==EnemyKind::Warden;
+    return kind==EnemyKind::Raider || kind==EnemyKind::Breaker || kind==EnemyKind::Warden ||
+           kind==EnemyKind::Skater || kind==EnemyKind::Leech;
 }
 
 void drawEnemyVfx(Canvas& c, const Enemy& e, Tyrant tyrant) {
     if (e.action==EnemyAction::Dead) return;
     if (e.kind==EnemyKind::Elite) eliteAura(c,e);
-    if (e.kind==EnemyKind::Hexer && e.action==EnemyAction::Windup) {
+    if (lobber(e.kind) && e.action==EnemyAction::Windup) {
         empThrow(c,e);
     } else if (e.kind==EnemyKind::Boss && e.bossForm!=BossForm::Guardian &&
-               e.pattern!=1 && e.action==EnemyAction::Windup) {
+               (e.pattern!=1 || e.bossForm==BossForm::Whiteout || e.bossForm==BossForm::Maelstrom) &&
+               e.action==EnemyAction::Windup) {
         huntCharge(c,e);
     } else if (hasMuzzle(e) && e.action==EnemyAction::Windup) {
         const P muzzle=monsterMuzzle(e,c.now,tyrant);
@@ -1645,6 +1769,15 @@ void drawEnemyVfx(Canvas& c, const Enemy& e, Tyrant tyrant) {
         const float size=e.kind==EnemyKind::Breaker ? .38f : e.kind==EnemyKind::Warden ? .34f : .25f;
         if (e.kind==EnemyKind::Warden)
             c.streak(contact,contact+Up*.63f,.091f,plasma(Lane.core,2.33f,f),plasma(Lane.rim,.83f,0));
+        if (e.kind==EnemyKind::Skater || e.kind==EnemyKind::Leech) {
+            const P axis=radial(e.yaw), side=cross3(axis,Up);
+            const Palette ink=e.kind==EnemyKind::Skater ? RimeShell : SurgeShell;
+            for (float sign:{-1.f,1.f}) {
+                const P claw=side*(sign*.18f);
+                c.streak(contact+claw,contact+claw*1.7f-axis*(.4f+.33f*f),.039f,
+                         plasma(ink.core,2.44f,f),plasma(ink.rim,1.f,0));
+            }
+        }
         c.halo(contact,size,plasma(Lane.rim,2.32f,f));
         c.halo(contact,size*.31f,plasma(Lane.core,3.13f,f));
     }
@@ -1795,6 +1928,8 @@ struct Burst {
     P right{}; // Carbine muzzle cross-axis at release
     bool wing{}; // Scatter pellets share the centre rail's flash and ejected cell.
     EnemyKind shooter{}; // Frozen with EnemyAttack, independent of later array compaction.
+    BossForm form{};
+    bool magic{};
     float phase() const { return sat(age/life); }
 };
 
@@ -1811,7 +1946,7 @@ struct ChoirFall {
     void begin(const Enemy& boss, const Burst& b, float seconds, Tyrant tyrant) {
         key=b.key;
         age=0.f;
-        col=energy(b.element);
+        col=b.magic ? mote::ink(b.element) : energy(b.element);
         contact=b.to;
         ground=lift(boss.pos);
         forward=radial(boss.yaw);
@@ -1957,7 +2092,7 @@ struct ChoirFall {
 void impact(Canvas& c, const Burst& b) {
     const bool death=b.kind==EventKind::Kill;
     const bool hurt=b.kind==EventKind::Hurt || b.kind==EventKind::Down;
-    const Palette col=hurt ? Wound : energy(b.element);
+    const Palette col=hurt ? Wound : b.magic ? mote::ink(b.element) : energy(b.element);
     const float t=b.phase(), shock=out(t);
     const float scale=b.scale;
     const P origin=b.to;
@@ -2215,7 +2350,8 @@ void blast(Canvas& c, const Burst& b) {
     const float t=b.phase(),f=(1.f-smooth(t))*b.scale;
     const float r=b.value*out(sat(t*1.64f));
     const bool lane=b.hostile && len2(b.to-b.from)>.56f;
-    const Palette col=lane ? Lane : b.hostile ? (b.element==Element::Corruption ? Rupture : Wound) : energy(b.element);
+    const Palette col=lane ? Lane : b.hostile ? (b.element==Element::Corruption ? Rupture : Wound) :
+                      b.magic ? mote::ink(b.element) : energy(b.element);
     const P p=b.to;
     const int n=b.value<1.6f ? 28 : 54;
     if (b.evade) {
@@ -2606,7 +2742,8 @@ void quake(Canvas& c, const Burst& b) {
 
 void enemyRelease(Canvas& c, const Burst& b) {
     const bool drone=b.shooter==EnemyKind::Drone, gunner=b.shooter==EnemyKind::Gunner;
-    const Palette col=drone || gunner ? Lane : b.shooter==EnemyKind::Hexer ? StaticBolt :
+    const Palette col=drone || gunner ? Lane : lobber(b.shooter) ? shellInk(b.shooter) :
+                      b.form==BossForm::Whiteout || b.form==BossForm::Maelstrom ? huntInk(b.form) :
                       b.shooter==EnemyKind::Boss ? hostileBolt(b.element) : Bile;
     const float heat=1.f-b.phase();
     if (meleeSocket(b.shooter)) {
@@ -2679,19 +2816,25 @@ int drawDangerRims(Geo& rims, const State& state) {
     const int count=std::clamp(state.hazardCount,0,MaxHazards);
     // Lay in every timed footprint before the risk boundaries. Overlaps
     // must never tint a neighbouring shot, lane or shockwave edge.
-    for (int i=0;i<count;++i) {
-        const Hazard& h=state.hazards[i];
-        if (h.hostile && h.kind==HazardKind::Slam && std::isfinite(h.radius) && h.radius>0.f)
-            slamClock(rims,h);
+    const SlamLayers slams(state);
+    for (int k=0;k<slams.count;++k) {
+        const int i=slams.order[k];
+        slamClock(rims,state.hazards[i],slams.layers[i]);
     }
-    const auto drawEdge=[&](const Hazard& h) {
+    const auto drawEdge=[&](int i) {
+        const auto& h=state.hazards[i];
         if (!h.hostile || !std::isfinite(h.radius) || h.radius<=0.f) return;
         const float phase=sat(h.phase);
         const P p=lift(h.pos);
         const WarningEdge edge(rims,h.radius,smooth((phase-.59f)/.41f),
                                h.kind==HazardKind::Slam || h.kind==HazardKind::Shockwave);
         switch (h.kind) {
-            case HazardKind::Slam:
+            case HazardKind::Slam: {
+                const auto& layer=slams.layers[i];
+                if (!layer.sameEdge)
+                    edge.arc(p,h.radius,0.f,Tau,1.f,layer.dense() ? layer.simultaneous : nullptr);
+                break;
+            }
             case HazardKind::Pool:
             case HazardKind::Bolt: edge.arc(p,h.radius); break;
             case HazardKind::Beam: edge.lane(p,lift(h.to),h.radius); break;
@@ -2709,9 +2852,9 @@ int drawDangerRims(Geo& rims, const State& state) {
             ((h.kind==HazardKind::Slam || h.kind==HazardKind::Beam) &&
              h.duration*(1.f-sat(h.phase))<=.65f);
     };
-    for(int i=0;i<count;++i)if(!imminent(state.hazards[i]))drawEdge(state.hazards[i]);
+    for(int i=0;i<count;++i)if(!imminent(state.hazards[i]))drawEdge(i);
     const int first=int(rims.vertices.size());
-    for(int i=0;i<count;++i)if(imminent(state.hazards[i]))drawEdge(state.hazards[i]);
+    for(int i=0;i<count;++i)if(imminent(state.hazards[i]))drawEdge(i);
     return first;
 }
 
@@ -2726,6 +2869,8 @@ struct Fx::Impl {
     overdrive_fx::Releases overdrive;
     TeamArtRig teamArt;
     Pool<Burst,MaxPlayers*3> releases; // Preserve the weapon through a screenful of kills.
+    mote::Spells spells;
+    Pool<Salvage,Salvage::capacity> deliveries;
     std::array<UltimateFx,MaxPlayers> ultimates{};
     std::array<ReactionFx,MaxPlayers> passives{};
     Pool<ReactionFx,16> reactions;
@@ -2763,7 +2908,8 @@ struct Fx::Impl {
         const float near=proximity(event.to);
         const float shake=localSource ? .66f+.34f*near : .44f*near;
         const P aim=unit(lift(event.to-event.from,0.f),Up);
-        const Palette col=energy(event.element);
+        const bool magic=owned && frame.players[slot].diver==Diver::Mote;
+        const Palette col=magic ? mote::ink(event.element) : energy(event.element);
         const U key=hash32(frame.seed+frame.tick*167U+U(ordinal)*1057U+event.id*359U);
         Random rnd{key};
         Burst b{};
@@ -2774,6 +2920,7 @@ struct Fx::Impl {
         b.from=lift(event.from);
         b.to=lift(event.to);
         b.hostile=!owned;
+        b.magic=magic;
         float motor=0.f;
         bool lead=false;
         // Only these effects need a body sample. A signature index, piston
@@ -2781,7 +2928,7 @@ struct Fx::Impl {
         const bool entity=event.kind==EventKind::EnemyAttack || event.kind==EventKind::Hit ||
                           event.kind==EventKind::Kill || event.kind==EventKind::Chain ||
                           event.kind==EventKind::Ignite || event.kind==EventKind::Corrupt ||
-                          (event.kind==EventKind::Rail && event.id!=0);
+                          ((event.kind==EventKind::Rail || event.kind==EventKind::Spell) && event.id!=0);
         const Enemy* target=entity ? findEnemy(frame,event.id) : nullptr;
         const float contact=target ? std::clamp(monsterHeight(*target,frame.tyrant)*.57f,.45f,2.1f) : .89f;
         const bool boss=target && target->kind==EnemyKind::Boss;
@@ -2841,8 +2988,29 @@ struct Fx::Impl {
                 }
                 return 0;
             }
+            case EventKind::Salvage:
+                if (mote::plausible(event) && event.value>=0.f && event.value<float(itemCount) &&
+                    std::trunc(event.value)==event.value && validItem(ItemId(int(event.value)))) {
+                    int roll=0;
+                    for (int i=ordinal-1;i>=0 && roll<Salvage::maxRolls-1;--i) {
+                        const auto& prev=frame.events[i];
+                        if (prev.kind!=event.kind || prev.id!=event.id || prev.slot!=slot) break;
+                        ++roll;
+                    }
+                    deliveries.add().begin(event,frame.players[slot],key,roll);
+                }
+                return 0;
+            case EventKind::Spell:
+                if (!mote::plausible(event) || !(event.value>=0.f && event.value<=float(mote::Cue::Freeze)) ||
+                    std::trunc(event.value)!=event.value) return 0;
+                if (event.value==float(mote::Cue::Pulse)) {
+                    ultimates[slot].pulse(event,frame.players[slot],trails[slot].live,key);
+                    return 0;
+                }
+                motor=spells.begin(event,frame.players[slot],target,contact,key,time);
+                break;
             case EventKind::Ultimate: {
-                if (!owned || event.id>U(Signature::Crossfire) || !std::isfinite(event.value) ||
+                if (!mote::plausible(event) || event.id>U(Signature::Nova) || !std::isfinite(event.value) ||
                     event.value<=0.f || event.value>float(MapSize)) return 0;
 
                 const float force=event.id==U(Signature::FaultLine) ? 1.f : .87f;
@@ -2895,6 +3063,11 @@ struct Fx::Impl {
                 break;
             }
             case EventKind::Dash:
+                if (magic) {
+                    if (!mote::plausible(event)) return 0;
+                    motor=spells.begin(event,frame.players[slot],nullptr,0.f,key,time);
+                    break;
+                }
                 if (owned) b.attacker=slot;
                 b.life=.23f;
                 b.scale=.88f;
@@ -2902,6 +3075,11 @@ struct Fx::Impl {
                 motor=.09f;
                 break;
             case EventKind::Cast:
+                if (magic) {
+                    if (!mote::plausible(event)) return 0;
+                    motor=spells.begin(event,frame.players[slot],nullptr,0.f,key,time);
+                    break;
+                }
                 if (owned && frame.players[slot].diver!=Diver::Vesper) return 0;
                 if (owned) b.attacker=slot;
                 b.life=event.element==Element::Arc ? .33f : .53f;
@@ -2914,6 +3092,7 @@ struct Fx::Impl {
             case EventKind::Kill: {
                 if (owned) b.attacker=slot;
                 const bool kill=event.kind==EventKind::Kill;
+                if (kill) spells.thaw(event.id);
                 if (!kill) {
                     // One full impact instead of two coincident white flashes.
                     for (int i=ordinal+1;i<frame.eventCount;++i) {
@@ -3013,13 +3192,14 @@ struct Fx::Impl {
             case EventKind::EnemyAttack: {
                 if (!target || (!hasMuzzle(*target) && !meleeSocket(target->kind))) return 0;
                 b.shooter=target->kind;
+                if (boss) b.form=target->bossForm;
                 const bool drone=b.shooter==EnemyKind::Drone, gunner=b.shooter==EnemyKind::Gunner;
                 b.life=drone ? .121f : gunner ? .104f : .155f;
-                if (b.shooter==EnemyKind::Hexer) {
+                if (lobber(b.shooter)) {
                     // Flight has finished. Discharge on the marked floor.
                     b.from=lift(event.to,.36f);
                     b.scale=.86f;
-                    shatter(particles,b.from,Up,StaticBolt,8,.49f,key);
+                    shatter(particles,b.from,Up,shellInk(b.shooter),8,.49f,key);
                     break;
                 }
                 b.from=monsterMuzzle(*target,time,frame.tyrant);
@@ -3097,7 +3277,7 @@ struct Fx::Impl {
         const auto& observer=frame.players[local];
         victoryAge=frame.phase==RunPhase::Victory ? std::min(.21f,victoryAge+dt) : 0.f;
         int close=0;
-        if (observer.active && frame.phase==RunPhase::Combat) {
+        if (observer.active && combatActive(frame)) {
             for (int i=0;i<frame.enemyCount;++i) {
                 const auto& e=frame.enemies[i];
                 if (e.action!=EnemyAction::Dead && lengthSq(e.pos-observer.pos)<sq(9.f))
@@ -3115,6 +3295,8 @@ struct Fx::Impl {
         overdrive.advance(dt);
         teamArt.advance(dt);
         releases.step(advance);
+        spells.advance(frame,dt);
+        deliveries.step([&](Salvage& item) { return item.advance(frame,dt); });
         const auto advanceReaction=[dt](auto& r) { r.age+=dt; return r.active(); };
         reactions.step(advanceReaction);
         fences.step(advanceReaction);
@@ -3168,11 +3350,13 @@ struct Fx::Impl {
         if (!valid) return;
         const auto& observer=frame.players[local];
         const bool reduced=!high || frame.enemyCount>=64 || frame.hazardCount>24;
+        c.reduced=reduced;
+        const SlamLayers slams(frame);
         for (int i=0;i<frame.hazardCount;++i) {
             const Hazard& h=frame.hazards[i];
             if (h.kind==HazardKind::Fire && !h.hostile && observer.active && c.invSpine==0.f)
                 c.protect(heroSkeleton(observer,time),0.f);
-            drawHazard(c,h,frame.hazardCount>24,reduced);
+            drawHazard(c,h,frame.hazardCount>24,reduced,slams.layers[i]);
         }
         for (int i=0;i<frame.enemyCount;++i) {
             const auto& e=frame.enemies[i];
@@ -3293,6 +3477,18 @@ struct Fx::Impl {
         if (transfer.active()) attack(transfer.owner,[&] { transfer.draw(c,1.f); });
         if (overload.active()) overload.draw(c,1.f);
         for (const Burst& b:releases) attack(b.attacker,[&] { drawBurst(c,b); });
+        for (const auto& r:spells.primary) attack(r.owner,[&] { r.draw(c,1.f); });
+        if ((spells.area.count || spells.contacts.count) && observer.active && c.invSpine==0.f)
+            c.protect(heroSkeleton(observer,time),0.f);
+        for (const auto& r:spells.area)
+            attack(r.owner,[&] { r.draw(c,1.f); },r.cue==mote::Cue::Cast ? Layer::AreaBurst : Layer::Attack);
+        const float spellShare=std::sqrt(3.f/float(std::max(3,spells.contacts.count)));
+        for (const auto& r:spells.contacts)
+            attack(r.owner,[&] { r.draw(c,spellShare); },r.cue==mote::Cue::Fork ? Layer::Attack : Layer::AreaBurst);
+        for (const auto& r:spells.ice) attack(r.owner,[&] { r.draw(c,1.f); });
+        const float lootShare=std::sqrt(5.f/float(std::max(5,deliveries.count)));
+        for (const auto& d:deliveries)
+            attack(d.owner,[&] { d.draw(c,lootShare,deliveries.count); });
         for (const Burst& b:bursts) {
             // Both wide, friendly area releases can cover the local suit.
             // Exclude the hostile telegraphs, single-target siphon and Arc.

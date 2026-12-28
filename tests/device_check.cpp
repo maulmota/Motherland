@@ -94,10 +94,17 @@ struct Check {
     Session& s;
     Handoff& handoff;
     bool internet{},insane{};
-    Difficulty tier() const {return insane?Difficulty::Insane:Difficulty::Onslaught;}
+    Difficulty selected{Difficulty::Insane};
+    Difficulty tier() const {return insane?selected:Difficulty::Onslaught;}
     // A deliberately sparse late-run inventory in the isolated harness.
     // Test a delta on first admission and a full snapshot on reconnection.
     static void rankedKit(Player& p) {
+        p.items.copies[unsigned(ItemId::Foil)]=4;
+        p.items.copies[unsigned(ItemId::Husk)]=1;
+        p.items.copies[unsigned(ItemId::Rewind)]=3;
+        p.items.last=ItemId::Rewind;
+        p.items.spent=true;
+        p.items.focus=LootFocus::Tempo;
         for(Boon b:{Boon::Teeth,Boon::Rivet,Boon::Slipguard,Boon::Capacitor}) {
             p.boons|=1u<<unsigned(b);
             p.bonusRanks[unsigned(b)]=std::uint8_t(boonCap(b)-1);
@@ -106,7 +113,8 @@ struct Check {
     static bool ranked(const Player& p) {
         return boonRank(p,Boon::Teeth)==5 && boonRank(p,Boon::Rivet)==3 &&
                boonRank(p,Boon::Slipguard)==2 && boonRank(p,Boon::Capacitor)==3 &&
-               boonTotal(p)==13;
+               boonTotal(p)==13 && p.items.spent && p.items.focus==LootFocus::Tempo && itemStacks(p,ItemId::Foil)==4 &&
+               itemStacks(p,ItemId::Husk)==1 && itemStacks(p,ItemId::Rewind)==3;
     }
     bool sawDirect{},sawRelay{};
     const Clock::time_point deadline=Clock::now()+360s;
@@ -145,7 +153,7 @@ struct Check {
         require(s.ui.screen==UiScreen::Gallery,"host diver gallery");
         tap(KEY_RIGHT);tap(KEY_T);tap(KEY_DOWN);tap(KEY_E);tap(KEY_ENTER);
         tap(KEY_RIGHT_BRACKET);tap(KEY_RIGHT_BRACKET);tap(KEY_RIGHT_BRACKET);
-        tap(insane?KEY_FIVE:KEY_THREE);
+        tap(KEY_ONE+int(tier()));
         require(s.ui.difficulty()==tier(),"choose host difficulty in the gallery");
         tap(KEY_ENTER);
         require(s.ui.screen==UiScreen::Host,"Host Co-op form");
@@ -235,7 +243,7 @@ struct Check {
         },"waiting for private handoff",300s);
         require(s.career.record(Diver::Sable,250,2,true),"fixture unlocks Sable");
         guestGallery();
-        tap(KEY_LEFT); // Vesper to Sable
+        tap(KEY_LEFT);tap(KEY_LEFT); // Vesper through Mote to Sable
         tap(KEY_T);tap(KEY_DOWN);tap(KEY_Q);tap(KEY_ENTER);
         connect();
         seed=s.authority.seed;
@@ -266,8 +274,15 @@ struct Check {
 int main(int argc,char** argv) {
     try {
         auto mode=argc==6?std::string_view(argv[5]):std::string_view{};
-        const bool insane=mode=="--insane-relay" || mode=="--insane-loopback" || mode=="--insane-internet";
-        if(insane)mode=mode=="--insane-relay"?"--relay":mode=="--insane-loopback"?"--loopback":"--internet";
+        Difficulty selected=Difficulty::Insane;
+        const bool insane=mode.starts_with("--insane-");
+        if(insane) {
+            mode.remove_prefix(9);
+            if(mode.starts_with("iii-")){selected=Difficulty::InsaneIII;mode.remove_prefix(4);}
+            else if(mode.starts_with("ii-")){selected=Difficulty::InsaneII;mode.remove_prefix(3);}
+            require(mode=="relay" || mode=="loopback" || mode=="internet","pressure test mode");
+            mode=mode=="relay"?"--relay":mode=="loopback"?"--loopback":"--internet";
+        }
         const bool internet=mode=="--internet" || mode=="--relay";
         require((argc==5||argc==6)&&std::string_view(argv[3])=="--out"&&
                 (argc==5||mode=="--loopback"||(internet && internetAvailable())),"arguments");
@@ -296,7 +311,7 @@ int main(int argc,char** argv) {
         {
             auto session=std::make_unique<Session>(options,false);
             session->relayOnlyForTest=mode=="--relay";
-            Check check{*session,handoff,internet,insane};
+            Check check{*session,handoff,internet,insane,selected};
             PlayAutomationEvent({0,7,{875,250,0,0}});check.frame();check.frame();
             require(session->ui.screen==UiScreen::Title,"title startup");
             if(host)check.offer();else check.accept();
@@ -309,6 +324,7 @@ int main(int argc,char** argv) {
                   <<",\"direct\":"<<int(check.sawDirect)<<",\"relay\":"<<int(check.sawRelay)
                   <<",\"difficulty\":\""<<difficultyName(check.tier())<<"\""
                   <<",\"verifiedGuestRanks\":"<<(insane?13:0)
+                  <<",\"verifiedGuestItems\":"<<(insane?8:0)
                   <<",\"hostKit\":\"Furnace\",\"hostSwap\":2,\"guestKit\":\"Ambush\",\"guestSwap\":1,\"theme\":\"Glass Reach\""
                   <<",\"hostDiver\":\"Rook\",\"guestDiver\":\"Sable\",\"seed\":"<<check.seed<<",\"seat\":1,\"lobbyTick\":0,\"resumeTick\":"<<check.resumeTick
                   <<",\"copyCount\":"<<writes<<",\"pasteCount\":"<<reads<<",\"frames\":"<<session->drawn<<"}\n";

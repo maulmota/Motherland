@@ -61,6 +61,14 @@
         if (order.stun) --order.stun;
         if (!order.wait && !order.retry && !order.shot) return;
         if (!needsRelayBeam()) { order={}; return; }
+        // Killing one of several guardians cancels its line before impact,
+        // so landRelayBeam will never clear that shot. Let a survivor take
+        // a fresh aim instead of holding every enemy behind a dead order.
+        if (order.shot && std::none_of(s.hazards.begin(),s.hazards.begin()+s.hazardCount,
+                [&](const Hazard& h){return h.id==order.shot && h.phase<1.f;})) {
+            order.shot=0;
+            order.wait=150;
+        }
         if (order.retry && !--order.retry) {
             order.retry=300;
             order.wait=150;
@@ -82,7 +90,9 @@
     bool lockBreakers(const Enemy& boss,bool relay) {
         if (!poweredArena()) return false;
         const int heat = heatLevel(s);
-        if (!traceLanes(s.depth,heat,s.difficulty)) return false;
+        // A contracted relay is the only way to break a beam shield.
+        // A fast crew can reach it before ordinary lane attacks unlock.
+        if (!relay && !traceLanes(clockRank(s),heat,s.difficulty)) return false;
         if (s.hazardCount>=MaxHazards) return false;
 
         // Leave existing attacks intact. A cancelled windup still occupies
@@ -124,7 +134,7 @@
         }
         const float radius = relay ? relayBeamRadius : .82f;
         const float clear = radius+playerRadius+.1f;
-        bool cross = !relay && traceCross(s.depth,heat,boss.stage);
+        bool cross = !relay && traceCross(clockRank(s),heat,boss.stage);
         Vec2 left{}, right{};
         if (cross) {
             left = mark-side*shotLength(map,mark,-side,5.6f);
@@ -166,7 +176,7 @@
         // World-space lanes already carry position, width and time to guests.
         // At full strength both unmitigated hits together cost at most 60
         // before personal risks. The lightest diver has 78 base health.
-        const float damage = std::min(12.f,30.f/districtDamage(s.depth,s.difficulty));
+        const float damage = std::min(12.f,30.f/(float(threatDamage(s))*.01f));
         field(HazardKind::Beam,Element::Arc,start,end,radius,1.f,damage,boss.id);
         if (relay) {
             s.hazards[s.hazardCount-1].relayShot=true;
