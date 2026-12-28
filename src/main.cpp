@@ -9,7 +9,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance=1;
 namespace ml {
 int entry(int argc,char** argv) {
     Options opts(argc,argv);
-    trace.open(opts.log);
+    sessionLog.open(opts.log);
     SetTraceLogCallback(logOutput);
     SetTraceLogLevel(LOG_INFO);
     std::error_code ec;
@@ -21,7 +21,7 @@ int entry(int argc,char** argv) {
     SetExitKey(KEY_NULL);
     const int w=opts.width?opts.width:1440;
     const int h=opts.height?opts.height:810;
-    InitWindow(w,h,"MOTHERLAND   /   Overrun 0.4.1");
+    InitWindow(w,h,"MOTHERLAND   /   Overdrive 0.6.1");
     if(!IsWindowReady())throw std::runtime_error("Native display unavailable");
     SetExitKey(KEY_NULL);
     SetWindowMinSize(960,540);
@@ -49,7 +49,7 @@ int entry(int argc,char** argv) {
         session->run();
     }
     CloseWindow();
-    trace.flush();
+    sessionLog.flush();
     return 0;
 }
 } // namespace ml
@@ -57,7 +57,7 @@ int main(int argc,char** argv){
     try{return ml::entry(argc,argv);}
     catch(const std::exception& e){
         std::fprintf(stderr,"Motherland: %s\n",e.what());
-        if(ml::trace.is_open()){ml::trace<<"Startup or runtime error: "<<e.what()<<'\n';ml::trace.flush();}
+        if(ml::sessionLog.is_open()){ml::sessionLog<<"Startup or runtime error: "<<e.what()<<'\n';ml::sessionLog.flush();}
         if(IsWindowReady())CloseWindow();
         return 1;
     }

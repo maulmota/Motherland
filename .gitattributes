@@ -11,10 +11,13 @@
 *.glb binary
 assets/fonts/*-OFL.txt -text -diff
 
-# Match the byte-checked 0.4.1 release on a fresh checkout. Normalize these
-# three inputs together when publishing the next shared source snapshot.
+# Reproduce the verified package inputs on Windows and Apple Silicon.
+# Keep existing mixed line endings until a fresh pair is built and tested.
 src/guardians.inl -text diff=cpp whitespace=cr-at-eol
 tests/guardian_tests.cpp -text diff=cpp whitespace=cr-at-eol
 tests/outlaw_tests.cpp text eol=crlf
+tests/site_map_tests.cpp -text diff=cpp whitespace=cr-at-eol
+src/street_rules.inl -text diff=cpp whitespace=cr-at-eol
+tests/street_tests.cpp -text diff=cpp whitespace=cr-at-eol
 *.webp binary
 *.svg text eol=lf

@@ -168,24 +168,49 @@ void outlawFace(Sculpt& m,const Pose& p,const Bandit& b) {
     const auto h=b.skull;
     const auto lens=p.hot(crewLight,.43f);
     const auto opticSide=p.parts.handed;
+    const bool raider=!b.heavy && !b.gun;
     m.rod(b.sternum,h,.123f,.105f,b.skin,6);
     m.pod(h+P{-.041f,.207f,0},h+P{.061f,-.184f,0},.166f,.163f,b.skin,8,X);
     m.pod(h+P{.071f,.102f,0},h+P{.109f,-.187f,0},.117f,.14f,b.skin,6,X);
-    m.barb(h+P{.158f,.052f,0},h+P{.217f,-.047f,0},.046f,.043f,b.skin,Z);
+    if(!raider)m.barb(h+P{.158f,.052f,0},h+P{.217f,-.047f,0},.046f,.043f,b.skin,Z);
     for(float s:{-1.f,1.f}) {
         const auto ear=h+P{-.013f,-.013f,.15f*s};
         m.rod(ear,ear+Z*(.037f*s),.054f,.042f,s==opticSide?bronze:b.skin,5);
         // A broken yellow brow and a matching nape lamp identify the crew
         // through a hero's blue or magenta effects, even when facing away.
-        m.line(h+P{.191f,.036f,.014f*s},h+P{.128f,.056f,.132f*s},.043f,seal);
-        m.line(h+P{.214f,.045f,.021f*s},h+P{.161f,.067f,.146f*s},.029f,lens);
+        const float centre=raider?.207f:.191f;
+        m.line(h+P{centre,.036f,.014f*s},h+P{.128f,.056f,.132f*s},.043f,seal);
+        if(raider)
+            m.line(h+P{.225f,.029f,.019f*s},h+P{.169f,.078f,.143f*s},.021f,lens);
+        else m.line(h+P{.214f,.045f,.021f*s},h+P{.161f,.067f,.146f*s},.029f,lens);
         m.line(h+P{-.217f,.012f,.137f*s},h+P{-.235f,-.041f,0},.032f,lens);
         if(s==opticSide) {
             m.line(h+P{.162f,.021f,.119f*s},ear+Y*.043f,.029f,steel);
             m.rod(h+P{.144f,.023f,.091f*s},h+P{.197f,.027f,.107f*s},.066f,.048f,tyre,6);
-            m.line(h+P{.197f,.026f,.098f*s},h+P{.208f,.026f,.101f*s},.037f,lens);
+            if(raider)
+                m.line(h+P{.197f,.026f,.098f*s},h+P{.208f,.026f,.101f*s},.022f,filament);
+            else m.line(h+P{.197f,.026f,.098f*s},h+P{.208f,.026f,.101f*s},.037f,lens);
         }
-        m.line(h+P{.184f,-.079f,0},ear-Y*.038f,.055f,b.coat);
+        if(raider) {
+            // Riveted cheek piece below the optic. Keep the temples bare.
+            m.wedge(ear-Y*.018f,h+P{.155f,-.023f,.157f*s},h+P{.181f,-.143f,.116f*s},
+                    h+P{.014f,-.165f,.131f*s},.024f,chassis,s==opticSide?steel:rescue);
+        } else m.line(h+P{.184f,-.079f,0},ear-Y*.038f,.055f,b.coat);
+    }
+    if(raider) {
+        // Five bent intake vanes on a salvaged respirator. Each one is
+        // wider at the top. The side canister lives opposite the optics.
+        casing(m,h+P{.058f,-.093f,0},h+P{.265f,-.089f,0},.116f,.156f,oil,.76f);
+        for(int i=-2;i<=2;++i) {
+            const float z=.035f*i;
+            m.barb(h+P{.27f,-.046f,z},h+P{.274f,-.172f+.014f*std::abs(i),z*.67f},
+                   .015f,.014f,i==0?brass:worn,X);
+        }
+        const auto lug=h+P{.112f,-.094f,-.112f*opticSide};
+        m.rod(lug,lug-Z*(.105f*opticSide),.074f,.071f,diesel,6);
+        m.rod(lug-Z*(.097f*opticSide),lug-Z*(.128f*opticSide),.054f,.048f,copper,6);
+        m.rod(h-Y*.238f,h-Y*.166f,.219f,.182f,seal,6);
+        return;
     }
     m.pod(h+P{.109f,-.169f,0},h+P{.151f,-.022f,0},.134f,.092f,seal,6,Z);
     m.line(h+P{.205f,-.061f,-.078f},h+P{.205f,-.061f,.078f},.021f,b.trim);
@@ -257,16 +282,24 @@ void gunnerRig(Sculpt& m,const Pose& p,const Bandit& b) {
 
 void raiderRig(Sculpt& m,const Pose& p,const Bandit& b) {
     const auto f=b.front,r=b.right,c=b.sternum,h=b.skull;
-    // The squad keeps its red scarf and silhouette at the blade hand.
-    // Mix shaved crests, a tied head wrap and split spikes within one pack.
-    m.pod(h-X*.23f+Y*.044f,h+X*.149f+Y*.108f,.115f,.128f,seal,7);
+    // The comb, long undercut and forked crest all leave
+    // the forehead bare. The power pack takes the place of flying cloth.
+    constexpr Ink soot{0x241e26,.064f,Surface::Cloth},rust{0xad3824,.091f,Surface::Cloth};
+    m.pod(h-X*.225f+Y*.049f,h+X*.096f+Y*.135f,.11f,.129f,soot,7);
     if(p.parts.cuts==1) {
-        m.pod(h-X*.216f+Y*.093f,h+X*.168f+Y*.137f,.127f,.178f,b.coat,7);
-        m.rod(h+Y*.075f,h+Y*.136f,.193f,.189f,b.trim,7);
-        m.pod(h+P{-.159f,.067f,0},h+P{-.246f,.158f,0},.081f,.094f,b.trim,5);
-        for(float s:{-1.f,1.f}) {
-            const auto end=h+P{-.474f-.154f*p.move,.096f+.094f*std::sin(p.clock*5+s),.107f*s};
-            m.barb(h+P{-.196f,.116f,0},end,.067f,.058f,b.trim);
+        // Angled locks pulled over one ear. The shorter outer locks reveal
+        // the brass anchors immediately behind the shaved side.
+        const float side=p.parts.handed;
+        for(int i=-2;i<=2;++i) {
+            const float k=.5f*i;
+            const auto root=h+P{.067f,.189f-.058f*std::abs(k),.092f*k};
+            const auto tip=h+P{-.345f+.058f*std::abs(k),.243f-.103f*k*k,.088f*k+.122f*side};
+            m.barb(root,tip,.096f,.076f,i==0?aramid:soot);
+            if(i*side<0)m.line(mix(root,tip,.26f),mix(root,tip,.4f),.069f,copper);
+        }
+        for(int i=0;i<3;++i) {
+            const auto root=h+P{.051f-.07f*i,.101f,-.13f*side};
+            m.barb(root,root+P{-.063f,.108f-.013f*i,-.067f*side},.037f,.032f,brass,X);
         }
     } else {
         const bool split=p.parts.cuts==2;
@@ -278,34 +311,48 @@ void raiderRig(Sculpt& m,const Pose& p,const Bandit& b) {
             if(split) {
                 for(float s:{-1.f,1.f})
                     m.barb(root+Z*(.052f*s),tip+Z*(.138f*s)-Y*.059f,.077f,.066f,
-                           i==2?b.trim:b.coat,X);
+                           i==2?brass:s==p.parts.handed?rust:soot,X);
             } else {
-                m.barb(root,tip,.092f,.108f,i==1||i==4?b.coat:saffron,X);
-                if(i==2||i==5)m.line(mix(root,tip,.6f),tip,.023f,b.trim);
+                m.barb(root,tip,.092f,.108f,i==1||i==4?soot:aramid,X);
+                if(i==2||i==5)m.line(mix(root,tip,.56f),mix(root,tip,.78f),.033f,copper);
             }
         }
     }
     m.line(h+P{-.145f,.081f,-.109f},h+P{-.146f,.072f,.122f},.037f,steel);
     auto pauldron=b.shoulder(-1.f)+Y*.068f-r*.041f;
-    m.pod(pauldron-f*.211f,pauldron+f*.235f,.154f,.176f,enamel,6);
-    m.line(pauldron-f*.131f+Y*.094f,pauldron+f*.075f+Y*.131f,.041f,rescue);
+    m.pod(pauldron-f*.211f,pauldron+f*.235f,.154f,.176f,p.parts.cuts==1?rescue:rimSteel,6);
+    m.line(pauldron-f*.131f+Y*.094f,pauldron+f*.075f+Y*.131f,.041f,brass);
+    m.line(pauldron-f*.095f+Y*.102f-r*.079f,pauldron+f*.084f+Y*.111f-r*.079f,.022f,seal);
+    for(int i=0;i<2;++i){
+        const auto notch=pauldron+f*(.024f+.063f*i);
+        flap(m,notch+Y*.094f-r*.122f,notch+Y*.121f+r*.077f,
+             notch+Y*.114f+r*.084f+f*.032f,notch+Y*.087f-r*.128f+f*.028f,sulphur);
+    }
     m.barb(pauldron-r*.084f+Y*.027f,pauldron-r*.261f+Y*.227f-f*.051f,
            .078f,.069f,chrome);
     m.barb(pauldron-r*.069f-f*.093f,pauldron-r*.192f+Y*.122f-f*.231f,
            .059f,.065f,brass);
     m.pod(b.shoulder(1.f)-f*.121f,b.shoulder(1.f)+f*.159f,.103f,.13f,seal,5);
+    // Stripped ballistic insert riveted to the open left front of the coat.
+    const auto band=c+f*.232f-Y*.031f;
+    m.wedge(band+Y*.138f-r*.181f,band+Y*.136f-r*.044f,
+            band-Y*.164f+r*.21f,band-Y*.118f-r*.181f,.043f,oil,steel);
     const auto pack=c-f*.204f-Y*.175f;
     casing(m,pack-Y*.161f,pack+Y*.122f,.098f,.16f,p.parts.trim,.89f,f);
     m.line(pack-f*.09f-Y*.036f,pack-f*.093f+Y*.082f,.031f,danger);
-    const auto hitch=h+P{-.152f,-.129f,-.09f};
-    const float stream=p.move+.6f*b.a.fire;
-    for(float s:{-1.f,1.f}) {
-        auto mid=hitch+P{-.243f-.088f*stream,-.104f,s*.115f};
-        auto end=mid+P{-.315f-.125f*stream+.063f*s,-.24f+.118f*stream+.085f*std::sin(7*p.clock+s),
-                        s*.073f+.125f*std::sin(4.1f*p.clock)-.302f*b.a.follow};
-        flap(m,hitch-Z*.069f,hitch+Z*.067f,mid+Z*.095f,mid-Z*.075f,b.coat);
-        flap(m,mid-Z*.075f,mid+Z*.095f,end+Z*.041f,end-Z*.048f,b.coat);
-        flap(m,end-Z*.048f,end+Z*.041f,end+P{-.083f,-.067f,0},end+P{-.023f,-.031f,-.049f},sandcloth);
+    for(float sign:{-1.f,1.f}){
+        const auto lug=pack-f*.077f+r*(.098f*sign);
+        m.line(lug-Y*.071f,lug+Y*.094f,.029f,rimSteel);
+    }
+    // Braided feed from the stolen cell to the implant. Loose patches
+    // hang from the belt and swing with the hip, clear of both wrists.
+    m.hose(pack-f*.087f,h-X*.416f+Z*.18f,h-X*.247f-Z*.242f,
+           h+P{-.139f,.059f,-.095f},.026f,diesel,4);
+    for(float side:{-1.f,1.f}) {
+        const P hem=b.pelvis+r*(side*.196f);
+        const auto tail=hem-f*(.105f+.07f*p.move)-Y*(side>0?.282f:.386f)+r*(side*.119f);
+        flap(m,hem-f*.114f,hem+f*.091f,tail+f*.127f+Y*.098f,tail,side>0?canvas:rust);
+        flap(m,hem+f*.091f,hem+f*.156f,tail+f*.232f,tail+f*.127f+Y*.098f,side>0?rust:seal);
     }
 }
 

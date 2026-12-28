@@ -91,6 +91,78 @@ void eventsAndAuthority() {
     CHECK(sample.seed == 29 && sample.eventCount == 0 && sample.players[1].pos == s.players[1].pos);
 }
 
+void relayOutage() {
+    Map map = arena();
+    map.rooms[RoomCount-2] = {{20,35},12};
+    map.rooms.back() = {{35,35},12};
+    auto beamFrame = [](int tick) {
+        auto s = example(100 + tick);
+        s.depth = 8;
+        s.room = RoomCount-1;
+        s.remaining = 1;
+        s.grid.taken = 8;
+        s.grid.traceTicks = std::uint16_t(400 + tick);
+        s.hazardCount = 3;
+        // An untagged lookalike keeps its normal 50 ms horizon.
+        s.hazards[0] = {21,HazardKind::Beam,Element::Arc,{35,35},{35,20},{},relayBeamRadius,.1f,1.f,true};
+        auto& lane = s.hazards[1];
+        lane = s.hazards[0];
+        lane.id = 22;
+        lane.relayShot = true;
+        lane.phase = std::round(float(tick) * 16384.f / 60.f) / 16384.f;
+        s.hazards[2] = {23,HazardKind::Bolt,Element::Fire,{30,32},{38,32},{4,0},.2f,.2f,2.f,true};
+        return s;
+    };
+    for (int last = 0; last < 60; ++last) {
+        GuestView view;
+        auto host = beamFrame(last);
+        view.receive(host,1,0);
+        for (int tick = last; tick <= 75; ++tick) {
+            const auto shown = view.sample(map,tick == last ? 0.f : TickDt);
+            CHECK(shown.tick == host.tick && shown.grid.traceTicks == host.grid.traceTicks);
+            CHECK(shown.eventCount == 0 && !shown.grid.relays && shown.players[1].hp == 34);
+            CHECK(relayThreatened(shown,map,0) == (tick < 60));
+            CHECK(!relayThreatened(shown,map,1));
+            CHECK(shown.hazardCount == (tick < 60 ? 3 : 2));
+            CHECK(shown.hazards[0].id == 21 && shown.hazards[0].phase <= .15001f);
+            CHECK(shown.hazards[shown.hazardCount-1].id == 23);
+            if (tick < 60) {
+                const auto& lane = shown.hazards[1];
+                CHECK(lane.id == 22 && std::abs(lane.phase - tick * TickDt) < .0001f);
+                CHECK(lane.pos == host.hazards[1].pos && lane.to == host.hazards[1].to);
+            }
+        }
+        // A pre-impact packet can be newer than the last received snapshot.
+        // Its warning has already finished on this guest.
+        view.receive(beamFrame(59),1,0);
+        CHECK(view.sample(map,0).hazardCount == 2);
+        host.tick = 176;
+        host.hazardCount = 0;
+        host.grid.relays = last & 1;
+        host.eventCount = 1;
+        host.events[0].kind = host.grid.relays ? EventKind::Trigger : EventKind::Blast;
+        host.events[0].value = float(Reaction::Sever);
+        view.receive(host,1,0);
+        const auto result = view.sample(map,TickDt);
+        CHECK(result.grid.relays == host.grid.relays && result.eventCount == 1);
+        CHECK(result.events[0].kind == host.events[0].kind && !result.hazardCount);
+        view.receive(host,1,0);
+        CHECK(!view.sample(map,TickDt).eventCount);
+    }
+    // Variable-rate frames and a long stall cannot predict a cut or mask
+    // a fresh retry with a new ID.
+    GuestView view;
+    auto host = beamFrame(0);
+    view.receive(host,1,0);
+    view.sample(map,0);
+    CHECK(relayThreatened(view.sample(map,.35f),map,0));
+    CHECK(!relayThreatened(view.sample(map,2.f),map,0));
+    host.tick += 300;
+    host.hazards[1].id = 30;
+    view.receive(host,1,0);
+    CHECK(relayThreatened(view.sample(map,TickDt),map,0));
+}
+
 void localControl() {
     Map map = arena();
     GuestView view;
@@ -1188,6 +1260,7 @@ void combatTrace(Diver diver, int pingMs, int fps, bool alternate=false) {
 int main() {
     try {
         eventsAndAuthority();
+        relayOutage();
         localControl();
         identitiesAndClock();
         releaseAndDash();

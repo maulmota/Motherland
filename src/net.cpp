@@ -36,7 +36,7 @@ using Time = Clock::time_point;
 using Byte = std::uint8_t;
 using U32 = std::uint32_t;
 
-constexpr U32 Protocol = 0x4D4C000A; // "ML", wire revision. Gameplay source compatibility is checked separately.
+constexpr U32 Protocol = NetProtocol; // Gameplay source compatibility is checked separately.
 constexpr U32 GameplayBuild = static_cast<U32>(ML_GAME_BUILD);
 constexpr std::size_t PacketLimit = 16 * 1024;
 constexpr std::size_t HeaderBytes = 5;
@@ -52,7 +52,7 @@ constexpr int AllSlots = (1 << MaxPlayers) - 1;
 static_assert(MaxPlayers == 4 && boonCount <= 32);
 enum Channel : Byte { Control, Realtime, Impulse, ChannelCount };
 enum class Message : Byte { Hello, Welcome, Command, Snapshot, PackedSnapshot, Slice };
-enum Reason : U32 { Lost, Closed, Incompatible, BadKey, Full, Invalid, TimedOut, Overloaded, BadState, StillConnected };
+enum Reason : U32 { Lost, Closed, Incompatible, BadKey, Full, Invalid, TimedOut, Overloaded, BadState, StillConnected, SeatExpired };
 
 const char* describe(U32 reason) {
     switch (reason) {
@@ -64,6 +64,7 @@ const char* describe(U32 reason) {
     case TimedOut: return "No reply. Check the UDP port or try a different host.";
     case Overloaded: return "Too many commands. Try reconnecting";
     case BadState: return "The host could not encode game state";
+    case SeatExpired: return "Seat expired. Join again to start fresh";
     case StillConnected: return "Previous connection still active. Try again shortly";
     default: return "Connection lost. Rejoin the host";
     }
@@ -123,6 +124,13 @@ bool validHost(std::string_view name) {
 
 bool newer(U32 a, U32 b) {
     return a != b && a - b < 0x80000000u;
+}
+
+// A deal belongs to exactly one card or to the Ark confirmation.
+bool validDeal(const Input& input) {
+    static_assert(maxDeal < 8);
+    if (input.proceed) return input.choice < 0 && input.deal <= 1;
+    return !input.deal || (input.choice >= 0 && input.choice < redrawChoice && input.deal <= maxDeal);
 }
 
 struct Runtime {
@@ -246,6 +254,7 @@ struct Wire {
             for (unsigned shift = 0; shift <= 28; shift += 7) {
                 const U32 b = raw(0, 1);
                 if (shift == 28 && b > 15) { ok = false; return; }
+                if (shift && b == 0) { ok = false; return; } // Reject overlong encodings.
                 n |= (b & 127u) << shift;
                 if (!(b & 128u)) return;
             }
@@ -291,30 +300,75 @@ struct Wire {
     }
     void position(Vec2& v) { fixed(v.x, 128.0f); fixed(v.z, 128.0f); }
 
-    // The variant and two skill swaps share the original one-byte join field.
-    void loadout(bool& alternate, Byte& tune) {
-        int bits = int(alternate) | (int(tune) << 1);
-        range(bits, 0, 7);
+    // Bit three requests an existing seat only. Normal joins can start fresh.
+    void loadout(bool& alternate, Byte& tune, bool& resumeOnly) {
+        int bits = int(alternate) | (int(tune) << 1) | (int(resumeOnly) << 3);
+        range(bits, 0, 15);
         alternate = (bits & 1) != 0;
-        tune = static_cast<Byte>(bits >> 1);
+        tune = static_cast<Byte>((bits >> 1) & 3);
+        resumeOnly = (bits & 8) != 0;
+    }
+    // A guest can miss the prior payout packet, the actual fight or both.
+    // Keep that distinction in the original one-byte Welcome indication.
+    void admission(bool& resumed, MissedClears& missed) {
+        int bits = int(resumed) | (int(missed.current) << 1) | (int(missed.previous) << 2);
+        range(bits, 0, 7);
+        resumed = (bits & 1) != 0;
+        if (!resumed && bits) ok = false;
+        missed = {bool(bits & 2), bool(bits & 4)};
+    }
+    void upgrades(Player& p, U32 flags) {
+        const auto mod = flags & 3u;
+        p.fused = (flags & 4u) != 0;
+        if (mod == 3 || (!mod && p.fused)) { ok = false; return; }
+        p.mutation = mod ? diverMod(p.diver, mod == 2) : Mutation::None;
+        p.reactor = static_cast<Byte>((flags >> 3) & 3u);
+        p.pact = (flags & 32u) != 0;
+        if (flags & 64u) {
+            const auto supply = raw(U32(p.scrap) | (p.linkTicks ? 128u : 0u), 1);
+            p.scrap = static_cast<Byte>(supply & 127u);
+            if (!supply || p.scrap > 99) { ok = false; return; }
+            if (supply & 128u) range(p.linkTicks, 1, linkWindowTicks);
+        }
+        if (flags & 128u) {
+            if (!installed(p, Mutation::Scissor) && !installed(p, Mutation::Foundry) &&
+                !installed(p, Mutation::Recall)) { ok = false; return; }
+            range(p.pinTicks, 1, 65535);
+            position(p.pin);
+        }
     }
     void player(Player& p) {
-        flag(p.active);
+        // Codes 0, 1 and 2 mean stock, first and second for this diver.
+        // Bit two adds the other mod. Code 7 alone is the empty seat.
+        U32 build = 7u;
+        if (!reading && p.active) {
+            const auto mod = p.mutation == Mutation::None ? 0u :
+                             p.mutation == diverMod(p.diver, false) ? 1u :
+                             p.mutation == diverMod(p.diver, true) ? 2u : 3u;
+            if (mod == 3 || p.reactor > 3 || p.scrap > 99 ||
+                (!p.pinTicks && p.pin != Vec2{})) { ok = false; return; }
+            build = mod | (U32(p.fused) << 2) | (U32(p.reactor) << 3) | (U32(p.pact) << 5) |
+                    (p.scrap || p.linkTicks ? 64u : 0u) | (p.pinTicks ? 128u : 0u);
+        }
+        const auto upgradesByte = raw(build, 1);
+        p.active = upgradesByte != 7u;
         if (!p.active) return;
         // Keep the weapon, meter, variant and card state in one byte.
         // Validate before masking so an invalid host value never aliases a real kit.
+        bool preview = !p.choosing && p.retired != Boon::Count;
         if (reading) {
             const auto kit = raw(0, 1);
             p.diver = static_cast<Diver>(kit & 3u);
             p.charge = static_cast<Byte>((kit >> 2) & 3u);
             p.alternate = (kit & 16u) != 0;
-            if (kit & 96u) ok = false;
+            p.redrawn = (kit & 32u) != 0;
+            preview = (kit & 64u) != 0;
             p.choosing = (kit & 128u) != 0;
-            if (!validDiver(p.diver)) ok = false;
+            if (!validDiver(p.diver) || (preview && p.choosing)) ok = false;
         } else {
             if (!validDiver(p.diver) || p.charge > 3 || p.risk < -1 || p.risk > 5) { ok = false; return; }
             raw(static_cast<U32>(p.diver) | (U32(p.charge) << 2) | (U32(p.alternate) << 4) |
-                (U32(p.choosing) << 7), 1);
+                (U32(p.redrawn) << 5) | (U32(preview) << 6) | (U32(p.choosing) << 7), 1);
         }
         number(p.ultimate); // Rounding to 100 early would light the ready prompt before release.
         if (p.ultimate < 0 || p.ultimate > 100) ok = false;
@@ -354,13 +408,21 @@ struct Wire {
         if (effects & 64) fixed(p.tempo, 1024.f);
         if (effects & 128) id(p.focus);
         range(p.procMask, 0, 255);
+        upgrades(p, upgradesByte);
         if (p.trait < 0 || p.trait > 100 || p.shield < 0 || p.shield > 100 ||
             p.tempo < 0 || p.tempo > 10) ok = false;
         fixed(p.phase, 16384.0f); fixed(p.duration, 1024.0f); fixed(p.chain, 1024.0f);
         fixed(p.dashCd); fixed(p.castCd); fixed(p.invuln); fixed(p.hurt); fixed(p.revive);
         for (auto& choice : p.choices) range(choice, 0, boonCount - 1);
+        // A full rack reuses the offer's one-byte slot for the next expiry.
+        // It can never cost more than a pending hand, even with four seats.
+        if(p.choosing || preview)kind(p.retired, Boon::Count);
+        else if(reading)p.retired=Boon::Count;
         counter(p.level); counter(p.kills); fixed(p.reach);
         word(p.boons);
+        const int installed = std::popcount(p.boons);
+        if ((p.boons >> boonCount) || installed > imprintCapacity || preview != (installed == imprintCapacity)) ok = false;
+        if (preview && (p.retired >= Boon::Count || !(p.boons & (1u << unsigned(p.retired))))) ok = false;
         if (p.maxHp <= 0 || p.maxEnergy <= 0 || p.reach < 0 || p.reach > 32) ok = false;
     }
     void enemy(Enemy& e) {
@@ -469,17 +531,56 @@ struct Wire {
     }
     void hazard(Hazard& h) {
         id(h.id); kind(h.kind, HazardKind::Shockwave); kind(h.element, Element::Corruption);
-        int flags = (h.hostile ? 1 : 0) | (h.pos != h.to ? 2 : 0) | (h.vel != Vec2{} ? 4 : 0);
-        range(flags, 0, 7);
+        // Two different beams can round to exactly the same width and
+        // lifetime. Preserve authority over the highlighted lane explicitly.
+        if (!reading && h.relayShot && !isRelayBeam(h)) ok = false;
+        int flags = (h.hostile ? 1 : 0) | (h.pos != h.to ? 2 : 0) | (h.vel != Vec2{} ? 4 : 0) |
+                    (h.relayShot ? 8 : 0);
+        range(flags, 0, 15);
         h.hostile = (flags & 1) != 0;
+        h.relayShot = (flags & 8) != 0;
         position(h.pos);
         if (flags & 2) position(h.to);
         else h.to = h.pos;
         if (flags & 4) position(h.vel);
         fixed(h.radius); fixed(h.phase, 16384.0f); fixed(h.duration, 1024.0f);
     }
-    void event(Event& e) {
-        kind(e.kind, EventKind::Trigger); kind(e.element, Element::Corruption);
+    // Spawn effects often accompany an entire wave. Reference the enemy
+    // *in this frame* only when every non-positional cue field matches.
+    // A replay can outlive the actor or arrive after it has started moving.
+    // Keep the original fixed-point location in either case.
+    void event(Event& e, const State& s) {
+        constexpr U32 SpawnAtOffset = 64, SpawnAtRow = 128;
+        static_assert(unsigned(EventKind::Trigger) < SpawnAtOffset && MaxEnemies <= 128);
+        if (!reading && e.kind == EventKind::Spawn && e.element == Element::Corruption &&
+            e.slot == -1 && e.id && e.from == e.to && std::isfinite(e.from.x) && std::isfinite(e.from.z)) {
+            for (int i = 0; i < s.enemyCount; ++i) {
+                const auto& body = s.enemies[i];
+                if (body.id != e.id || e.value != float(body.kind) || std::signbit(e.value)) continue;
+                if (grid(e.from.x, 128.f) == grid(body.pos.x, 128.f) &&
+                    grid(e.from.z, 128.f) == grid(body.pos.z, 128.f)) {
+                    raw(SpawnAtRow + i, 1);
+                } else {
+                    raw(SpawnAtOffset, 1);
+                    raw(i, 1);
+                    displacement(e.from, body.pos);
+                }
+                return;
+            }
+        }
+        const auto code = raw(U32(e.kind), 1);
+        if (reading && (code >= SpawnAtRow || code == SpawnAtOffset)) {
+            const auto row = code == SpawnAtOffset ? raw(0, 1) : code - SpawnAtRow;
+            if (!ok || row >= U32(s.enemyCount)) { ok = false; return; }
+            const auto& body = s.enemies[row];
+            if (!body.id) { ok = false; return; }
+            e = {EventKind::Spawn, Element::Corruption, body.pos, body.pos, float(body.kind), -1, body.id};
+            if (code == SpawnAtOffset) { displacement(e.from, body.pos); e.to = e.from; }
+            return;
+        }
+        if (code > U32(EventKind::Trigger)) { ok = false; return; }
+        e.kind = static_cast<EventKind>(code);
+        kind(e.element, Element::Corruption);
         bool different = e.from != e.to;
         flag(different);
         position(e.from);
@@ -490,10 +591,108 @@ struct Wire {
         if (e.kind == EventKind::Rail && (e.slot < 0 || e.value < 0)) ok = false;
         if (e.kind == EventKind::Quake && (e.slot < 0 || e.value <= 0)) ok = false;
         if (e.kind == EventKind::Ultimate && (e.slot < 0 || e.value <= 0 || e.id >= 6u)) ok = false;
-        if (e.kind == EventKind::Trigger && (e.slot < 0 || e.value < 0 || e.value > 31 ||
+        if (e.kind == EventKind::Trigger && (e.slot < 0 || e.value < 0 || e.value >= float(Reaction::Count) ||
                                               std::trunc(e.value) != e.value)) ok = false;
     }
-    void state(State& s, const EnemyFrame* base) {
+    // Thirteen fixed bytes, plus one only while the crew signals a route.
+    // Trace and installed drives follow from these values, difficulty and seed.
+    void district(GridState& g) {
+        static_assert(RoomCount == 5 && driveCount < 8);
+        word(g.ticks);
+        if (reading) {
+            const auto sites = raw(0, 1);
+            g.taken = static_cast<Byte>(sites & 15u);
+            g.legacy = static_cast<Drive>((sites >> 4) & 7u);
+            g.raid = (sites & 128u) != 0;
+        }
+        // Validate before packing too. A high bit must never change another field.
+        if (g.taken > 15 || g.legacy > Drive::None) { ok = false; return; }
+        if (!reading) raw(U32(g.taken) | (U32(g.legacy) << 4) | (U32(g.raid) << 7), 1);
+        range(g.hold, 0, crewHoldTicks);
+        static_assert(MaxPlayers == 4);
+        bool hasCalls = g.calls != 0;
+        if (reading) {
+            const auto channel = raw(0, 1);
+            if (channel & 0xc0u) { ok = false; return; }
+            g.operatorSlot = static_cast<Byte>(channel & 7u);
+            g.relays = static_cast<Byte>((channel >> 3) & 3u);
+            hasCalls = (channel & 32u) != 0;
+        }
+        if (g.operatorSlot > MaxPlayers || g.relays > 3) { ok = false; return; }
+        if (!reading) raw(U32(g.operatorSlot) | (U32(g.relays) << 3) | (U32(hasCalls) << 5), 1);
+        if ((g.hold == 0) != (g.operatorSlot == 0)) ok = false;
+        range(g.choiceTicks, 0, 1800);
+        range(g.rallyTicks, 0, rallyDuration);
+        range(g.traceTicks, 0, maxTraceTicks);
+        g.calls = hasCalls ? static_cast<Byte>(raw(g.calls, 1)) : 0;
+        if (hasCalls && !g.calls) ok = false;
+    }
+    void overdrive(State& s, Byte roster) {
+        auto& street = s.street;
+        if (!reading && (s.bots > AllSlots || s.tyrant > Tyrant::Mimic ||
+                         s.grudge > 3 || s.vaultRoad > 4 || s.trophies > 63 ||
+                         street.kind > StreetKind::Hunter || street.phase > StreetPhase::Lost)) {
+            ok = false; return;
+        }
+        const auto seats = raw(U32(s.bots) | (U32(s.tyrant) << 4) | (U32(s.siege) << 7), 1);
+        s.bots = static_cast<Byte>(seats & AllSlots);
+        s.tyrant = static_cast<Tyrant>((seats >> 4) & 7u);
+        s.siege = (seats & 128u) != 0;
+        if (s.tyrant > Tyrant::Mimic || (s.bots & roster)) { ok = false; return; }
+        if (s.siege && (s.depth < 5 || s.depth % 4 != 1 || s.bossForm != BossForm::Guardian ||
+                        s.tyrant != expeditionTyrant(s.runSeed, s.depth, true))) { ok = false; return; }
+        for (int i = 0; i < MaxPlayers; ++i)
+            if ((s.bots & (1 << i)) && !s.players[i].active) { ok = false; return; }
+
+        // The two high bits introduce optional combat and run state.
+        // Trophies alone fit in one byte, even with a single hunter escape.
+        auto& order = s.focusOrder;
+        U32 progress = U32(s.trophies) | (U32(s.grudge) << 6) | (U32(s.vaultRoad) << 8);
+        int scene = int(street.kind) | (int(street.phase) << 3) |
+                    (order.target || order.owner || order.ticks ? 64 : 0) | (progress ? 128 : 0);
+        range(scene, 0, 255);
+        street.kind = static_cast<StreetKind>(scene & 7);
+        street.phase = static_cast<StreetPhase>((scene >> 3) & 7);
+        if (street.kind > StreetKind::Hunter || street.phase > StreetPhase::Lost) { ok = false; return; }
+        if (scene & 128) {
+            id(progress);
+            if (!progress || (progress >> 8) > 4) { ok = false; return; }
+            s.trophies = static_cast<Byte>(progress & 63u);
+            s.grudge = static_cast<Byte>((progress >> 6) & 3u);
+            s.vaultRoad = static_cast<Byte>(progress >> 8);
+        }
+        if (scene & 64) {
+            id(order.target);
+            range(order.owner, 1, MaxPlayers);
+            range(order.ticks, 1, focusTicks);
+            if (!ok || !order.target || s.phase != RunPhase::Combat ||
+                !(roster & (1 << (order.owner - 1))) || !s.players[order.owner - 1].active) {
+                ok = false; return;
+            }
+        }
+        if (street.kind == StreetKind::None) {
+            if (street.phase != StreetPhase::Quiet || street.ticks || street.goal || street.progress ||
+                street.target || street.pos != Vec2{} || street.to != Vec2{}) ok = false;
+            return;
+        }
+        if (street.phase == StreetPhase::Quiet) { ok = false; return; }
+        range(street.ticks, 1, 65535);
+        range(street.goal, 1, 65535);
+        range(street.progress, 0, 65535);
+        if (street.progress > street.goal ||
+            (street.phase == StreetPhase::Won && street.progress != street.goal)) ok = false;
+        id(street.target);
+        const bool marked = street.kind == StreetKind::Convoy || street.kind == StreetKind::Invasion ||
+                            street.kind == StreetKind::Hunter;
+        // Killing the convoy leaves ground cargo. Its collection window,
+        // delivery and timeout have no live actor. Results can also outlive
+        // the marked body, so only the pursuit itself needs an identity.
+        const bool pursuing = street.phase == StreetPhase::Warning ||
+                              (street.phase == StreetPhase::Active && street.kind != StreetKind::Convoy);
+        if (street.target ? !marked : marked && pursuing) ok = false;
+        position(street.pos); position(street.to);
+    }
+    void state(State& s, const EnemyFrame* base, Byte roster) {
         word(s.seed); word(s.runSeed); id(s.depth); word(s.tick); kind(s.phase, RunPhase::Defeat);
         if (!s.depth) ok = false;
         kind(s.difficulty, Difficulty::Cataclysm); kind(s.bossForm, BossForm::Obelisk);
@@ -505,23 +704,51 @@ struct Wire {
             if (!s.call.target) ok = false;
         } else s.call = {};
         range(s.room, 0, RoomCount - 1); range(s.wave, 0, 255);
+        district(s.grid);
+        if (s.grid.relays && (!blackoutContract(s) || (s.phase != RunPhase::Combat &&
+            s.phase != RunPhase::Victory && s.phase != RunPhase::Defeat))) ok = false;
+        if (!s.room && (s.grid.raid || s.grid.hold)) ok = false; // No site before room zero.
         range(s.remaining, 0, 65535); counter(s.kills); position(s.objective);
         for (auto& p : s.players) player(p);
+        overdrive(s, roster);
+        if (s.grid.calls) {
+            if (!siteOpen(s)) ok = false;
+            for (int i = 0; i < MaxPlayers; ++i) {
+                const auto call = roadCall(s.grid, i);
+                if (call > RoadCall::Direct || (call != RoadCall::Quiet &&
+                    (!s.players[i].active || (s.bots & (1 << i))))) ok = false;
+            }
+        }
+        // Only the complete player list distinguishes solo from crew progress.
+        if (ok && s.grid.hold && (s.grid.hold > terminalHoldTicks(s) ||
+                                  !s.players[s.grid.operatorSlot - 1].active ||
+                                  (s.bots & (1 << (s.grid.operatorSlot - 1))))) ok = false;
         range(s.enemyCount, 0, MaxEnemies);
         const int ticks = base ? static_cast<int>(std::min(s.tick - base->tick, 60u)) : 0;
         for (int i = 0; i < s.enemyCount; ++i) {
             if (base) enemyDelta(s.enemies[i], i, *base, ticks);
             else enemy(s.enemies[i]);
         }
+        // Validate after applying every delta, including row removal or reuse.
+        if (ok && s.focusOrder.target && std::none_of(s.enemies.begin(), s.enemies.begin() + s.enemyCount,
+            [&](const Enemy& e) { return e.id == s.focusOrder.target && e.hp > 0 && e.action != EnemyAction::Dead; }))
+            ok = false;
         range(s.hazardCount, 0, MaxHazards);
-        for (int i = 0; i < s.hazardCount; ++i) hazard(s.hazards[i]);
+        bool relaySeen = false;
+        for (int i = 0; i < s.hazardCount; ++i) {
+            auto& h = s.hazards[i];
+            hazard(h);
+            if (!h.relayShot) continue;
+            if (relaySeen || !isRelayBeam(h) || !beamCircuit(s) || !blackoutContract(s)) ok = false;
+            relaySeen = true;
+        }
         range(s.pickupCount, 0, MaxPickups);
         for (int i = 0; i < s.pickupCount; ++i) {
             auto& p = s.pickups[i];
             id(p.id); kind(p.kind, PickupKind::Cache); position(p.pos);
         }
         range(s.eventCount, 0, MaxEvents);
-        for (int i = 0; i < s.eventCount; ++i) event(s.events[i]);
+        for (int i = 0; i < s.eventCount; ++i) event(s.events[i], s);
     }
     void command(Input& input, bool& pulse) {
         fixed(input.move.x, 16384.0f); fixed(input.move.z, 16384.0f);
@@ -534,7 +761,16 @@ struct Wire {
         input.dash = (flags & 4) != 0; input.interact = (flags & 8) != 0;
         input.cycle = (flags & 16) != 0; pulse = (flags & 32) != 0;
         input.ultimate = (flags & 64) != 0; input.proceed = (flags & 128) != 0;
-        range(input.element, -1, 2); range(input.choice, -1, 5);
+        // Element, route edge and the deal share a byte, leaving room for
+        // all six recovery copies even with a five-byte offer serial.
+        int selection = (int(input.element) + 1) | (int(input.callRoute) << 2) | (int(input.deal) << 3);
+        range(selection, 0, 63);
+        input.element = static_cast<std::int8_t>((selection & 3) - 1);
+        input.callRoute = (selection & 4) != 0;
+        input.deal = static_cast<Byte>(selection >> 3);
+        range(input.choice, -1, redrawChoice);
+        if ((input.callRoute || input.proceed) && !pulse) ok = false;
+        if (!validDeal(input)) ok = false;
         if (lengthSq(input.move) > 1.0f) input.move = normalized(input.move);
     }
 };
@@ -604,11 +840,21 @@ bool choosing(const State& s, int seat) {
     return s.phase == RunPhase::Choice && s.players[seat].active && s.players[seat].choosing;
 }
 
+bool selectable(std::int8_t choice, bool redrawn) {
+    return choice >= 0 && (choice < redrawChoice || (choice == redrawChoice && !redrawn));
+}
+
+struct Pick {
+    std::int8_t choice{-1};
+    Byte deal{};
+};
+
 struct Offer {
     U32 serial{};
     int room{}, wave{};
     std::array<Boon, 3> cards{};
-    std::int8_t pending{-1};
+    bool redrawn{};
+    Pick pending{};
     bool committed{};
 
     bool update(const State& s, int seat, U32 nextSerial) {
@@ -617,14 +863,15 @@ struct Offer {
             *this = {};
             return true;
         }
-        const auto& choices = s.players[seat].choices;
-        if (serial && s.room == room && s.wave == wave && choices == cards) return false;
-        *this = {nextSerial, s.room, s.wave, choices};
+        // A redraw opens a new offer even if the roll reproduces the old hand.
+        const auto& p = s.players[seat];
+        if (serial && s.room == room && s.wave == wave && p.choices == cards && p.redrawn == redrawn) return false;
+        *this = {nextSerial, s.room, s.wave, p.choices, p.redrawn};
         return true;
     }
-    void select(U32 offered, std::int8_t choice) {
-        if (!serial || offered != serial || committed) return;
-        pending = choice;
+    void select(U32 offered, Pick pick) {
+        if (!serial || offered != serial || committed || !selectable(pick.choice, redrawn)) return;
+        pending = pick;
         committed = true;
     }
 };
@@ -652,20 +899,41 @@ struct Net::Impl {
     int slot{-1};
     bool dedicated{};
     int startParty{1};
-    Byte mask{}, vacated{}, resumed{};
+    Byte mask{}, vacated{}, droppedSeats{}, resumed{}, botSeats{};
     std::string key, status{"Offline"};
     Stats stats{};
     Time started{};
     std::shared_ptr<Resolution> resolver;
 
     // A claim never blocks an unrelated new guest. An empty token opts out.
-    struct Claim { GuestToken token{}; Time expires{}; Diver diver{}; bool alternate{}; Byte tune{}; };
+    struct Claim {
+        GuestToken token{};
+        Time expires{};
+        Diver diver{};
+        bool alternate{};
+        Byte tune{};
+        bool dropped{}, crossed{};
+        U32 leftTick{};
+        MissedClears missed{};
+    };
     std::array<Claim, MaxPlayers> claims{};
-    struct Ticket { ENetAddress address{}; std::string key; GuestToken token{}; Time expires{}; };
+    // Retain the last accepted invitation through failed attempts at other
+    // addresses. Only transport loss enables one-click recovery.
+    struct Ticket {
+        ENetAddress address{};
+        std::string key;
+        GuestToken token{};
+        Time expires{};
+        Diver diver{};
+        bool alternate{};
+        Byte tune{};
+        bool dropped{};
+    };
     Ticket ticket{};
     GuestToken joiningToken{};
     Diver requested{Diver::Vesper};
-    bool requestAlternate{}, returned{};
+    bool requestAlternate{}, returned{}, resumeOnly{};
+    MissedClears missed{};
     Byte requestTune{};
 
     // The same accepted snapshot serial confirms both enemy rows and effects.
@@ -673,6 +941,11 @@ struct Net::Impl {
     U32 epoch{1}, snapshotSeq{}, eventSerial{};
     U32 seed{}, runSeed{}, depth{}, tick{}, lastSentTick{};
     RunPhase phase{};
+    StreetPhase streetPhase{};
+    U32 streetTarget{};
+    FocusOrder focusOrder{};
+    Byte operatorSlot{}, relayMask{};
+    bool relayWarning{};
     bool published{}, urgent{};
     Time lastSent{};
     struct Cue { Event event; U32 tick; Time created; };
@@ -685,7 +958,8 @@ struct Net::Impl {
     State latest{};
     bool unread{};
     U32 commandSeq{}, ack{}, offered{};
-    std::int8_t pendingChoice{-1};
+    bool offerVisible{};
+    Pick pendingPick{};
     Input lastInput{};
     struct Backup { Input input{}; Time sent{}; bool pulse{}; };
     std::array<Backup, EdgeCopies> recent{};
@@ -718,7 +992,10 @@ struct Net::Impl {
     }
 
     void shutdown(Reason reason = Closed) {
-        if (mode == Mode::Guest) ticket.expires = Clock::now() + 60s;
+        if (mode == Mode::Guest) {
+            ticket.expires = Clock::now() + 60s;
+            ticket.dropped = reason == Lost;
+        }
         resolver.reset();
         if (endpoint) {
             for (std::size_t i = 0; i < endpoint->peerCount; ++i)
@@ -733,7 +1010,7 @@ struct Net::Impl {
         dedicated = false;
         startParty = 1;
         slot = -1;
-        mask = vacated = resumed = 0;
+        mask = vacated = droppedSeats = resumed = botSeats = 0;
         claims = {};
         joiningToken = {};
         port = 0;
@@ -770,6 +1047,7 @@ struct Net::Impl {
         if (ticket.expires > Clock::now() && ticket.address.host == address.host &&
             ticket.address.port == address.port && ticket.key == key) joiningToken = ticket.token;
         else {
+            if (resumeOnly) return fail(describe(SeatExpired));
             try { joiningToken = newToken(); }
             catch (...) { joiningToken = {}; } // Joining remains possible without resume.
         }
@@ -800,13 +1078,24 @@ struct Net::Impl {
         return true;
     }
 
-    void remove(Connection& c, bool remember = true) {
+    enum class Departure { Clean, Dropped, Rejected };
+    void remove(Connection& c, Departure reason) {
         if (c.slot >= 0) {
             const auto bit = static_cast<Byte>(1 << c.slot);
             // A replacement who left again before the simulation observed the
             // swap cannot reclaim the original occupant's progress.
-            if (!remember || ((vacated & bit) && !(resumed & bit))) claims[c.slot] = {};
-            else claims[c.slot].expires = Clock::now() + 60s;
+            auto& claim = claims[c.slot];
+            // An arrival that vanished before replacing a companion never
+            // owned the companion's build and cannot reserve that seat.
+            if (reason == Departure::Rejected || (botSeats & bit) || ((vacated & bit) && !(resumed & bit))) claim = {};
+            else {
+                claim.expires = Clock::now() + 60s;
+                claim.dropped = reason == Departure::Dropped;
+                claim.leftTick = tick;
+                claim.crossed = false;
+            }
+            if (claim.dropped && claim.token != GuestToken{}) droppedSeats |= bit;
+            else droppedSeats &= static_cast<Byte>(~bit);
             vacated |= bit;
             resumed &= static_cast<Byte>(~bit);
             mask &= static_cast<Byte>(~bit);
@@ -818,13 +1107,13 @@ struct Net::Impl {
     void reject(Connection& c, Reason reason) {
         ++stats.rejected;
         if (c.peer) enet_peer_disconnect(c.peer, reason);
-        remove(c, false);
+        remove(c, Departure::Rejected);
     }
 
     void transportLost(Connection& c) {
         // An outbound queue failure says nothing about the guest's eligibility.
         if (c.peer) enet_peer_disconnect(c.peer, Lost);
-        remove(c);
+        remove(c, Departure::Dropped);
     }
 
     void welcome(Connection& c, Wire& data) {
@@ -835,7 +1124,8 @@ struct Net::Impl {
         bool alternate{};
         Byte tune{};
         data.kind(selection, Diver::Sable);
-        data.loadout(alternate, tune);
+        bool requireSeat{};
+        data.loadout(alternate, tune, requireSeat);
         if (!data.ok) return reject(c, Invalid);
         const auto& bytes = data.source;
         const std::size_t length = bytes.size() - data.offset;
@@ -858,9 +1148,13 @@ struct Net::Impl {
                 returning = true;
                 break;
             }
-            // Use an empty seat before displacing the oldest outstanding claim.
-            if (chosen < 0 || claim.expires < claims[chosen].expires) chosen = i;
+            // Preserve human return claims first. Among equally available
+            // seats, spare a companion's accumulated kit if a seat is empty.
+            if (chosen < 0 || claim.expires < claims[chosen].expires ||
+                (claim.expires == claims[chosen].expires && (botSeats & (1 << chosen)) &&
+                 !(botSeats & (1 << i)))) chosen = i;
         }
+        if (requireSeat && !returning) return reject(c, SeatExpired);
         if (chosen < 0) return reject(c, Full);
         // Until the welcome can be queued, leave the previous occupant's
         // claim and its original expiry untouched, even on a replacement join.
@@ -871,7 +1165,8 @@ struct Net::Impl {
         if (dedicated) reply.range(startParty, 1, MaxPlayers);
         reply.range(chosen, firstGuest(), MaxPlayers - 1);
         reply.range(roster, 1, AllSlots);
-        reply.flag(returning);
+        auto unpaid = returning ? claims[chosen].missed : MissedClears{};
+        reply.admission(returning, unpaid);
         reply.word(epoch);
         reply.word(eventSerial); // Join from now, without replaying old kills.
         if (!sendPacket(c.peer, Control, reply)) return transportLost(c);
@@ -884,6 +1179,7 @@ struct Net::Impl {
             tune = claims[chosen].tune;
         }
         claims[chosen] = {token, {}, selection, alternate, tune};
+        claims[chosen].missed = unpaid; // Survives a second outage before first delivery.
         if (returning) resumed |= static_cast<Byte>(1 << chosen);
         mask = roster;
         enet_peer_timeout(c.peer, 16, 10000, 30000);
@@ -930,8 +1226,9 @@ struct Net::Impl {
         // Selection is idempotent, scoped to the epoch and offer. Never leave
         // a click inside the queue of aim-sensitive combat impulses.
         if (offer) {
-            c.offer.select(offer, command.choice);
+            c.offer.select(offer, {command.choice, command.deal});
             command.choice = -1;
+            command.deal = 0;
         }
         // Never apply a late reliable retransmission using a stale aim direction.
         if (channel == Impulse && published && tick - seenTick > 36) return;
@@ -963,7 +1260,7 @@ struct Net::Impl {
         const auto* base = frames.find(run, baseline);
         if (baseline && !base) return; // No partial state. The next stale ACK produces a keyframe.
         State s{};
-        data.state(s, base);
+        data.state(s, base, roster);
         U32 mine{};
         for (int i = firstGuest(); i < MaxPlayers; ++i) {
             if (!(roster & (1 << i)) || !choosing(s, i)) continue;
@@ -980,10 +1277,15 @@ struct Net::Impl {
         frames.save(run, serial, s, end);
         if (base) ++stats.deltaSnapshots;
         record(s, packed ? data.source.size() + HeaderBytes : packetSize, packetSize);
-        if (run != epoch || offered != mine) pendingChoice = -1;
+        if (run != epoch || offered != mine) {
+            pendingPick = {};
+            offerVisible = false; // Clicks before receive() still belong to the previous hand.
+        }
         offered = mine;
         if (run != epoch) {
             epoch = run;
+            // A crossing can beat the first restored result to this guest.
+            missed = {false, missed.current};
             returned = false;
             eventSerial = 0;
             commandSeq = 0;
@@ -1020,12 +1322,12 @@ struct Net::Impl {
             if (dedicated) data.range(startParty, 1, MaxPlayers);
             data.range(slot, firstGuest(), MaxPlayers - 1);
             data.range(mask, 1, AllSlots);
-            data.flag(returned);
+            data.admission(returned, missed);
             data.word(epoch); data.word(eventSerial);
             if (!data.done() || !validRoster(mask) || !epoch) { fail(describe(Invalid)); return; }
             mode = Mode::Guest;
             enet_peer_timeout(server, 16, 10000, 30000);
-            ticket = {server->address, key, joiningToken, Time::max()};
+            ticket = {server->address, key, joiningToken, Time::max(), requested, requestAlternate, requestTune};
             status = "Connected";
             return;
         }
@@ -1079,16 +1381,21 @@ struct Net::Impl {
                 hello.raw(GameplayBuild, 4);
                 for (auto& word : joiningToken) hello.word(word);
                 hello.kind(requested, Diver::Sable);
-                hello.loadout(requestAlternate, requestTune);
+                hello.loadout(requestAlternate, requestTune, resumeOnly);
                 hello.bytes.insert(hello.bytes.end(), key.begin(), key.end());
                 if (!sendPacket(server, Control, hello)) fail("Could not send invite");
                 else status = "Checking invite";
             }
             break;
         case ENET_EVENT_TYPE_DISCONNECT:
-            if (mode == Mode::Host) remove(c);
-            else if (opening() && event.data == Lost) fail(describe(TimedOut));
-            else fail(describe(event.data));
+            // ENet reports timeouts as zero. Net::close uses Closed.
+            if (mode == Mode::Host) remove(c, event.data == Lost ? Departure::Dropped : Departure::Clean);
+            else if (event.data == Lost) fail(describe(opening() ? TimedOut : Lost), Lost);
+            else {
+                if (opening() && resumeOnly && event.data != StillConnected && event.data != TimedOut)
+                    ticket.dropped = false;
+                fail(describe(event.data));
+            }
             break;
         case ENET_EVENT_TYPE_RECEIVE: {
             Wire data(*event.packet);
@@ -1119,7 +1426,7 @@ struct Net::Impl {
         ENetEvent event{};
         for (int i = 0; i < 256 && endpoint; ++i) {
             const int result = enet_host_service(endpoint, &event, 0);
-            if (result < 0) { fail(opening() ? describe(TimedOut) : "UDP socket error"); return; }
+            if (result < 0) { fail(opening() ? describe(TimedOut) : "UDP socket error", Lost); return; }
             if (!result) break;
             handle(event, now);
         }
@@ -1138,14 +1445,40 @@ struct Net::Impl {
 
     void publish(const State& s) {
         if (mode != Mode::Host) return;
+        // Welcome can precede the simulation's handoff. Wait for its first
+        // fresh frame before assigning any bot offer or snapshot to a guest.
+        if (s.bots & botSeats & mask) { urgent = true; return; }
+        // Ignore any blind button presses issued before the first human frame.
+        if (botSeats & mask)
+            for (auto& c : peers) if (c.slot >= 0 && (botSeats & (1 << c.slot))) c.commands = {};
+        urgent |= botSeats != s.bots;
+        botSeats = s.bots;
         const auto now = Clock::now();
         const bool reset = published && (s.seed != seed || s.runSeed != runSeed ||
                                          s.depth != depth || s.tick < tick);
         const bool changed = !published || reset || tick != s.tick || phase != s.phase;
+        // Carry a transport loss through exactly one genuine crossing. A
+        // restart, a skipped district or a clean departure ends the claim.
+        const bool crossing = reset && phase == RunPhase::Victory && s.phase == RunPhase::Combat &&
+                              !s.tick && !s.room && s.runSeed == runSeed && s.depth && s.depth-1 == depth &&
+                              s.seed == districtSeed(runSeed, s.depth);
+        for (int i = firstGuest(); i < MaxPlayers; ++i) {
+            auto& claim = claims[i];
+            if (s.bots & (1 << i)) { claim = {}; continue; }
+            if (reset) claim.missed = {false, crossing && claim.missed.current};
+            if ((mask & (1 << i)) || claim.expires == Time{}) continue;
+            if (phase != RunPhase::Victory && s.phase == RunPhase::Victory) claim.missed.current = true;
+            const U32 age = (reset ? tick : s.tick) - claim.leftTick;
+            if (now >= claim.expires || age >= guestReservationTicks ||
+                (reset && (!crossing || !claim.dropped || claim.crossed))) claim = {};
+            else if (reset) {
+                claim.crossed = true;
+                claim.leftTick = 0u - age; // Rebase the tick count, never the wall deadline.
+            }
+        }
         if (reset) {
             if (++epoch == 0) ++epoch; // zero denotes an offline endpoint
             resumed = 0;
-            for (int i = firstGuest(); i < MaxPlayers; ++i) if (!(mask & (1 << i))) claims[i] = {};
             eventSerial = 0;
             history.clear();
             added = 0;
@@ -1155,12 +1488,20 @@ struct Net::Impl {
         // results screen keeps its cheap 250 ms real-time heartbeat thereafter.
         const bool terminal = s.phase == RunPhase::Victory || s.phase == RunPhase::Defeat;
         const bool reliableResult = terminal && (!published || reset || s.phase != phase);
-        urgent |= !published || reset || s.phase != phase;
+        // Publish the dropped crate, retargeted gunner and resolution on
+        // the tick they occur, independently of the regular movement rate.
+        urgent |= !published || reset || s.phase != phase || s.street.phase != streetPhase ||
+                  s.street.target != streetTarget || focusOrder.target != s.focusOrder.target ||
+                  focusOrder.owner != s.focusOrder.owner || s.focusOrder.ticks > focusOrder.ticks;
+        streetPhase = s.street.phase;
+        streetTarget = s.street.target;
+        focusOrder = s.focusOrder;
         seed = s.seed;
         runSeed = s.runSeed;
         depth = s.depth;
         tick = s.tick;
         phase = s.phase;
+        operatorSlot = s.grid.operatorSlot;
         published = true;
         if (mask == (dedicated ? 0 : 1)) {
             history.clear();
@@ -1188,6 +1529,16 @@ struct Net::Impl {
             urgent |= c.offer.update(s, c.slot, nextSerial);
             offers[c.slot] = c.offer.serial;
         }
+        // A one-second counter should never wait behind the three-tick
+        // movement cadence. Prioritize both edges, including a missed shot.
+        bool warning = false;
+        if (beamCircuit(s) && blackoutLive(s)) {
+            if (s.hazardCount < 0 || s.hazardCount > MaxHazards) return encodeFailure();
+            warning = std::any_of(s.hazards.begin(), s.hazards.begin() + s.hazardCount, isRelayBeam);
+        }
+        urgent |= relayWarning != warning || relayMask != s.grid.relays;
+        relayWarning = warning;
+        relayMask = s.grid.relays;
         // A heartbeat only refreshes a paused world. A slow simulation frame
         // must not move the boundary of a three-tick combat snapshot.
         if (!urgent && tick - lastSentTick < 3 && (changed || now - lastSent < 250ms)) return;
@@ -1216,7 +1567,7 @@ struct Net::Impl {
             data.id(serial);
             data.range(roster, 1, AllSlots);
             for (int i = firstGuest(); i < MaxPlayers; ++i) if (roster & (1 << i)) data.id(consumed[i]);
-            data.state(copy, base);
+            data.state(copy, base, roster);
             for (auto& offer : offers) if (offer) data.id(offer);
             out.rawSize = data.bytes.size();
             if (data.done()) data.packSnapshot(coder.get());
@@ -1255,21 +1606,36 @@ struct Net::Impl {
                     const auto budget = (freshSlices + 1) * SlicePayload;
                     if (out.data.bytes.size() > budget) {
                         ++stats.trimmedReplays;
-                        // Compression is nonlinear. Target 80% of spare space
-                        // with one shorter suffix, then fall back to fresh only.
-                        const auto old = static_cast<std::size_t>(count - added);
-                        const int keep = static_cast<int>((budget - fresh) * old * 4 /
-                                                          ((out.data.bytes.size() - fresh) * 5));
-                        count = added;
+                        // Bound the extra packing work for each distinct ACK. Compression
+                        // depends on which cues repeat, so measure actual bytes and refine
+                        // between a fitting suffix and the shortest one that was too big.
+                        int low = 0, high = count - added;
+                        auto upper = out.data.bytes.size();
                         out = std::move(lean);
-                        if (keep > 0) {
+                        for (int attempt = 0; attempt < 3 && high - low > 1; ++attempt) {
+                            const auto lower = out.data.bytes.size();
+                            const auto room = budget - lower;
+                            // Stop near the limit. One extra packet is never worth it.
+                            if (low && room < 96) break;
+                            const auto span = static_cast<std::size_t>(high - low);
+                            int keep = low + std::max(1, static_cast<int>((room * span * 7) /
+                                                                           ((upper - lower) * 8)));
+                            // A cheap, repetitive prefix can hide a run of expensive new hits.
+                            // A full event with both endpoints and a five-byte ID takes 21 raw
+                            // bytes. Use that as a cautious probe after an overshoot.
+                            if (!low && attempt == 1) keep = std::min(keep, static_cast<int>(room / 21));
+                            if (!low && attempt == 2) keep = std::min(keep, high / 2);
                             auto subset = encode(base, added + keep);
                             if (!subset.data.done()) return encodeFailure();
                             if (subset.data.bytes.size() <= budget) {
-                                count += keep;
+                                low = keep;
                                 out = std::move(subset);
+                            } else {
+                                high = keep;
+                                upper = subset.data.bytes.size();
                             }
                         }
+                        count = added + low;
                     }
                 }
                 confirmed[used] = seen;
@@ -1297,17 +1663,26 @@ struct Net::Impl {
     void submit(Input command) {
         if (mode != Mode::Guest) return;
         if (!std::isfinite(command.move.x) || !std::isfinite(command.move.z) || !std::isfinite(command.aim)
-            || command.choice < -1 || command.choice > 5 || command.element < -1 || command.element > 2) {
+            || command.choice < -1 || command.choice > redrawChoice || command.element < -1 || command.element > 2
+            || !validDeal(command)) {
             ++stats.rejected;
             return;
         }
         if (lengthSq(command.move) > 1.0f) command.move = normalized(command.move);
         // Pin the first human click (or pilot decision) to the visible offer.
         // Even neutral inputs repeat it until the authority closes that offer.
-        const bool clicked = offered && pendingChoice < 0 && command.choice >= 0;
-        if (clicked) pendingChoice = command.choice;
-        command.choice = pendingChoice;
+        const bool clicked = offerVisible && pendingPick.choice < 0 && selectable(command.choice, latest.players[slot].redrawn);
+        if (clicked) pendingPick = {command.choice, command.deal};
+        command.choice = pendingPick.choice;
+        if (command.choice >= 0) {
+            command.deal = pendingPick.deal;
+            command.proceed = false;
+        } else if (!command.proceed) command.deal = 0; // No visible offer, no purchase.
+        // A held signal must not cycle again when another action pulses.
+        const bool routeDown = command.callRoute;
+        command.callRoute = routeDown && !lastInput.callRoute;
         bool pulse = command.cast || command.dash || command.cycle || command.ultimate || command.proceed ||
+                     command.callRoute ||
                      (command.element >= 0 && command.element != lastInput.element) ||
                      (command.attack && !lastInput.attack) ||
                      (command.interact && !lastInput.interact);
@@ -1315,8 +1690,12 @@ struct Net::Impl {
         ++commandSeq;
         data.word(epoch); data.word(commandSeq); data.word(latest.tick); data.word(snapshotSeq);
         data.command(command, pulse);
-        if (command.choice >= 0) data.id(offered);
-        command.choice = -1; // Card retries are never backed up as combat impulses.
+        if (command.choice >= 0) {
+            data.id(offered);
+            // Retried purchases never ride an unrelated combat impulse.
+            command.choice = -1;
+            command.deal = 0;
+        }
         // The reliable channel only carries the original. Repeating an edge on
         // six subsequent real-time frames often beats a full retransmit RTT.
         const bool queued = (!pulse && !clicked) || sendPacket(server, Impulse, data);
@@ -1328,12 +1707,13 @@ struct Net::Impl {
             data.command(prior.input, prior.pulse);
         }
         if (!queued || !sendPacket(server, Realtime, data)) {
-            fail("Cannot send player input");
+            fail("Cannot send player input", Lost);
             return;
         }
         std::move_backward(recent.begin(), recent.end() - 1, recent.end());
         recent[0] = {command, now, pulse};
         lastInput = command;
+        lastInput.callRoute = routeDown;
         enet_host_flush(endpoint);
     }
 };
@@ -1388,6 +1768,28 @@ bool Net::join(std::string_view address, std::uint16_t port, std::string_view ke
     return impl->resolve(name);
 }
 
+bool Net::canResume() const {
+    const auto& ticket = impl->ticket;
+    return impl->mode == Impl::Mode::Offline && ticket.dropped &&
+           ticket.expires > Clock::now() && ticket.token != GuestToken{};
+}
+
+bool Net::retry() {
+    if (!canResume()) return false;
+    auto next = std::make_unique<Impl>();
+    next->ticket = std::move(impl->ticket);
+    impl = std::move(next);
+    if (!impl->open(nullptr)) return false;
+    const auto& ticket = impl->ticket;
+    impl->requested = ticket.diver;
+    impl->requestAlternate = ticket.alternate;
+    impl->requestTune = ticket.tune;
+    impl->key = ticket.key;
+    impl->port = ticket.address.port;
+    impl->resumeOnly = true;
+    return impl->connect(ticket.address);
+}
+
 void Net::poll() { impl->poll(); }
 void Net::close() { impl->shutdown(); impl->status = "Offline"; }
 bool Net::hosting() const { return impl->mode == Impl::Mode::Host; }
@@ -1420,8 +1822,25 @@ PartyKits Net::alternates() const {
     }
     return result;
 }
+bool Net::awaitingResume() const {
+    if (!hosting()) return false;
+    const auto now = Clock::now();
+    for (int i = impl->firstGuest(); i < MaxPlayers; ++i) {
+        const auto& claim = impl->claims[i];
+        if (!(impl->mask & (1 << i)) && claim.dropped && claim.expires > now && claim.token != GuestToken{})
+            return true;
+    }
+    return false;
+}
 bool Net::resumed() const { return impl->mode == Impl::Mode::Guest && impl->returned; }
-Byte Net::takeVacated() { return std::exchange(impl->vacated, Byte{}); }
+MissedClears Net::missedClears() const {
+    return impl->mode == Impl::Mode::Guest ? impl->missed : MissedClears{};
+}
+Byte Net::takeVacated(Byte* dropped) {
+    if (dropped) *dropped = impl->droppedSeats;
+    impl->droppedSeats = 0;
+    return std::exchange(impl->vacated, Byte{});
+}
 Byte Net::takeResumed() { return std::exchange(impl->resumed, Byte{}); }
 std::uint16_t Net::port() const { return impl->port; }
 std::string_view Net::status() const { return impl->status; }
@@ -1451,11 +1870,21 @@ int Net::ping(int slot) const {
 }
 
 Input Net::input(int slot) {
-    if (hosting() && slot >= impl->firstGuest() && slot < MaxPlayers)
+    if (hosting() && slot >= impl->firstGuest() && slot < MaxPlayers && !(impl->botSeats & (1 << slot)))
         for (auto& c : impl->peers)
             if (c.slot == slot) {
                 auto command = c.commands.consume(Clock::now());
-                command.choice = std::exchange(c.offer.pending, std::int8_t{-1});
+                // A recovered attack carries old buttons. Keep its aim, but
+                // use the newest hold or release while operating a terminal.
+                // Outside a channel a queued salvage tap still counts.
+                if (impl->phase == RunPhase::Travel && (c.commands.held.interact || impl->operatorSlot == slot + 1))
+                    command.interact = c.commands.held.interact;
+                if (c.offer.pending.choice >= 0) {
+                    const auto pick = std::exchange(c.offer.pending, Pick{});
+                    command.proceed = false;
+                    command.choice = pick.choice;
+                    command.deal = pick.deal;
+                }
                 return command;
             }
     return {};
@@ -1467,6 +1896,7 @@ void Net::submit(const Input& input) { impl->submit(input); }
 bool Net::receive(State& result) {
     if (!impl->unread) return false;
     result = impl->latest;
+    impl->offerVisible = impl->offered != 0;
     impl->unread = false;
     return true;
 }

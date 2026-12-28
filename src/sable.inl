@@ -14,6 +14,7 @@ constexpr Mat bone=paint(0xede1c3);
 constexpr Mat chalkcloth=paint(0xe7d9ba,.174f,Surface::Cloth);
 constexpr Mat carbon=paint(0x17191f,.094f,Surface::Cloth);
 constexpr Mat smoke=paint(0x203743,.142f,Surface::Cloth);
+constexpr Livery survey=kit(0xa064f4,0xe7aeff,0x46287b,1,1,1,1,.03f);
 
 struct Aim {
     float run{}, sight{}, brace{}, kick{}, thrust{}, power{};
@@ -233,10 +234,50 @@ Rig solve(const Player& p,float time,float phase,bool full) {
 }
 
 
+// Route the two existing feed lines through the new fore-end hardware.
+// The wider Ambush manifold seats them outside the two low bores. All
+// fittings end behind the muzzle brakes, leaving the sight line clear.
+void feed(Geo& g,const Frame& q,const Player& p,float side,const Spectrum& e) {
+    const auto at=[&](float x,float y,float z){return q.at(x*side,y,z);};
+    if (p.mutation!=Mutation::Recall && p.mutation!=Mutation::Ricochet) {
+        if (p.alternate)
+            conduit(g,at(.107f,-.046f,.19f),at(.194f,-.12f,.246f),
+                    at(.267f,-.12f,.377f),at(.255f,-.083f,.521f),q.u,.016f,copper);
+        else
+            conduit(g,at(.107f,-.046f,.19f),at(.182f,-.121f,.252f),
+                    at(.178f,-.111f,.453f),at(.143f,-.04f,.58f),q.u,.011f,copper);
+        return;
+    }
+    const float root=p.alternate?.283f:.15f;
+    const float level=p.alternate?.031f:.044f;
+    const V lock=at(root,level,.668f);
+    box(g,q,lock,.16f,.136f,.16f,iron);
+    if (p.fused) twinKeys(g,lock+q.u*.075f,q.f,q.r,q.u);
+    if (p.mutation==Mutation::Recall) {
+        // A pair of bowed return cables. The front ferrule lights when
+        // the third shot is lodged and awaiting release.
+        const V socket=at(root,p.alternate?-.064f:.018f,1.21f);
+        conduit(g,lock,at(root+.393f,.09f,.491f),at(root+.393f,.108f,1.286f),
+                socket,q.u,.038f,paint(0xadcdc8,.28f,Surface::Metal));
+        box(g,q,socket,.112f,.108f,.091f,p.pinTicks?e.iris:brass);
+    } else {
+        // The deflectors sweep out and back. The inclined silver face
+        // and the dark return are visible from opposite sides of a roll.
+        const V axis=unit(q.r*side+q.u*.24f);
+        const Frame vane{lock,axis,q.f,cross(q.f,axis)};
+        billet(g,vane,{{-.034f,.012f},{.154f,-.077f},{.406f,-.134f},{.371f,-.012f},
+                       {.019f,.462f},{-.035f,.386f}},.041f,.012f,basalt,knife);
+        plate(g,vane,{{.02f,.183f},{.344f,-.088f},{.319f,-.002f},{.011f,.391f}},
+              -.038f*side,-.054f*side,paint(0xd6ddd8,.16f,Surface::Metal),.06f);
+        g.tube(vane.at(.032f,.422f,-.04f*side),vane.at(.363f,-.024f,-.04f*side),
+               .022f,.019f,e.core,6,false);
+    }
+}
+
 // Ambush keeps the shoulder and sight assembly. The centre bore seats on
 // the effects socket. Two lower barrels leave the sight line and the support
 // hand clear, with daylight between the three shields in the overhead view.
-void scatterRail(Geo& g,const Frame& q,float fire,int charge,const Spectrum& e,const Livery& crew) {
+void scatterRail(Geo& g,const Frame& q,float fire,const Player& p,const Spectrum& e,const Livery& crew) {
     constexpr Mat enamel=paint(0xe49238);
     constexpr Mat steel=paint(0x303b46,.043f,Surface::Metal);
     constexpr Mat bore=paint(0x06090f,0,Surface::Metal);
@@ -253,7 +294,7 @@ void scatterRail(Geo& g,const Frame& q,float fire,int charge,const Spectrum& e,c
     block(0,.117f,.595f,.203f,.028f,.186f,crew.mark);
     block(0,.133f,.598f,.103f,.013f,.138f,black);
     for(int n=0;n<3;n++)
-        block((n-1)*.028f,.142f,.598f,.016f,.007f,.094f,n<charge?e.core:patina);
+        block((n-1)*.028f,.142f,.598f,.016f,.007f,.094f,n<p.charge?e.core:patina);
     for(float side:{-1.f,1.f}) {
         const Frame cheek{q.at(.264f*side,0,0),q.f,q.u,q.r*-1.f};
         billet(g,cheek,{{.478f,-.112f},{.526f,-.185f},{.767f,-.205f},
@@ -284,8 +325,7 @@ void scatterRail(Geo& g,const Frame& q,float fire,int charge,const Spectrum& e,c
                          .024f,.009f,ivory,knife);
         for(float z:{.047f,-.016f})
             g.obox(shield.at(0,z,.025f),slope*.068f,q.f*(z>0?.026f:.011f),normal*.004f,crew.mark);
-        conduit(g,q.at(.107f*side,-.046f,.19f),q.at(.194f*side,-.12f,.246f),
-                q.at(.267f*side,-.12f,.377f),q.at(.255f*side,-.083f,.521f),q.u,.016f,copper);
+        feed(g,q,p,side,e);
     }
 
     // A single connected extrusion per barrel, including the bevel, recessed
@@ -429,7 +469,7 @@ void rail(Geo& g,const Rig& s,const Player& p,const Spectrum& e,const Livery& cr
             g.tube(at(side*.054f,.108f,t),at(side*.083f,.108f,t),.032f,.031f,copper,7);
     }
     if(p.alternate){
-        scatterRail(g,q,fire,p.charge,e,crew);
+        scatterRail(g,q,fire,p,e,crew);
         return;
     }
     // Split accelerator rails. Leave a gap through the fork so its shadow
@@ -464,9 +504,7 @@ void rail(Geo& g,const Rig& s,const Player& p,const Spectrum& e,const Livery& cr
         block(x,-.006f,muzzle-.009f,.077f,.045f,.018f,e.core);
         block(x*.56f,.01f,muzzle-.093f,.016f,.056f,.186f,e.peak);
         block(x,.069f,1.22f,.101f,.016f,.029f,crew.mark);
-        // Braided feed goes around the front hand, never through it.
-        conduit(g,at(.107f*side,-.046f,.19f),at(.182f*side,-.121f,.252f),
-                at(.178f*side,-.111f,.453f),at(.143f*side,-.04f,.58f),q.u,.011f,copper);
+        feed(g,q,p,side,e);
     }
 }
 
@@ -495,21 +533,23 @@ void mask(Geo& g,const Rig& s,const Spectrum& e,const Livery& crew) {
                     sn*(row>1?.017f:.028f),forward[row]+cs*depth[row]*pleat);
     };
     const V crown=h.at(-.051f,.226f,-.137f);
+    const Mat hood=crew.locator?signalIvory:chalkcloth;
     for(int row=0;row<5;row++){
         for(int k=0;k<16;k++){
             const auto a=point(row,k),b=point(row,k+1),d=point(row+1,k),f=point(row+1,k+1);
-            Mat m=row==0?smoke:row==1?canvas:chalkcloth;
+            Mat m=row==0?smoke:row==1?canvas:hood;
             if(k==5||k==6||k==12)m=row==0?crew.shade:crew.cloth;
-            if(k==9||k==2)m=row<2?basalt:tone(chalkcloth,.78f);
-            g.quad(a,d,f,b,m);
-            if(row==4)g.tri(d,f,crown,chalkcloth);
+            if(k==9||k==2)m=row<2?basalt:tone(hood,.78f);
+            const Mat welt=crew.locator && row==2 && m.surface==Surface::Unlit ? signalInk : m;
+            g.quad(a,d,f,b,welt,m,m,welt);
+            if(row==4)g.tri(d,f,crown,hood);
             if(row==2){
                 // The sleeve over the temple is sewn below the outer shell.
                 // A rolled welt follows the edge of the folded cloth.
                 const V lip=mix(a,h.p,-.066f)-h.u*.009f;
                 const V end=mix(b,h.p,-.066f)-h.u*.009f;
-                g.quad(lip,end,mix(b,f,.25f),mix(a,d,.25f),tone(m,.792f));
-                g.quad(a,lip,end,b,smoke);
+                g.quad(lip,end,mix(b,f,.25f),mix(a,d,.25f),crew.locator?signalInk:tone(m,.792f));
+                g.quad(a,lip,end,b,crew.locator?signalInk:smoke);
                 g.tube(lip,end,.004f,.004f,carbon,4,false);
             }
             if(k==5||k==7||k==12)g.tube(a,d,.005f,.004f,k==5?crew.hem:carbon,4,false);
@@ -632,7 +672,8 @@ void sleeves(Geo& g,const Rig& s,const Spectrum& e,const Livery& crew) {
         const Frame pad=along(shoulder,shoulder-elbow+c.u*.24f+outward*.084f,c.f);
         if(!i){
             loft(g,pad,{{-.172f,.112f,.1f},{-.106f,.143f,.13f,-.01f},
-                        {.006f,.142f,.141f},{.074f,.113f,.104f},{.093f,.074f,.075f}},ivory);
+                        {.006f,.142f,.141f},{.074f,.113f,.104f},{.093f,.074f,.075f}},
+                 crew.locator?signalIvory:ivory,crew.locator?&signalInk:nullptr);
             loft(g,pad,{{-.123f,.146f,.143f,0,0,-.009f},
                          {-.09f,.147f,.146f,0,0,-.009f}},crew.cloth);
             plate(g,pad,{{-.114f,-.118f},{.046f,-.136f},{.101f,-.024f},{.032f,.076f},
@@ -864,11 +905,7 @@ void wrap(Geo& g,const Rig& s,const Player& p,float time,const Spectrum& e,const
 Rig sablePose(const Player& p,float seconds,float phase,bool full) {
     return sable::solve(p,seconds,phase,full);
 }
-void sableDraw(Geo& g,const Rig& s,const Player& p,float seconds,const Livery& uniform) {
-    // Preserve the remote crew's colours on the shell, hood and liners.
-    // Sable wears violet on patrol when controlled by the local player.
-    constexpr Livery survey=kit(0xa064f4,0xe7aeff,0x46287b,1,1,1,1,.03f);
-    const Livery& crew=&uniform==&rescue[0]?survey:uniform;
+void sableDraw(Geo& g,const Rig& s,const Player& p,float seconds,const Livery& crew) {
     const auto e=energy(p,s,seconds);
     sable::bootsAndKnees(g,s,e,crew);
     sable::wrap(g,s,p,seconds,e,crew);

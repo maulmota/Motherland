@@ -594,9 +594,31 @@ constexpr const char* compactRiskText(int risk) {
     }
 }
 
-Rectangle control(const Canvas& c) { return {c.w*.5f-645,c.mid+232,1290,82}; }
+Rectangle control(const Canvas& c,float shift=0) { return {c.w*.5f-645+shift,c.mid+193,1290,68}; }
+Rectangle redrawControl(const Canvas& c,float shift=0) { return {c.w*.5f+391+shift,c.mid-439,254,67}; }
+
+std::string redrawTip(const Player& p,bool pending) {
+    if(pending)return "DEALING NEW HAND";
+    if(p.redrawn)return "NEXT DISTRICT";
+    const int restore=imprintPreview(p).restoreIndex;
+    return restore<0?"FREE   /   1 PER DISTRICT":format("CARD %d WON'T RETURN",restore+1);
+}
+void redrawButton(const Canvas& c,bool pad,const Player& p,bool pending,float shift) {
+    const auto r=redrawControl(c,shift);
+    const bool used=p.redrawn;
+    const bool hot=!used && !pending && !pad && CheckCollisionPointRec(c.mouse(),r);
+    const Color tone=used?silver:hot?ivory:amber;
+    c.box(r.x,r.y,r.width,r.height,tint(coal,.97f));
+    c.fadeH(r.x,r.y,r.width,r.height,tint(tone,hot?.24f:used?.06f:.12f),tint(tone,0));
+    c.box(r.x,r.y,4,r.height,tone);
+    if(!used && !pending)c.key(pad?"X":"F",r.x+32,r.y+21,tone);
+    const float center=r.x+r.width*.5f;
+    c.tag(pending?"REDRAWING...":used?"REDRAW USED":"REDRAW HAND",
+          center+(used || pending?0:22),r.y+21,23,tone,.7f,.5f,189);
+    c.tag(redrawTip(p,pending),center,r.y+49,19,used?silver:ivory,.4f,.5f,225);
+}
 void toggleBar(const Canvas& c,const UiFrame& f,const Player& p,bool pad,bool armed,const ImprintAtlas* atlas) {
-    const auto r=control(c);
+    const auto r=control(c,tradeShift(f));
     const bool set=p.risk>=0, hot=!set && !pad && CheckCollisionPointRec(c.mouse(),r);
     const float x=r.x,y=r.y+r.height*.5f;
     const Color button=set||armed?red:hot?ivory:silver;
@@ -706,76 +728,119 @@ void film(const Canvas& c,float cx,float y,float w,Color t,bool hot,float scale)
         c.diamond(cx+sign*111,cy-sign*30,3.7f,tint(t,.45f));
     }
 }
+// The host removes the outgoing imprint as it deals a hand. Until then
+// the listed link still works, even while another diver is choosing.
+std::string expiryDetail(const ImprintPreview& change,bool choosing,bool pending=false) {
+    if(change.outgoing==Boon::Count)return {};
+    if(change.partner==Boon::Count)return "Unlinked imprints expire first.";
+    const char* partner=boonName(change.partner);
+    if(!choosing)return format("All paired. Your link with %s will break.",partner);
+    if(change.restoreIndex>=0 && !pending)return format("Card %d restores the link with %s.",change.restoreIndex+1,partner);
+    return format("Link with %s lost.",partner);
+}
+void expiryNotice(const Canvas& c,const Player& p,float x,float y,bool pending=false) {
+    const auto change=imprintPreview(p);
+    if(change.outgoing==Boon::Count)return;
+    c.fadeH(x,y-21,511,69,tint(ink,.92f),tint(ink,0));
+    c.box(x,y-19,4,64,amber);
+    c.tag(p.choosing?"EXPIRED":"NEXT OUT",x+17,y,21,amber,1,0,108);
+    c.text(boonName(change.outgoing),x+142,y,25,ivory,.25f,0,false,292);
+    c.text(expiryDetail(change,p.choosing,pending),x+17,y+30,22,ivory,.1f,0,false,447);
+}
+std::string receipt(const Player& p,int seconds,bool pending=false) {
+    const auto change=imprintPreview(p);
+    std::string text=change.outgoing==Boon::Count?
+        format("Keep up to %d across districts. Unlinked imprints expire first.",imprintCapacity):
+        format("%s expired. ",boonName(change.outgoing))+expiryDetail(change,true,pending);
+    if(seconds>0) {
+        text+=format("   /   Card 1 installs safely in %d s.",seconds);
+        if(!p.redrawn && !pending)text+=" Redrawing won't pause it.";
+    }
+    return text;
+}
+std::string installedCount(const Player& p) {
+    return format("INSTALLED IMPRINTS    %d / %d",std::popcount(p.boons),imprintCapacity);
+}
 } // namespace imprint
+#include "deal_ui.inl"
+
+bool imprintRedraw(const Canvas& c,const UiFrame& f,const Controls& k) {
+    const auto* p=player(f);
+    return p && !p->redrawn && (IsKeyPressed(KEY_F) || k.x ||
+        (k.click && CheckCollisionPointRec(c.mouse(),imprint::redrawControl(c,tradeShift(f)))));
+}
 bool imprintToggle(const Canvas& c,const UiFrame& f,const Controls& k) {
     const auto* p=player(f);
     return p && p->risk<0 && (IsKeyPressed(KEY_R) || k.y ||
-        (k.click && CheckCollisionPointRec(c.mouse(),imprint::control(c))));
+        (k.click && CheckCollisionPointRec(c.mouse(),imprint::control(c,tradeShift(f)))));
 }
 
 void imprintScreen(const Canvas& c,const UiFrame& f,bool pad,bool redline,const ImprintAtlas* atlas=nullptr,
-                   int focus=0,float sweep=1) {
+                   int focus=0,float sweep=1,bool pending=false,std::uint8_t deal=0) {
     const auto* p=player(f);
     if(!p) return;
     const bool compact=c.s<.5f,armed=p->risk<0 && redline;
-    const float cx=c.w*.5f,y=c.mid;
+    const float shift=tradeShift(f),cx=c.w*.5f+shift,y=c.mid-27;
     c.box(0,0,c.w,c.h,tint(ink,.73f));
     c.fadeV(0,0,c.w,y-247,tint(ink,.75f),tint(ink,0));
-    c.fadeV(0,y+160,c.w,y-160,tint(ink,0),tint(ink,.93f));
-    const auto title=format("DISTRICT %02u    /    SECTOR %02d CLEARED",
+    c.fadeV(0,y+160,c.w,c.h-y-160,tint(ink,0),tint(ink,.93f));
+    const auto title=format("DISTRICT %02u  /  SECTOR %02d CLEARED",
                             static_cast<unsigned>(f.world.depth),roomOf(f.world)+1);
-    c.tag(title,cx,y-382,compact?26.f:22.f,amber,2,.5f);
-    c.text("Choose an imprint",cx,y-334,58,ivory,.65f,.5f);
-    const auto selected=p->choices[std::clamp(focus,0,2)];
-    if(const auto* pair=pairFor(selected)){
+    const float left=cx-645,top=c.mid-439;
+    c.tag(title,left,top+13,21,amber,.65f,0,340);
+    c.text("Choose an imprint",left,top+48,43,ivory,.4f,0,false,340);
+    const int index=std::clamp(focus,0,2);
+    const auto selected=p->choices[index];
+    if(const auto* pair=pairFor(selected); pair && !pending){
         const Boon other=pair->other(selected);
         const bool ready=has(*p,other);
-        const std::string first=std::string(ready?"LINK READY   /   ":"PAIR WITH   ")+capitals(boonName(other));
-        const float size=compact?24.f:21.f;
+        const bool restore=imprintPreview(*p).restoreIndex==index;
+        const std::string first=std::string(restore?"RESTORE LINK   /   ":ready?"LINK READY   /   ":"PAIR WITH   ")+capitals(boonName(other));
         const Color hue=ready?imprint::mint:amber;
-        const float left=c.measure(first,size,.55f,true),right=c.measure(pair->benefit,size+2,.18f);
-        const float x=cx-(left+right+40)*.5f;
-        c.tag(first,x,y-279,size,hue,.55f);
-        c.diamond(x+left+20,y-279,6,hue);
-        c.text(pair->benefit,x+left+40,y-279,size+2,ivory,.18f);
-    }else{
-        c.tag("IMPRINTS CARRY INTO THE NEXT DISTRICT",cx,y-279,compact?24.f:20.f,silver,1,.5f);
+        c.tag(first,left+588,top+17,22,hue,.55f,.5f,446);
+        c.text(pair->benefit,left+588,top+49,23,ivory,.1f,.5f,false,446);
     }
     if(f.career && !f.simulated){
         const auto& stats=profileFor(f);
         const auto diver=p->diver;
-        const float left=cx-637,right=cx+637;
-        drawInsignia(c,diver,stats.rank(diver),left+31,y-333,59);
-        c.tag(capitals(diverName(diver))+"   /   RANK "+std::to_string(stats.rank(diver)),
-              left+71,y-350,compact?23.f:19.f,silver,.55f,0,273);
-        c.tag(std::to_string(stats.earned(diver))+" / "+std::to_string(stats.nextGoal(diver))+" RENOWN",
-              left+71,y-319,compact?23.f:20.f,ivory,0,0,274);
-        c.box(left+71,y-298,219,3,tint(silver,.2f));
-        c.box(left+71,y-298,219*rankProgress(stats,diver),3,amber);
-        c.tag("RUN RENOWN",right,y-355,compact?23.f:19.f,silver,.45f,1);
-        const auto amount=std::to_string(p->renown);
-        const auto size=compact?41.f:36.f;
-        imprint::symbol(c,StatGlyph::Renown,right-c.measure(amount,size,.25f)-28,y-316,34,imprint::gold,atlas);
-        c.text(amount,right,y-316,size,imprint::gold,.25f,1);
+        const float x=left+838;
+        drawInsignia(c,diver,stats.rank(diver),x+14,top+15,31);
+        c.tag(capitals(diverName(diver))+"  /  "+std::to_string(stats.rank(diver)),
+              x+38,top+15,21,silver,.45f,0,141);
+        c.box(x+38,top+30,141,3,tint(silver,.2f));
+        c.box(x+38,top+30,141*rankProgress(stats,diver),3,amber);
+        imprint::symbol(c,StatGlyph::Renown,x+14,top+51,25,imprint::gold,atlas);
+        c.tag(std::to_string(p->renown)+" RENOWN",x+38,top+51,20,imprint::gold,.15f,0,141);
     }
+    imprint::redrawButton(c,pad,*p,pending,shift);
+    dealUi::draw(c,f,*p,pad,pending,deal);
     imprint::toggleBar(c,f,*p,pad,armed,atlas);
     if(armed && sweep<1.f) {
-        const auto r=imprint::control(c);
+        const auto r=imprint::control(c,shift);
         const float travel=std::max(0.f,sweep)*(r.width-142.f);
         c.fadeH(r.x+travel,r.y,142,r.height,tint(imprint::red,0),tint(imprint::red,.23f*(1.f-sweep)));
         c.box(r.x+travel+141,r.y,2,r.height,tint(ivory,.6f*(1.f-sweep)));
     }
-    const bool coop=f.multiplayer && roster(f.world)>1;
-    c.text(coop?"Imprints last through the next district. Card 1 installs without added risk after 30 seconds.":
-                "Your imprint lasts through the next district.",
-           cx,y+398,compact?27.f:23.f,coop?amber:silver,.15f,.5f,false,1280);
+    gridUi::preview(c,f.world,cx-645,c.mid+273);
+    const bool coop=f.multiplayer && humanCount(f.world)>1;
+    const auto leftSeconds=(int(f.world.grid.choiceTicks)+59)/60;
+    c.text(imprint::receipt(*p,coop?leftSeconds:0,pending),cx,c.mid+424,compact?27.f:23.f,
+           coop || p->retired<Boon::Count?amber:silver,.15f,.5f,false,1280);
     const char* hint=pad?(armed?"D-PAD   SELECT     A   ACCEPT RISK":"D-PAD   SELECT     A   INSTALL"):
         armed?"1 / 2 / 3   SELECT     ENTER OR CLICK TO ACCEPT RISK":"1 / 2 / 3   INSTALL     OR CLICK A CARD";
-    c.tag(hint,cx,y+355,compact?25.f:22.f,silver,1,.5f,1260);
+    if(!pending && deal && dealUi::offer(f.world,*p)==dealUi::Offer::Market &&
+       canTrade(deal,p->scrap,p->reactor,p->fused)) {
+        const auto& item=tradeSpec(deal);
+        const auto tone=dealUi::pigment(deal);
+        const std::string bind=armed?(pad?"A   ACCEPT RISK":"ENTER   ACCEPT RISK"):
+            pad?"A   INSTALL":"1 / 2 / 3   INSTALL";
+        c.tag(bind+"  +  "+capitals(item.name),cx-640,c.mid+391,23,tone,.6f,0,512);
+        c.text(item.hint,cx+640,c.mid+391,23,ivory,.1f,1,false,743);
+    } else c.tag(pending?"WAITING FOR NEW CARDS":hint,cx,c.mid+391,compact?25.f:22.f,silver,1,.5f,1260);
 }
 
 void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool pad,bool redline,
-                const ImprintAtlas* atlas=nullptr,float lift=0) {
+                const ImprintAtlas* atlas=nullptr,float lift=0,bool pending=false) {
     const auto* p=player(f);
     if(!p) return;
     const int index=choiceOf(row.id);
@@ -786,7 +851,8 @@ void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool pa
     const Color family=info.pigment;
     const bool compact=c.s<.5f, active=p->risk>=0, armed=redline && !active;
     const auto* pair=pairFor(b);
-    const bool ready=pair && has(*p,pair->other(b));
+    const bool ready=!pending && pair && has(*p,pair->other(b));
+    const bool restore=ready && imprintPreview(*p).restoreIndex==index;
     auto r=row.r;
     // Keep the button's lower edge and its logical hit rectangle fixed.
     r.y-=lift*8.f;r.height+=lift*8.f;
@@ -801,8 +867,8 @@ void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool pa
     c.shard(x+border,y+border,64,42,15,cap);
     c.tag(std::to_string(index+1),x+27,y+23,compact?32.f:26.f,hot?ink:ivory,0,.5f);
     if(ready){
-        c.shard(x+w-157,y+10,147,31,9,tint(imprint::mint,.17f));
-        c.tag("LINK READY",x+w-25,y+26,21,imprint::mint,.85f,1,119);
+        c.shard(x+w-150,y+10,140,31,9,restore?imprint::mint:tint(imprint::mint,.17f));
+        c.tag(restore?"RESTORE LINK":"LINK READY",x+w-84,y+26,21,restore?ink:imprint::mint,.65f,.5f,119);
     }else if(!compact) c.tag(info.type,x+w-20,y+26,19,family,1.7f,1,124);
     const float cy=y+5+66*scale,size=(115.f+5.f*lift)*scale;
     if(atlas && IsRenderTextureValid(atlas->sheet)) atlas->stamp(c,ImprintAtlas::region(int(b)),cx,cy,size,WHITE);
@@ -840,8 +906,8 @@ void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool pa
         c.box(x,y+h-49,w,49,amber);
         c.tag(armed?(pad?"A   INSTALL WITH RISK":"ENTER   INSTALL WITH RISK"):
                     (pad?"A   INSTALL":"ENTER   INSTALL"),cx,y+h-25,compact?26.f:22.f,ink,1.1f,.5f,w-26);
-    } else if(pair) {
-        c.tag(std::string(ready?"LINK WITH   ":"PAIR WITH   ")+capitals(boonName(pair->other(b))),cx,y+h-24,
+    } else if(pair && !pending) {
+        c.tag(std::string(restore?"RELINK WITH   ":ready?"LINK WITH   ":"PAIR WITH   ")+capitals(boonName(pair->other(b))),cx,y+h-24,
               compact?24.f:20.f,ready?imprint::mint:silver,.7f,.5f,w-28);
     }
 }
@@ -850,12 +916,19 @@ void boonChoice(const Canvas& c,const UiFrame& f,const Row& row,bool hot,bool pa
 // pair once. The map occupies the opposite third of the virtual canvas.
 void installedImprints(const Canvas& c,const UiFrame& f,const ImprintAtlas& atlas) {
     const auto* p=player(f);
-    if(!p || !p->boons)return;
+    if(!p)return;
     const float x=47;
-    float y=c.mid-158;
+    dealUi::survey(c,*p,x,c.mid-189);
+    if(!p->boons)return;
+    float y=c.mid-(p->pact?64:94);
     std::uint32_t shown=0;
-    c.fadeH(0,y-55,563,416,tint(ink,.94f),tint(ink,0));
-    c.tag("INSTALLED IMPRINTS",x,y-30,21,amber,1.1f);
+    constexpr float single=39,paired=58;
+    float height=36+single*std::popcount(p->boons);
+    for(const auto& pair:imprintPairs)if(pair.active(p->boons))height-=2*single-paired;
+    if(p->retired<Boon::Count)height+=65;
+    c.box(0,y-49,493,height,tint(ink,.83f));
+    c.fadeH(493,y-49,167,height,tint(ink,.83f),tint(ink,0));
+    c.tag(imprint::installedCount(*p),x,y-30,21,amber,1.1f);
     auto mark=[&](Boon b,float left){
         if(IsRenderTextureValid(atlas.sheet))atlas.stamp(c,ImprintAtlas::region(int(b)),left,y,35,WHITE);
         else c.icon(sigil(b),left,y,30,amber);
@@ -871,14 +944,15 @@ void installedImprints(const Canvas& c,const UiFrame& f,const ImprintAtlas& atla
             mark(other,x+55);
             c.text(std::string(boonName(b))+"  +  "+boonName(other),x+85,y-7,23,imprint::mint,.2f,0,false,334);
             c.text(pair.benefit,x+85,y+18,21,ivory,0,0,false,365);
-            y+=64;
+            y+=paired;
         }else{
             c.text(boonName(b),x+44,y,24,ivory,.2f,0,false,170);
             const auto& info=imprint::prints[i];
             const auto amount=b==Boon::Reclaim && p->risk==2 ? "+2" :
                               b==Boon::Aftershock && p->diver==Diver::Sable && p->alternate ? "27%" : info.amount;
             c.text(std::string(amount)+"  "+info.metric,x+230,y,20,silver,0,0,false,211);
-            y+=43;
+            y+=single;
         }
     }
+    imprint::expiryNotice(c,*p,x,y+2);
 }

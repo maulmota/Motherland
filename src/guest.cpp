@@ -332,14 +332,26 @@ struct GuestView::Impl {
         }
     }
 
-    void projectiles(State& out, const Map& map, const Window& w) const {
+    void projectiles(State& out, const Map& map, const Window& w, float elapsed) const {
+        const bool circuit = beamCircuit(out) && blackoutLive(out);
         for (int i = 0; i < out.hazardCount; ++i) {
             auto& h = out.hazards[i];
-            h.phase = phaseAt(h.phase, h.duration, std::min(age, .05f));
+            // Only the relay shot has a fixed, locked one-second countdown.
+            // Run out that warning even during silence. Late snapshots cannot
+            // rewind it, and unrelated projectiles keep their 50 ms horizon.
+            const bool relay = circuit && isRelayBeam(h);
+            h.phase = phaseAt(h.phase, h.duration, relay ? age : std::min(age, .05f));
             if (visible) {
                 const auto* old = keyed(displayed.hazards, displayed.hazardCount, h, i);
-                if (old) h.phase = std::max(h.phase, old->phase);
+                if (old) {
+                    const float prior = relay && isRelayBeam(*old)
+                        ? phaseAt(old->phase, old->duration, elapsed) : old->phase;
+                    h.phase = std::max(h.phase, prior);
+                }
             }
+            // A timer rounded down on the snapshot grid must end on the
+            // impact frame, not one draw after it.
+            if (relay && h.phase >= 1.f - 1.f/16384.f) h.phase = 1.f;
             if (h.kind != HazardKind::Bolt) continue;
             const auto* a = keyed(w.a.hazards, w.a.hazardCount, h, i);
             const auto* b = keyed(w.b.hazards, w.b.hazardCount, h, i);
@@ -519,7 +531,7 @@ struct GuestView::Impl {
                 if (mobile(p) && p.action!=Action::Dash)
                     p.pos=separateFromChoir(map,out,p.pos,13.5f*step);
             }
-            projectiles(out, map, w);
+            projectiles(out, map, w, elapsed);
             if (local >= 0) cues.finish(out,map,local,submitted);
         }
         displayTime += elapsed;
@@ -527,6 +539,15 @@ struct GuestView::Impl {
         commandAge = std::min(1.f, commandAge + elapsed);
         displayed = out;
         visible = true;
+        // Keep the completed phase in local history to reject late copies,
+        // but hide the lane from both the renderer and the dodge prompt.
+        // Relay bits, damage and events still come only from the host.
+        if (beamCircuit(out) && blackoutLive(out)) {
+            auto first = out.hazards.begin();
+            const auto end = std::remove_if(first, first + out.hazardCount,
+                [](const Hazard& h) { return h.phase >= 1.f && isRelayBeam(h); });
+            out.hazardCount = int(end - first);
+        }
         out.eventCount = eventCount;
         std::copy_n(events.begin(), eventCount, out.events.begin());
         eventCount = 0;

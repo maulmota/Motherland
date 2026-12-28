@@ -51,7 +51,7 @@ constexpr int cardRisk(const std::array<Boon,3>& hand,int index){
     return -1;
 }
 constexpr const char* riskName(int risk) {
-    constexpr const char* names[]{"Exposed","Drag","Drought","Blood Price","Backfire","Blackout"};
+    constexpr const char* names[]{"Exposed","Drag","Drought","Blood Price","Backfire","Brownout"};
     return unsigned(risk)<contractCount?names[risk]:"None";
 }
 constexpr const char* riskText(int risk) {
@@ -76,6 +76,14 @@ constexpr std::uint32_t sectorReward(std::uint32_t depth,bool boss,int risk,Diff
     const std::uint64_t base=boss?40u:15u;
     const auto value=base*renownPercent(depth,d);
     return std::uint32_t((value*(risk<0?2u:3u)+100u)/200u);
+}
+// All active divers share a raid reward, even if temporarily down. This
+// is bonus progress and does not spend or replace the regular sector reward.
+constexpr std::uint32_t raidReward(std::uint32_t depth,Difficulty d=Difficulty::Standard){
+    return (renownPercent(depth,d)+5u)/10u;
+}
+constexpr std::uint32_t blackoutReward(std::uint32_t depth,Difficulty d=Difficulty::Standard){
+    return depth && depth%4u==0 ? sectorReward(depth,true,-1,d) : 0u;
 }
 constexpr std::uint32_t bankReward(std::uint32_t bank,std::uint32_t reward){
     const auto cap=std::numeric_limits<std::uint32_t>::max();

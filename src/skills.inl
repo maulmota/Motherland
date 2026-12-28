@@ -67,6 +67,14 @@
         const float boost = has(p,Boon::HighVoltage) ? 1.45f : 1;
         const float damage = power ? (90.f+31.f*float(pressure))*boost
                                    : strikeDamage(slot,p.alternate ? 69.6f : 87.f);
+        const auto brace = pressure ? masteryMark(slot,centre) : 0u;
+        const int bat = mutationBat(slot,centre,pressure);
+        // Scrap carries this Rupture. Only the landing can emit its quake.
+        if (bat>=0) {
+            if (brace) masteryPress(slot,brace);
+            mutationRupture(slot,centre,pressure,bat);
+            return;
+        }
         event(EventKind::Quake,p.element,p.pos,centre,radius,slot,power ? 1+pressure : 0);
         bool struck = false;
         for (int i=0; i<s.enemyCount; ++i) {
@@ -84,6 +92,8 @@
             struck = true;
         }
         if (power) {
+            if(brace)masteryPress(slot,brace);
+            mutationRupture(slot,centre,pressure,bat);
             if (p.element==Element::Fire)
                 field(HazardKind::Fire,p.element,centre,centre,radius,3.f,8.f*boost,0,slot);
             if (p.element==Element::Corruption)
@@ -142,6 +152,7 @@
         }
         if (finisher && has(p,Boon::Aftershock))
             aftershock(slot,first>=0 ? s.enemies[first].pos : end,3.25f,strikeDamage(slot,49.f));
+        if (finisher) mutationScatter(slot,first,end,pellets);
     }
 
     void rail(int slot, bool power) {
@@ -176,6 +187,7 @@
         }
         if (finisher && has(p,Boon::Aftershock))
             aftershock(slot,first ? first->pos : target,3.25f,damage);
+        if (finisher) mutationRail(slot,trace);
     }
 
     void blade(int slot, float before) {
@@ -215,6 +227,7 @@
             const float life = e.hp;
             const int contact = s.eventCount;
             hit(i,slot,damage,p.element,p.pos,stun,hammer ? 5.f : finisher ? 8.f : 3.1f);
+            if(!hammer)masteryBlade(slot,i,contact);
             primaryContact(slot,i,damage);
             heal(p,0,finisher ? 7.5f : 5.0f);
             if (p.alternate && hammer && p.element!=Element::Fire && e.hp>0) ignite(i,slot,p.pos);
@@ -230,6 +243,7 @@
             }
             limitContacts(contact);
         }
+        if(!hammer && finisher)mutationBlade(slot,before);
         if(!hammer && finisher && p.phase>=end)cadence(slot);
         // Only actual blade contact records an element. Changing the switch
         // three times on a single cut, or missing a cut, earns no burst.
@@ -433,6 +447,7 @@
         const float distance = diverDashDistance(p.diver);
         event(EventKind::Dash,p.element,p.pos,map.move(p.pos,m.dashDir*distance),distance,slot);
         dashStart(slot);
+        mutationDash(slot);
         if (p.altMobility() && p.diver==Diver::Rook)
             field(HazardKind::Fire,Element::Fire,p.pos,p.pos,1.5f,1.8f,6.f,0,slot);
         if (p.altMobility() && p.diver==Diver::Sable && s.hazardCount<MaxHazards) {
@@ -491,7 +506,7 @@
         // Positive is a queued tap, zero is armed, negative waits for button
         // release. A hold across a refill can never spend a second meter.
         const bool pressed = input.ultimate && m.requestUltimate==0;
-        m.requestUltimate = pressed && p.ultimate>=100.f ? .43f : countdown(m.requestUltimate);
+        m.requestUltimate = pressed && p.ultimate>=100.f ? ultimateBuffer : countdown(m.requestUltimate);
         if (input.ultimate && m.requestUltimate==0) m.requestUltimate = -1.f;
         // A dash pressed during the active sweep survives to the first
         // recovery tick, including on the slower two-handed finisher.
@@ -560,6 +575,8 @@
             p.phase = advance(old,p.duration);
             const float travel = (squared(1-old)-squared(1-p.phase))*diverDashDistance(p.diver);
             p.pos = map.move(p.pos,m.dashDir*travel);
+            severRelay(slot,before,p.pos);
+            if(p.phase>=1.f)plantWire(slot);
             if(p.phase>=1.f && linked(p.boons,Boon::Slipmine))armMine(slot);
             if (hammer && p.altMobility() && old<.4f && p.phase>=.4f && dist(before,p.pos)>.01f)
                 field(HazardKind::Fire,Element::Fire,p.pos,p.pos,1.5f,1.8f,6.f,0,slot);
@@ -584,6 +601,7 @@
             const float release = diverCastPhase(p.diver);
             if (old<release && p.phase>=release) {
                 if (m.overdrive) {
+                    linkUltimate(slot);
                     ultimate(slot);
                     m.overdrive = false;
                     p.castingUltimate = false;

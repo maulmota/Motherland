@@ -1,6 +1,9 @@
 #include "fx.hpp"
 #include "hero.hpp"
 #include "monsters.hpp"
+#include "blacksite.inl"
+#include "relays.inl"
+#include "team_art.inl"
 
 #include <algorithm>
 #include <array>
@@ -180,12 +183,14 @@ struct Canvas {
         invSpine=1.f/std::max(.0001f,len2(spine));
         protection=strength;
     }
-    float overlap(P point) const {
-        if (protection<=0.f) return 0.f;
+    float clearance(P point,float inner,float outer) const {
         const P d=point-hip;
         const P nearest=d-spine*sat(dot3(d,spine)*invSpine);
         const float r2=len2(nearest)-sq(dot3(d,view));
-        return protection*(1.f-smooth((r2-sq(.47f))/(sq(1.36f)-sq(.47f))));
+        return smooth((r2-sq(inner))/(sq(outer)-sq(inner)));
+    }
+    float overlap(P point) const {
+        return protection<=0.f ? 0.f : protection*(1.f-clearance(point,.47f,1.36f));
     }
 
     void light(P p, Color c, float r, float intensity) {
@@ -1328,21 +1333,29 @@ void flameJet(Canvas& c, P root, P tip, float w, float time, float f, U key) {
             plasma(Ember.mote,3.18f,f),plasma(Ember.wake,.69f,0.f));
 }
 
-void firePool(Canvas& c, const Hazard& h) {
-    const float life=.32f+.68f*sat((1.f-h.phase)*7.f);
+void firePool(Canvas& c, const Hazard& h, bool reduced) {
+    // A fire jet can project across the face even when it is a metre
+    // behind the boots. Sample the vent and each plume in camera space
+    // before tessellating them. Never dim a hostile footprint.
+    const auto space=[&](P p) {
+        return !h.hostile && c.invSpine>0.f ? c.clearance(p,1.2f,1.96f) : 1.f;
+    };
+    const float heat=(.32f+.68f*sat((1.f-h.phase)*7.f))*
+                     (h.hostile ? 1.f : 1.f-.65f*smooth(h.phase*h.duration/.4f));
     const Furnace fire(lift(h.pos),h.radius);
     for (int i=0;i<fire.count;++i) {
         const P center=fire.vent(i),d=fire.axis(i),side=cross3(d,Up);
         const U key=hash32(fire.seed+U(i)*307U);
         const float arc=std::atan2(d.z,d.x);
         const float beat=.5f+.5f*std::sin(c.now*7.41f+float(i)*37.f);
+        const float life=heat*(.08f+.92f*space(center+Up*.61f));
         c.light(center+Up*.61f,Ember.rim,2.73f,(.96f+beat*.49f)*life);
         c.disc(center,.77f+.39f*beat,plasma(Ember.wake,.7f,life*.65f),
                plasma(Ember.rim,.16f,0.f),17);
         Random rnd{key};
         // Fractured line of embers suggests the affected area without a
         // translucent disk or the clean border reserved for enemy telegraphs.
-        for (int j=0;j<6;++j) {
+        for (int j=0;j<(reduced?3:6);++j) {
             const float angle=arc+rnd.range(-.42f,.42f);
             const P a=fire.center+radial(angle)*fire.radius;
             const float width=rnd.range(.011f,.031f);
@@ -1357,17 +1370,17 @@ void firePool(Canvas& c, const Hazard& h) {
                     plasma(Ember.rim,1.47f,life*.83f));
             c.strip(mid,end,width,.006f,plasma(Ember.mote,.83f,life*.69f),plasma(Ember.wake,.62f,0.f));
         }
-        const int vents=5+int(key%4U);
+        const int vents=reduced ? 2 : 5+int(key%4U);
         for (int j=0;j<vents;++j) {
             const U id=hash32(key+U(j)*973U);
             const float time=rnd.cycle(c.now,.93f,2.16f);
-            const float f=std::sin(Pi*time)*life;
             const P lean=side*rnd.range(-.72f,.69f);
             const P root=center+lean+d*rnd.range(-.41f,.23f);
             const float y=(.28f+1.51f*time)*rnd.range(.61f,1.39f);
             const float roll=std::sin(time*5.7f+arc+float(j)*.7f);
             const P drift=East*(.37f*time)+side*(.2f*roll);
             const P tip=root+Up*(y*.87f)+drift-d*(.09f*time);
+            const float f=std::sin(Pi*time)*heat*space(between(root,tip,.44f));
             const float w=rnd.range(.21f,.45f)*(.43f+.57f*f);
             flameJet(c,root,tip,w,time,f,id);
             if (j%2==0) {
@@ -1540,7 +1553,7 @@ void pool(Canvas& c, const Hazard& h) {
 }
 
 
-void drawHazard(Canvas& c, const Hazard& h, bool crowded) {
+void drawHazard(Canvas& c, const Hazard& h, bool crowded, bool reduced) {
     if (!std::isfinite(h.radius) || h.radius<=0.f) return;
     switch (h.kind) {
         case HazardKind::Slam:
@@ -1550,7 +1563,7 @@ void drawHazard(Canvas& c, const Hazard& h, bool crowded) {
         case HazardKind::Beam: beam(c,h); break;
         case HazardKind::Bolt: projectile(c,h); break;
         case HazardKind::Shockwave: wave(c,h); break;
-        case HazardKind::Fire: firePool(c,h); break;
+        case HazardKind::Fire: firePool(c,h,reduced && !h.hostile); break;
         case HazardKind::Pool:
         case HazardKind::Corruption: pool(c,h); break;
     }
@@ -1565,7 +1578,7 @@ bool meleeSocket(EnemyKind kind) {
     return kind==EnemyKind::Raider || kind==EnemyKind::Breaker || kind==EnemyKind::Warden;
 }
 
-void drawEnemyVfx(Canvas& c, const Enemy& e) {
+void drawEnemyVfx(Canvas& c, const Enemy& e, Tyrant tyrant) {
     if (e.action==EnemyAction::Dead) return;
     if (e.kind==EnemyKind::Elite) eliteAura(c,e);
     if (e.kind==EnemyKind::Hexer && e.action==EnemyAction::Windup) {
@@ -1574,7 +1587,7 @@ void drawEnemyVfx(Canvas& c, const Enemy& e) {
                e.pattern!=1 && e.action==EnemyAction::Windup) {
         huntCharge(c,e);
     } else if (hasMuzzle(e) && e.action==EnemyAction::Windup) {
-        const P muzzle=monsterMuzzle(e,c.now);
+        const P muzzle=monsterMuzzle(e,c.now,tyrant);
         const P origin=lift(e.pos), target=lift(e.target);
         const P aim=target-origin;
         const bool boss=e.kind==EnemyKind::Boss;
@@ -1628,7 +1641,7 @@ void drawEnemyVfx(Canvas& c, const Enemy& e) {
         // The blade heel, shield and lowest drum tooth brighten during the rush.
         // Their live slam discs remain the only measure of damaging area.
         const float f=smooth((e.phase-.5f)*2.f);
-        const P contact=monsterMuzzle(e,c.now);
+        const P contact=monsterMuzzle(e,c.now,tyrant);
         const float size=e.kind==EnemyKind::Breaker ? .38f : e.kind==EnemyKind::Warden ? .34f : .25f;
         if (e.kind==EnemyKind::Warden)
             c.streak(contact,contact+Up*.63f,.091f,plasma(Lane.core,2.33f,f),plasma(Lane.rim,.83f,0));
@@ -1636,7 +1649,7 @@ void drawEnemyVfx(Canvas& c, const Enemy& e) {
         c.halo(contact,size*.31f,plasma(Lane.core,3.13f,f));
     }
     if (e.burning<=0.f && e.corrupted<=0.f) return;
-    const float height=monsterHeight(e);
+    const float height=monsterHeight(e,tyrant);
     const float radius=std::max(.31f,e.radius);
     const P center=lift(e.pos);
     Random rnd{e.id+555U};
@@ -1795,7 +1808,7 @@ struct ChoirFall {
     P ground,contact,forward,away,shrine;
 
     bool active() const { return age<Duration; }
-    void begin(const Enemy& boss, const Burst& b, float seconds) {
+    void begin(const Enemy& boss, const Burst& b, float seconds, Tyrant tyrant) {
         key=b.key;
         age=0.f;
         col=energy(b.element);
@@ -1805,8 +1818,8 @@ struct ChoirFall {
         away=unit(ground-lift(boss.target),-forward);
         // Only the Guardian has a separate shrine behind its nozzle.
         // Sample the other rigs at the moving bore or eye before removal.
-        shrine=monsterMuzzle(boss,seconds);
-        if (boss.bossForm==BossForm::Guardian)
+        shrine=monsterMuzzle(boss,seconds,tyrant);
+        if (boss.bossForm==BossForm::Guardian && tyrant==Tyrant::None)
             shrine=shrine-forward*1.806f+Up*(.911f+.09f*float(boss.stage));
     }
 
@@ -2657,6 +2670,7 @@ const Enemy* findEnemy(const State& s, U id) {
     for (int i=0;i<s.enemyCount;++i) if (s.enemies[i].id==id) return &s.enemies[i];
     return nullptr;
 }
+#include "overdrive_fx.inl"
 } // namespace fx_detail
 
 using namespace fx_detail;
@@ -2705,16 +2719,33 @@ struct Fx::Impl {
     State frame{};
     std::array<Trail,MaxPlayers> trails{};
     Pool<Burst,96> bursts;
+    // A whole pack may die after the local weapon connects. Reserve the
+    // first direct contact of a dense volley independently of falling bodies.
+    Pool<Burst,3> leadHits;
+    bool leadTaken{};
+    overdrive_fx::Releases overdrive;
+    TeamArtRig teamArt;
     Pool<Burst,MaxPlayers*3> releases; // Preserve the weapon through a screenful of kills.
     std::array<UltimateFx,MaxPlayers> ultimates{};
     std::array<ReactionFx,MaxPlayers> passives{};
     Pool<ReactionFx,16> reactions;
+    // A cooldown reset can chain eight 160 ms slides in one fence lifetime.
+    // Neither a cleave nor a raid announcement can evict a live line.
+    Pool<drive::Fence,MaxPlayers*8> fences;
+    Pool<ReactionFx,MaxPlayers*4> driveHits;
+    // Each diver can have one counter in flight, independently of a
+    // simultaneous passive, stolen drive or chain of ordinary procs.
+    std::array<ReactionFx,MaxPlayers> counters{};
+    ReactionFx transfer,overload; // One raid and one district clock for the whole crew.
+    // Both cuts can arrive in the same batch, even from the same seat.
+    // The ID selects a tower, never a player or an enemy.
+    std::array<ReactionFx,2> relayCuts{};
     ChoirFall choir;
     Fragments particles;
     float time{}, impulse{}, pickupPressure{}, victoryAge{};
     int local{};
     U eventTick{};
-    bool valid{}, sent{};
+    bool valid{}, sent{}, carryingDrive{};
 
     // An event can be visible to several players. Attenuation keeps a remote
     // partner's chain kills from repeatedly kicking the local player's camera.
@@ -2744,6 +2775,7 @@ struct Fx::Impl {
         b.to=lift(event.to);
         b.hostile=!owned;
         float motor=0.f;
+        bool lead=false;
         // Only these effects need a body sample. A signature index, piston
         // tier or pickup number can coincide with the ID of a living boss.
         const bool entity=event.kind==EventKind::EnemyAttack || event.kind==EventKind::Hit ||
@@ -2751,7 +2783,7 @@ struct Fx::Impl {
                           event.kind==EventKind::Ignite || event.kind==EventKind::Corrupt ||
                           (event.kind==EventKind::Rail && event.id!=0);
         const Enemy* target=entity ? findEnemy(frame,event.id) : nullptr;
-        const float contact=target ? std::clamp(monsterHeight(*target)*.57f,.45f,2.1f) : .89f;
+        const float contact=target ? std::clamp(monsterHeight(*target,frame.tyrant)*.57f,.45f,2.1f) : .89f;
         const bool boss=target && target->kind==EnemyKind::Boss;
         if (!boss && crowd<1.f)
             b.emphasis=std::clamp(crowd*(.71f+.56f*noise(key+121U)),.27f,1.f);
@@ -2762,14 +2794,44 @@ struct Fx::Impl {
                 return 0;
             case EventKind::Trigger: {
                 // Never round a malformed wire value into another combat cue.
-                if (!owned || !(event.value>=0.f && event.value<=float(Reaction::Backfire)) ||
-                    std::trunc(event.value)!=event.value) return 0;
+                if (!owned || !(event.value>=0.f && event.value<float(Reaction::Count)) ||
+                    std::trunc(event.value)!=event.value ||
+                    !std::isfinite(lengthSq(event.from)+lengthSq(event.to))) return 0;
                 const Reaction kind=Reaction(U(event.value));
-                const bool aimed=kind==Reaction::LockOn || kind==Reaction::Execute || kind==Reaction::Block;
+                // Team art owns Link and Drone. Neither cue may occupy a
+                // legacy reaction slot or dim an unrelated release.
+                if (kind==Reaction::Link || kind==Reaction::Drone) return 0;
+                if (kind>=Reaction::Scissor && kind<=Reaction::Market) {
+                    overdrive.begin(frame,event,kind,key,time);
+                    return 0;
+                }
+                if (kind==Reaction::Wire) {
+                    fences.add()={b.from,b.to,slot};
+                    return 0;
+                }
+                const bool cut=kind==Reaction::Sever || kind==Reaction::Blackout;
+                if (cut && (!event.id || event.id>relayCuts.size() || relayCuts[event.id-1].active() ||
+                            lengthSq(event.to-event.from)>sq(float(MapSize)))) return 0;
+                const bool raid=kind==Reaction::RaidStart || kind==Reaction::DriveWon;
+                if (raid && event.id>=unsigned(driveCount)) return 0;
+                if (kind==Reaction::Overload && (!event.id || event.id>maxHeat)) return 0;
+                const bool aimed=kind==Reaction::Unhook || kind==Reaction::Sidestep ||
+                                 kind==Reaction::LockOn || kind==Reaction::Execute || kind==Reaction::Block ||
+                                 kind==Reaction::Graft || kind==Reaction::Lens || kind==Reaction::Hunter;
                 const Enemy* actor=aimed && event.id ? findEnemy(frame,event.id) : nullptr;
                 ReactionFx release{kind};
                 release.begin(event,frame.players[slot],trails[slot].live,actor,key,time);
-                if (release.passive()) passives[slot]=release;
+                if (raid) {
+                    transfer=release; // id is hardware, including Wire (zero)
+                    const auto& p=frame.players[slot];
+                    carryingDrive=kind==Reaction::DriveWon && p.active && p.action!=Action::Down &&
+                                  lengthSq(p.pos-event.to)<sq(1.5f);
+                }
+                else if (kind==Reaction::Overload) overload=release;
+                else if (kind>=Reaction::Unhook && kind<=Reaction::Sidestep) counters[slot]=release;
+                else if (cut) relayCuts[event.id-1]=release;
+                else if (kind>=Reaction::Mortar && kind<=Reaction::Vortex) driveHits.add()=release;
+                else if (release.passive()) passives[slot]=release;
                 else {
                     // The same proc can be reported by several contacts in a cleave.
                     for (const auto& other:reactions)
@@ -2863,15 +2925,17 @@ struct Fx::Impl {
                 b.from.y=.89f;
                 P direction=aim;
                 if (owned && target && lengthSq(event.from-frame.players[slot].pos)<.25f) {
-                    b.to=trails[slot].contact(b.to,target->radius,monsterHeight(*target),direction);
+                    b.to=trails[slot].contact(b.to,target->radius,monsterHeight(*target,frame.tyrant),direction);
                 }
                 b.from=b.to-direction;
                 if (boss && kill) {
-                    choir.begin(*target,b,time);
+                    choir.begin(*target,b,time,frame.tyrant);
                     shatter(particles,b.to,direction,col,24,1.1f,key,6);
                     motor=1.f;
                     break;
                 }
+                lead=localSource && !leadTaken && frame.enemyCount>=64 &&
+                    frame.players[slot].active && lengthSq(event.from-frame.players[slot].pos)<sq(.75f);
                 b.life=kill ? .47f : .286f;
                 b.scale=std::clamp(.59f+event.value*.006f,.66f,1.07f);
                 if (kill) b.scale*=1.22f;
@@ -2895,7 +2959,10 @@ struct Fx::Impl {
                 motor=localSource ? .63f*b.scale : .2f;
                 break;
             case EventKind::Chain:
-                if (owned) b.attacker=slot;
+                if (owned) {
+                    b.attacker=slot;
+                    for (int i=0;i<fences.count;++i) fences.records[i].trip(event);
+                }
                 b.life=.19f;
                 b.from.y=.91f;
                 b.to.y=contact;
@@ -2955,7 +3022,7 @@ struct Fx::Impl {
                     shatter(particles,b.from,Up,StaticBolt,8,.49f,key);
                     break;
                 }
-                b.from=monsterMuzzle(*target,time);
+                b.from=monsterMuzzle(*target,time,frame.tyrant);
                 if (meleeSocket(b.shooter)) {
                     const bool heavy=b.shooter==EnemyKind::Breaker || b.shooter==EnemyKind::Warden;
                     b.life=.107f;
@@ -2995,7 +3062,11 @@ struct Fx::Impl {
         }
         if (motor>0.f) impulse=std::max(impulse,sat(motor*shake));
         if (b.kind==EventKind::Quake || b.kind==EventKind::Rail) releases.add()=b;
-        else if (b.life>0.f) bursts.add()=b;
+        else if (lead) {
+            b.emphasis=std::max(.84f,b.emphasis);
+            leadHits.add()=b;
+            leadTaken=true;
+        } else if (b.life>0.f) bursts.add()=b;
         return woven ? 2 : 0;
     }
 
@@ -3004,6 +3075,16 @@ struct Fx::Impl {
         // presentation frame, a waiting host, or the end of the run.
         if (!valid) time=float(s.tick)*TickDt;
         time+=dt;
+        // A stolen chip can take half a second to arrive. Keep it above the
+        // departing operator. Freeze at the last good position if the seat
+        // goes away, changes hands or jumps. Combat contacts never follow.
+        if (carryingDrive && transfer.active()) {
+            const auto& before=frame.players[transfer.owner];
+            const auto& now=s.players[transfer.owner];
+            carryingDrive=now.active && now.action!=Action::Down && now.diver==before.diver &&
+                          lengthSq(now.pos-before.pos)<sq(diverDashDistance(now.diver)+1.f);
+            if (carryingDrive) transfer.center=lift(now.pos);
+        }
         frame=s;
         valid=true;
         local=std::clamp(localPlayer,0,MaxPlayers-1);
@@ -3029,8 +3110,29 @@ struct Fx::Impl {
         if (impulse<.0001f) impulse=0.f;
         const auto advance=[dt](Burst& b) { b.age+=dt; return b.age<b.life; };
         bursts.step(advance);
+        leadHits.step(advance);
+        leadTaken=false;
+        overdrive.advance(dt);
+        teamArt.advance(dt);
         releases.step(advance);
-        reactions.step([dt](ReactionFx& r) { r.age+=dt; return r.active(); });
+        const auto advanceReaction=[dt](auto& r) { r.age+=dt; return r.active(); };
+        reactions.step(advanceReaction);
+        fences.step(advanceReaction);
+        driveHits.step(advanceReaction);
+        if (transfer.active()) transfer.age+=dt;
+        if (overload.active()) overload.age+=dt;
+        for (auto& r:relayCuts) if (r.active()) r.age+=dt;
+        for (auto& r:counters) if (r.active()) {
+            r.age+=dt;
+            // Only the clip on Sable's retained sight moves. A late cue
+            // still opens at the reported point if the mark has gone away.
+            if (r.kind!=Reaction::Sidestep || !r.id || !r.active() || dt<=0.f) continue;
+            const auto& p=frame.players[r.owner];
+            if (!p.active || p.diver!=Diver::Sable || p.focus!=r.id) continue;
+            const auto* mark=findEnemy(frame,r.id);
+            if (mark && mark->hp>0.f && mark->action!=EnemyAction::Dead &&
+                len2(lift(mark->pos)-r.center)<sq(1.5f)) r.center=lift(mark->pos);
+        }
         for (auto& r:passives) if (r.active()) r.age+=dt;
         for (auto& u:ultimates) if (u.active()) u.age+=dt;
         if (choir.active()) choir.age+=dt;
@@ -3054,6 +3156,7 @@ struct Fx::Impl {
             for (int i=0;i<frame.eventCount;++i) {
                 const bool woven=weaveAt(frame,i);
                 const auto& e=frame.events[i];
+                teamArt.receive(e,time);
                 i+=trigger(e,i,woven,e.slot>=0 && e.slot<MaxPlayers ? crowd[e.slot] : 1.f);
             }
             eventTick=frame.tick;
@@ -3061,13 +3164,20 @@ struct Fx::Impl {
         }
     }
 
-    void draw(Canvas& c) const {
+    void draw(Canvas& c,bool high) const {
         if (!valid) return;
-        for (int i=0;i<frame.hazardCount;++i) drawHazard(c,frame.hazards[i],frame.hazardCount>24);
+        const auto& observer=frame.players[local];
+        const bool reduced=!high || frame.enemyCount>=64 || frame.hazardCount>24;
+        for (int i=0;i<frame.hazardCount;++i) {
+            const Hazard& h=frame.hazards[i];
+            if (h.kind==HazardKind::Fire && !h.hostile && observer.active && c.invSpine==0.f)
+                c.protect(heroSkeleton(observer,time),0.f);
+            drawHazard(c,h,frame.hazardCount>24,reduced);
+        }
         for (int i=0;i<frame.enemyCount;++i) {
             const auto& e=frame.enemies[i];
             if (e.action==EnemyAction::Idle && e.pattern>=0 && e.duration>0.f) emergence(c,e);
-            drawEnemyVfx(c,e);
+            drawEnemyVfx(c,e,frame.tyrant);
             if(frame.call.marks(e.id) && e.hp>0) {
                 // A broken line of pings over the operator remains distinct
                 // from the solid orange rings marking damaging ground.
@@ -3080,7 +3190,6 @@ struct Fx::Impl {
                 }
             }
         }
-        const auto& observer=frame.players[local];
         const float healthy=smooth((observer.hp/std::max(1.f,observer.maxHp)-.32f)/.38f);
         for (int i=0;i<frame.pickupCount;++i) {
             const Pickup& pickup=frame.pickups[i];
@@ -3120,28 +3229,42 @@ struct Fx::Impl {
             volley+=here*(1.f-smooth((u.age-.22f)/.36f));
         }
         const float excess=std::max(0.f,volley-1.f);
-        const auto attack=[&](int owner,auto drawEffect,bool ultimate=false) {
+        enum class Layer { Attack, Hardware, Signature, AreaBurst };
+        const auto attack=[&](int owner,auto drawEffect,Layer layer=Layer::Attack) {
             const auto vertex=c.glow.vertices.size(), light=c.lights.size();
             const auto mist=c.smoke ? c.smoke->vertices.size() : 0;
             drawEffect();
-            const bool own=owner==local, mask=(ultimate || own) && c.protection>0.f;
-            const float share=ultimate ? 1.f/(1.f+(own?.18f:2.13f)*excess) : 1.f;
+            const bool ultimate=layer==Layer::Signature;
+            const bool own=owner==local, areaBurst=layer==Layer::AreaBurst && observer.active;
+            const bool bot=!own && unsigned(owner)<MaxPlayers && (frame.bots&(1u<<owner));
+            const bool mask=areaBurst || ((layer!=Layer::Attack || own) && c.protection>0.f);
+            const float share=(bot?.4f:1.f)/(1.f+(ultimate?(own?.18f:2.13f)*excess:0.f));
+            const auto cover=[&](P point) {
+                return areaBurst ? 1.f-c.clearance(point,.94f,1.74f) : c.overlap(point);
+            };
             if (owner<0 || (!mask && (own || dim<=0.f) && share==1.f)) return;
             for (auto i=vertex;i<c.glow.vertices.size();++i) {
                 auto& v=c.glow.vertices[i];
-                if (mask) v.emission*=1.f-.94f*c.overlap(v.pos);
+                if (mask) {
+                    // Unlit surfaces have an emission floor. Fade the
+                    // filament itself completely where it crosses a suit.
+                    const float amount=cover(v.pos);
+                    if (layer==Layer::Hardware || areaBurst)
+                        v.color.a=static_cast<unsigned char>(v.color.a*(1.f-amount)+.5f);
+                    else v.emission*=1.f-.94f*amount;
+                }
                 if (!own) v.emission*=gain(v.pos);
                 v.emission*=share;
             }
             for (auto i=light;i<c.lights.size();++i) {
                 auto& l=c.lights[i];
-                if (mask) l.intensity*=1.f-.63f*c.overlap(l.pos);
+                if (mask) l.intensity*=1.f-(areaBurst?.91f:.63f)*cover(l.pos);
                 if (!own) l.intensity*=gain(l.pos);
                 l.intensity*=share;
             }
-            if (ultimate && c.smoke) for (auto i=mist;i<c.smoke->vertices.size();++i) {
+            if ((ultimate || areaBurst || bot) && c.smoke) for (auto i=mist;i<c.smoke->vertices.size();++i) {
                 auto& v=c.smoke->vertices[i];
-                const float keep=(1.f-.93f*c.overlap(v.pos))*(own?1.f:gain(v.pos))*share;
+                const float keep=(1.f-.93f*cover(v.pos))*(own?1.f:gain(v.pos))*share;
                 v.color.a=static_cast<unsigned char>(float(v.color.a)*keep+.5f);
             }
         };
@@ -3149,6 +3272,7 @@ struct Fx::Impl {
             const Player& p=frame.players[i];
             const auto& release=passives[i];
             if (release.active()) attack(i,[&] { release.draw(c,1.f); });
+            if (counters[i].active()) attack(i,[&] { counters[i].draw(c,i==local?1.f:.65f); });
             if (!p.active) continue;
             const bool attacking=trails[i].knots.count || p.action==Action::Cast || p.action==Action::Attack;
             attack(attacking?i:-1,[&] { drawTrail(c,trails[i],p); });
@@ -3164,17 +3288,47 @@ struct Fx::Impl {
         for (const auto& r:reactions) {
             attack(r.hostile() ? -1 : r.owner,[&] { r.draw(c,share); });
         }
+        const float driveShare=std::sqrt(4.f/float(std::max(4,driveHits.count+reactions.count)));
+        for (const auto& r:driveHits) attack(r.owner,[&] { r.draw(c,driveShare); });
+        if (transfer.active()) attack(transfer.owner,[&] { transfer.draw(c,1.f); });
+        if (overload.active()) overload.draw(c,1.f);
         for (const Burst& b:releases) attack(b.attacker,[&] { drawBurst(c,b); });
-        for (const Burst& b:bursts) attack(b.attacker,[&] { drawBurst(c,b); });
+        for (const Burst& b:bursts) {
+            // Both wide, friendly area releases can cover the local suit.
+            // Exclude the hostile telegraphs, single-target siphon and Arc.
+            const bool area=!b.hostile && (b.element==Element::Fire || b.element==Element::Corruption) &&
+                            (b.kind==EventKind::Cast || b.kind==EventKind::Blast);
+            if (area && observer.active && c.invSpine==0.f) c.protect(heroSkeleton(observer,time),0.f);
+            attack(b.attacker,[&] { drawBurst(c,b); },area?Layer::AreaBurst:Layer::Attack);
+        }
+        for (const Burst& b:leadHits) attack(b.attacker,[&] { drawBurst(c,b); });
         if (choir.active()) choir.draw(c,observer);
         for (const Fleck& v:particles) v.draw(c);
-        // A partner can cast directly across our suit. Only mask the new
-        // signature geometry, leaving ground hazards and other cues intact.
+        // A partner's line or signature can cross our suit. Keep the
+        // projected torso mask off the danger rims and ordinary hits.
+        if (overdrive.active(frame)) {
+            if (observer.active && observer.action!=Action::Down && c.protection<1.f)
+                c.protect(heroSkeleton(observer,time),1.f);
+            overdrive.draw(c,frame,local,high,[&](int owner,auto paint) {
+                attack(owner,paint,Layer::Hardware);
+            });
+        }
+        if (fences.count || relayCuts[0].active() || relayCuts[1].active()) {
+            if (observer.active && observer.action!=Action::Down && c.protection<1.f)
+                c.protect(heroSkeleton(observer,time),1.f);
+            const float wireShare=std::max(.55f,std::sqrt(4.f/float(std::max(4,fences.count))));
+            for (const auto& r:fences) attack(r.owner,[&] { r.draw(c,wireShare); },Layer::Hardware);
+            const float load=relayCuts[0].strength()+relayCuts[1].strength();
+            const float cutShare=std::max(.63f,driveShare)/std::sqrt(std::max(1.f,load));
+            for (const auto& r:relayCuts) if (r.active())
+                attack(r.owner,[&] { r.draw(c,cutShare); },Layer::Hardware);
+        }
         for (int i=0;i<MaxPlayers;++i) if (ultimates[i].active()) {
             if (observer.active && observer.action!=Action::Down && c.protection<1.f)
                 c.protect(heroSkeleton(observer,time),1.f);
-            attack(i,[&] { ultimates[i].draw(c); },true);
+            attack(i,[&] { ultimates[i].draw(c); },Layer::Signature);
         }
+        teamArt.draw(c.opaque,c.glow,c.lights,frame,time,local,high,c.view);
     }
 };
 
@@ -3189,10 +3343,10 @@ void Fx::update(const State& s, float dt, int localPlayer) {
         reset();
     impl->update(s,std::isfinite(dt) ? std::clamp(dt,0.f,2.f) : 0.f,localPlayer);
 }
-void Fx::draw(Geo& opaque, Geo& additive, std::vector<Light>& lights, Vector3 viewDir, Geo* smoke) const {
+void Fx::draw(Geo& opaque, Geo& additive, std::vector<Light>& lights, Vector3 viewDir, Geo* smoke, bool high) const {
     if (!impl) return;
     Canvas c(opaque,additive,lights,viewDir,impl->time,smoke);
-    impl->draw(c);
+    impl->draw(c,high);
 }
 float Fx::kick() const { return impl ? impl->impulse : 0.f; }
 

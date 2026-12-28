@@ -283,6 +283,9 @@ void subframeAndEnding(){
     ending.update(truth,TickDt);
     assert(!ending.hidden());
     truth.room=RoomCount-1;
+    truth.grid.raid=true;
+    for(int i=0;i<36;++i){ending.update(truth,TickDt);assert(!ending.hidden());}
+    truth.grid.raid=false;
     ending.update(truth,TickDt);assert(ending.hidden());
     truth.phase=RunPhase::Victory;
     for(int j=1;j<=70;j++){

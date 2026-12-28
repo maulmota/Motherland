@@ -583,6 +583,42 @@ void checkCrowd() {
     CHECK(view.visible(e));
 }
 
+// Check the readable front profile at rest and during pursuit. The eye line
+// and jaw must survive the crowd tint. Long shoulder streamers belong to
+// the hero, so no raider should carry a scarf or a pale band across the brow.
+void checkRaiderProfiles() {
+    const Enemy saved=actor;
+    actor={}; actor.kind=EnemyKind::Raider; actor.pattern=-1;
+    actor.hp=actor.maxHp=70;
+    Geo g;
+    for(unsigned id=1;id<=64;++id) {
+        actor.id=id;
+        actor.stride=.123f*id;
+        for(bool running:{false,true}) {
+            actor.action=running?EnemyAction::Chase:EnemyAction::Idle;
+            actor.vel=dir(0)*(running?3.f:0.f);
+            g.clear();
+            drawMonster(g,actor,2.52f,Theme::Salt,running?1.f:0.f);
+            CHECK(g.vertices.size()<=3*triangleLimits[unsigned(actor.kind)]);
+            bool skin=false,jaw=false,eyes=false;
+            for(const auto& v:g.vertices) {
+                const auto p=v.pos;
+                if(p.y<1.48f)continue;
+                if(Surface(v.surface)==Surface::Cloth) {
+                    CHECK(p.x>-.47f);
+                    CHECK(p.y<1.69f || v.color.g<166 || v.color.b<123);
+                }
+                skin|=Surface(v.surface)==Surface::Skin && p.y>1.62f;
+                jaw|=Surface(v.surface)==Surface::Metal && std::abs(p.z)<.12f &&
+                     p.x>.43f && v.color.r<80 && v.color.g<90;
+                eyes|=v.emission>1.95f && p.x>.33f && p.y>1.55f;
+            }
+            CHECK(skin && jaw && eyes);
+        }
+    }
+    actor=saved;
+}
+
 // Fill the complete authority roster with humanoids. Check each submesh as
 // well as the combined pass so a cheap outfit cannot hide a runaway variant.
 void checkCrew() {
@@ -835,6 +871,7 @@ int main(int argc,char** argv) {
     }
     checkCrowns();
     checkAffixes();
+    checkRaiderProfiles();
     checkCrew();
     checkCrowd();
     actor={}; actor.kind=EnemyKind::Hound; actor.id=11;

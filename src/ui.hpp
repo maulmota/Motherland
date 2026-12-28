@@ -11,8 +11,9 @@
 namespace ml {
 
 class Career;
+class ExpeditionRecords;
 enum class UiScreen { Title, Host, Join, Playing, Pause, Gallery };
-enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed };
+enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed, Rejoin };
 
 // Use the same world anchor for the health strip and floating impact amount.
 constexpr float healthBarY(EnemyKind kind){
@@ -51,6 +52,8 @@ struct UiFrame {
     std::uint8_t unlockedSwaps{};
     bool simulated{};
     bool motion{true};              // Follow the same F3 setting as the camera.
+    bool canRejoin{}, rejoining{};   // Keep a dedicated clear visible during return.
+    const ExpeditionRecords* records{}; // Local personal bests and completed Blackout pairs.
 };
 
 struct UiCommand {
@@ -65,6 +68,9 @@ struct UiCommand {
     std::uint8_t tune{};
     int theme{-1};                 // Applies to a random opener only.
     Difficulty difficulty{Difficulty::Standard};
+    int bots{};                    // Requested AI allies for Solo or Host. Guests take priority.
+    std::uint8_t deal{};           // Draft selection or the optional assault on Proceed.
+    bool otherCompanion{};         // One AI only. Select the second complementary diver.
 };
 
 // Construct and destroy while the window/context is live. Load from assetRoot/fonts/.
@@ -86,6 +92,7 @@ public:
 
     UiScreen screen{UiScreen::Title};
     UiCommand update(const UiFrame&);
+    void events(const State&);
     void draw(const UiFrame&);
     bool capturesInput(const UiFrame&) const;
     void setDiver(Diver);

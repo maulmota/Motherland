@@ -1,4 +1,5 @@
 #include "dedicated.hpp"
+#include "route_report.hpp"
 #include "lan.hpp"
 #include <charconv>
 #include <csignal>
@@ -28,7 +29,8 @@ constexpr std::string_view help=R"(Motherland private host
   --port N        UDP port, default 42963. Use 0 to choose a free port
   --seed N        Reproduce a district layout (unsigned 32-bit integer)
   --difficulty D  story, standard (default), onslaught, cataclysm
-  --party N       Wait for 1 to 4 players before movement starts combat
+  --party N       Wait for 1 to 4 humans before movement starts combat
+  --bots N        Add 0 to 3 AI allies in unclaimed seats
   --key-stdin     Read the invitation key from standard input without logging it
   --seconds N     Stop after N seconds (1 to 86400, default 10800)
   --report PATH   Write a new JSON report without keys or addresses
@@ -39,7 +41,7 @@ Use a trusted network. Direct invites are unencrypted. One run per launch.
 
 struct Settings {
     bool listen{},local{},fromInput{},seeded{};
-    unsigned port=DefaultNetPort,party=1,seconds=10800,seed{};
+    unsigned port=DefaultNetPort,party=1,bots=0,seconds=10800,seed{};
     std::string report;
     Difficulty difficulty{Difficulty::Standard};
     Settings(int argc,char** argv){
@@ -64,6 +66,7 @@ struct Settings {
                 if(!parseDifficulty(next(),difficulty))throw std::invalid_argument("Invalid difficulty. See --help.");
             }
             else if(arg=="--party")party=read(1,MaxPlayers);
+            else if(arg=="--bots")bots=read(0,MaxPlayers-1);
             else if(arg=="--seed"){seed=read(0,0xffffffffu);seeded=true;}
             else if(arg=="--seconds")seconds=read(1,86400);
             else if(arg=="--key-stdin")fromInput=true;
@@ -110,7 +113,8 @@ int serve(const Settings& o){
         if(!file)throw std::runtime_error("Choose a new report path in a writable directory.");
     }
     const auto before=Clock::now();
-    DedicatedRun run(net,map,before,o.difficulty);
+    DedicatedRun run(net,map,before,o.difficulty,int(o.bots));
+    RouteReport history{};
     std::cout<<"Motherland | private host | compatibility "<<std::hex<<unsigned(ML_GAME_BUILD)<<std::dec
         <<"\nSeed "<<o.seed<<" | "<<difficultyName(o.difficulty)<<" | wait for "<<o.party<<" | UDP "<<net.port()
         <<(o.local?" | loopback only":" | listening")<<'\n';
@@ -140,6 +144,7 @@ int serve(const Settings& o){
         next+=period;
         const bool running=run.started(),ended=run.ended();
         const auto status=run.tick(now);
+        if(file)history.record(run.state());
         const int count=std::popcount(net.roster());
         if(count!=priorCount){
             std::cout<<count<<" of 4 connected\n"<<std::flush;
@@ -159,6 +164,9 @@ int serve(const Settings& o){
         const int n=std::fprintf(file.get(),
             "{\n  \"compatibility\": %u, \"reason\": \"%s\", \"seed\": %u, \"runSeed\": %u, \"depth\": %u,\n"
             "  \"difficulty\": %d, \"bossForm\": %d, \"peakLiving\": %d,\n"
+            "  \"sites\": %u, \"heat\": %d, \"relays\": %u, \"blackout\": %d, \"drives\": %u,\n"
+            "  \"inRaid\": %d, \"legacy\": %d, \"activeTicks\": %u,\n"
+            "  \"siteHistory\": %s, \"blackoutHistory\": %s,\n"
             "  \"contactsHeld\": %u, \"lateDodges\": %u,\n"
             "  \"deltaSnapshots\": %llu, \"protectedSnapshots\": %llu, \"repairBytes\": %llu,\n"
             "  \"phase\": %d, \"room\": %d, \"tick\": %u, \"kills\": %d,\n"
@@ -167,7 +175,12 @@ int serve(const Settings& o){
             "  \"recoveredEdges\": %llu, \"rejected\": %llu, \"encodeFailures\": %llu,\n"
             "  \"lagResets\": %d, \"lostConnection\": 0, \"errors\": %d\n}\n",
             unsigned(ML_GAME_BUILD),reason.data(),s.seed,s.runSeed,s.depth,
-            int(s.difficulty),int(s.bossForm),run.peakLiving(),run.dodgeStats().held,run.dodgeStats().saved,
+            int(s.difficulty),int(s.bossForm),run.peakLiving(),
+            unsigned(s.grid.taken),ml::heatLevel(s),unsigned(s.grid.relays),int(ml::blackoutWon(s)),
+            unsigned(ml::installedDrives(s.grid,s.seed)),
+            int(s.grid.raid),int(s.grid.legacy),s.grid.ticks,
+            history.series(false).c_str(),history.series(true).c_str(),
+            run.dodgeStats().held,run.dodgeStats().saved,
             (unsigned long long)stats.deltaSnapshots,(unsigned long long)stats.protectedSnapshots,
             (unsigned long long)stats.repairBytes,int(s.phase),s.room,s.tick,s.kills,
             run.peakParty(),(unsigned long long)stats.snapshotsSent,(unsigned long long)stats.commandsReceived,

@@ -5,6 +5,9 @@
 #include "aftermath.hpp"
 #include "hero.hpp"
 #include "crowd.inl"
+#include "blacksite.inl"
+#include "relays.inl"
+#include "street_art.inl"
 #include "render_backend.hpp"
 #include <algorithm>
 #include <array>
@@ -22,7 +25,38 @@ using namespace gpu;
 namespace {
 constexpr int LightLimit=24;
 constexpr Vector3 Up={0,1,0};
-struct StaticPart{Vector3 center;float radius;int first,count;};
+struct StaticPart{Vector3 center;float radius;int first,count,feed=-1;};
+
+// Lift only glowing panels out of the ordinary chunks. Their powered and
+// unpowered materials will sit side by side in the same static vertex buffer.
+// The rest of the city retains its original order and culling boundaries.
+using Circuits=std::array<Geo,blacksite::circuitCount>;
+void collectFixtures(const Map& map,Geo& g,Circuits& fixtures){
+    auto& v=g.vertices;
+    size_t kept=0;
+    for(size_t i=0;i<v.size();){
+        const bool pair=v[i].quad&&i+5<v.size()&&v[i+3].quad&&v[i+2].u==255&&v[i+5].u==0;
+        const size_t n=pair?6:3;
+        int feed=-1;
+        if(v[i].emission>.06f){
+            const auto at=n==6?(v[i].pos+v[i+2].pos)*.5f:(v[i].pos+v[i+1].pos+v[i+2].pos)/3.f;
+            // The final court has flush floor lamps on the turbine rail.
+            // Outside it, leave the low traffic studs on the road powered.
+            const Vec2 pos{at.x,at.z};
+            if(at.y>.04f||lengthSq(pos-map.rooms.back().center)<9.f*9.f)
+                feed=blacksite::fixtureCircuit(map,pos);
+        }
+        if(feed>=0){
+            auto& out=fixtures[feed].vertices;
+            out.insert(out.end(),v.data()+i,v.data()+i+n);
+        }else{
+            if(i!=kept)for(size_t j=0;j<n;j++)v[kept+j]=v[i+j];
+            kept+=n;
+        }
+        i+=n;
+    }
+    v.resize(kept);
+}
 using crowd::Range;
 struct Lamp{float score; int index;};
 Color spectrum(Element e){
@@ -38,7 +72,6 @@ void bootMarks(Geo& out,const State& state,int local,float bossOverlap){
     constexpr std::array<Color,4> dye{{{232,255,246,255},{64,194,250,255},{255,103,156,255},{183,237,85,255}}};
     int present=0;
     for(const auto& p:state.players)present+=p.active;
-    if(present<2 && bossOverlap<.005f)return;
     const auto here=state.players[local].pos;
     // The local arc goes last, above a teammate in the same footprint.
     for(int index=0;index<MaxPlayers;index++){
@@ -46,7 +79,7 @@ void bootMarks(Geo& out,const State& state,int local,float bossOverlap){
         const auto& p=state.players[i];
         if(!p.active || p.hp<=0.f)continue;
         const bool self=i==local;
-        float weight=self?std::max(present>1?.76f:0.f,bossOverlap):
+        float weight=self?std::max(present>1?.76f:.63f,bossOverlap):
             std::clamp((dist(p.pos,here)-.28f)*1.56f,.12f,1.f);
         if(weight<.01f)continue;
         const auto center=point(p.pos,.121f);
@@ -97,6 +130,11 @@ struct Renderer::Impl {
     std::vector<Vector3> vents;
     std::vector<Lamp> rank;
     std::array<Vector4,LightLimit> lampPos{},lampColor{};
+    blacksite::Sites sites{};
+    Map terminalFloor{};
+    blacksite::Outage outage;
+    relays::Rig relayRig{};
+    std::vector<int> feeds;
     Geo bodies,traces,smoke,rims;
     std::array<Enemy,MaxEnemies> inShot{};
     std::array<crowd::Batch,4> batch;
@@ -124,22 +162,51 @@ struct Renderer::Impl {
         weather=atmosphereFor(themeFor(map.seed));
         buildDistrict(map,chunks,practicals);
         vents=districtVents(map);
+        for(int i=0;i<RoomCount-1;i++)sites[i]=blacksite::locate(map,i);
+        relayRig.rebuild(map);
+        // Keep the clearance grid and centres for interaction and relay
+        // sightlines without borrowing the generator's map or its props.
+        terminalFloor.tiles=map.tiles;
+        terminalFloor.rooms=map.rooms;
+        terminalFloor.sites=map.sites;
+        outage={};feeds.clear();
         for(auto& l:practicals) {
             l.intensity=std::min(l.intensity*.56f,2.9f);
             l.radius=std::max(1.3f,l.radius*.85f);
+            feeds.push_back(blacksite::fixtureCircuit(map,{l.pos.x,l.pos.z}));
         }
-        size_t total=0;
-        for(const auto& c:chunks)total+=c.geo.vertices.size();
-        if(total>size_t(std::numeric_limits<int>::max())/sizeof(Vertex))
+        Circuits fixtures;
+        size_t total=0,alternate=0;
+        for(auto& c:chunks){
+            total+=c.geo.vertices.size();
+            collectFixtures(map,c.geo,fixtures);
+        }
+        for(const auto& g:fixtures)alternate+=g.vertices.size();
+        if(total+alternate>size_t(std::numeric_limits<int>::max())/sizeof(Vertex))
             throw std::runtime_error("District exceeded addressable buffer size");
-        scenery.allocate(int(total),false);
+        scenery.allocate(int(total+alternate),false);
         for(const auto& c:chunks)if(!c.geo.vertices.empty()){
             int offset=scenery.count;
             parts.push_back({c.center,c.radius,offset,int(c.geo.vertices.size())});
             scenery.write(c.geo,offset);
         }
-        TraceLog(LOG_INFO,"Motherland: district %u, %d chunks, %d triangles, %d lights",
-            map.seed,int(parts.size()),scenery.count/3,int(practicals.size()));
+        for(int feed=0;feed<blacksite::circuitCount;feed++){
+            auto& g=fixtures[feed];
+            if(g.vertices.empty())continue;
+            const int start=scenery.count;
+            scenery.write(g,start);
+            const auto center=point(feed>=blacksite::arenaFeed?map.rooms.back().center:sites[feed/2].pad,2.4f);
+            float extent=0.f;
+            for(auto& v:g.vertices){
+                extent=std::max(extent,Vector3LengthSqr(v.pos-center));
+                v.emission=0;v.surface=uint8_t(Surface::Default);
+                v.color={32,42,48,255};
+            }
+            scenery.write(g,scenery.count);
+            parts.push_back({center,std::sqrt(extent),start,int(g.vertices.size()),feed});
+        }
+        TraceLog(LOG_INFO,"Motherland: district %u, %d chunks, %d triangles, %d lights, %d switched triangles",
+            map.seed,int(parts.size()),int(total/3),int(practicals.size()),int(alternate/3));
     }
     void selectChunks(Camera3D cam,float aspect){
         const auto back=Vector3Normalize(cam.position-cam.target);
@@ -153,8 +220,9 @@ struct Renderer::Impl {
             if(std::abs(Vector3DotProduct(to,right))>half*aspect+pad)continue;
             if(std::abs(Vector3DotProduct(to,up))>half+pad+std::abs(c.center.y)*1.55f)continue;
             stats.staticTris+=c.count/3; stats.visibleChunks++;
-            if(!ranges.empty() && ranges.back().first+ranges.back().count==c.first)ranges.back().count+=c.count;
-            else ranges.push_back({c.first,c.count});
+            const int first=c.first+(outage.dark(c.feed)?c.count:0);
+            if(!ranges.empty() && ranges.back().first+ranges.back().count==first)ranges.back().count+=c.count;
+            else ranges.push_back({first,c.count});
         }
     }
     void drawCity()const{
@@ -162,9 +230,10 @@ struct Renderer::Impl {
         rlEnableVertexArray(scenery.vao);
         for(auto r:ranges)rlDrawVertexArray(r.first,r.count);
     }
-    void packLights(const std::vector<Light>& all,Vector3 focus,int maxLights){
+    void packLights(const std::vector<Light>& all,Vector3 focus,int maxLights,std::span<const int> circuits={}){
         rank.clear();
         for(int i=0;i<int(all.size());i++){
+            if(!circuits.empty()&&outage.dark(circuits[i]))continue;
             auto& light=all[i];
             if(light.radius<=.01f || light.intensity<=.001f)continue;
             float d2=Vector3LengthSqr(light.pos-focus);
@@ -228,8 +297,9 @@ struct Renderer::Impl {
         int bodyCount=0;
         Vector3 edgeOrigin=focus;
         float edgeFlux=0;
-        const bool marksman=look.localSlot>=0 && look.localSlot<MaxPlayers &&
-            state.players[look.localSlot].diver==Diver::Sable && state.players[look.localSlot].hp>0.f;
+        const Player* self=look.localSlot>=0 && look.localSlot<MaxPlayers ? &state.players[look.localSlot]:nullptr;
+        const bool standing=self && self->active && self->hp>0.f;
+        const bool marksman=standing && self->diver==Diver::Sable;
         const auto right=Vector3Normalize(Vector3CrossProduct(Up,axis)),up=Vector3CrossProduct(axis,right);
         const crowd::View crowdView(cam,aspect,right,up,sunDir);
         int visibleCount=0;
@@ -238,8 +308,9 @@ struct Renderer::Impl {
         for(int i=0;i<state.enemyCount;i++){
             auto& e=state.enemies[i];
             if(bodyCount<32 && dist(e.pos,{focus.x,focus.z})<10.f && e.hp>0){
-                silhouettes[bodyCount++]={e.pos.x,e.pos.z,e.radius*.79f,monsterHeight(e)*.76f};
+                silhouettes[bodyCount++]={e.pos.x,e.pos.z,e.radius*.79f,monsterHeight(e,state.tyrant)*.76f};
             }
+            if(streetArt::replaces(state,e,terminalFloor))continue;
             if(!crowdView.visible(e))continue;
             inShot[visibleCount++]=e;
             if(e.kind==EnemyKind::Boss){
@@ -253,7 +324,7 @@ struct Renderer::Impl {
                 }
                 const Color aura=e.bossForm==BossForm::Harvester ? Color{255,90,12,255} :
                                  e.bossForm==BossForm::Widow ? Color{127,255,45,255} :
-                                 e.bossForm==BossForm::Obelisk ? Color{138,80,255,255} : Color{255,39,26,255};
+                                 e.bossForm==BossForm::Obelisk ? Color{138,80,255,255} : tyrantAura(state.tyrant);
                 lights.push_back({point(e.pos,2.55f),aura,6.0f,1.6f});
             }
         }
@@ -264,10 +335,10 @@ struct Renderer::Impl {
         const std::span<const Enemy> actors(inShot.data(),visibleCount);
         const auto operatorId=state.call.phase==CallPhase::Calling?state.call.target:0u;
         const float press=std::clamp((state.remaining-18.f)/46.f,0.f,1.f);
-        if(jobs<2)choir=crowd::append(bodies,actors,look.seconds,theme,press,operatorId);
+        if(jobs<2)choir=crowd::append(bodies,actors,look.seconds,theme,press,operatorId,state.tyrant);
         else for(int j=0;j<jobs;++j) {
             const int begin=j*visibleCount/jobs,end=(j+1)*visibleCount/jobs;
-            batch[j].start(actors.subspan(begin,end-begin),look.seconds,theme,press,operatorId);
+            batch[j].start(actors.subspan(begin,end-begin),look.seconds,theme,press,operatorId,state.tyrant);
         }
         int enemyVertices=int(bodies.vertices.size());
         for(int i=0;i<MaxPlayers;i++){
@@ -291,15 +362,20 @@ struct Renderer::Impl {
             }else lights.push_back({pos,spectrum(p.element),4.8f,.34f+4.f*blade.power});
             lights.push_back({point(p.pos,2.34f)+axis*.5f,{255,175,109,255},3.6f,.25f});
         }
+        outage.observe(state.grid,blackoutContract(state),blackoutWon(state));
+        blacksite::draw(sites,terminalFloor,bodies,lights,state,crowdView,look.seconds,outage);
+        relayRig.draw(bodies,traces,lights,state,terminalFloor,crowdView,look.seconds);
+        relayRig.court(bodies,state,crowdView,outage.trip);
+        streetArt::draw(bodies,traces,smoke,lights,state,terminalFloor,crowdView,look.seconds,look.high);
         if(aftermath)aftermath->draw(bodies,traces,smoke,cam.target,look.seconds);
-        fx.draw(bodies,traces,lights,axis*-1.f,&smoke);
+        fx.draw(bodies,traces,lights,axis*-1.f,&smoke,look.high);
         bootMarks(rims,state,look.localSlot,behindChoir);
         const int firstUrgent=drawDangerRims(rims,state);
         drawDistrictAir(traces,vents,cam.target,axis,look.seconds);
         drawWeather(traces,smoke,weather,cam.target,right,up,look.seconds);
         stats.fxTris=int((traces.vertices.size()+rims.vertices.size()+smoke.vertices.size())/3);
         packLights(lights,focus,look.high?13:8);
-        packLights(practicals,focus,look.high?LightLimit:9);
+        packLights(practicals,focus,look.high?LightLimit:9,feeds);
         selectChunks(cam,aspect);
         frame=(frame+1)%3;
         auto& solid=dynamic[frame];auto& add=plasma[frame];
@@ -458,11 +534,14 @@ struct Renderer::Impl {
         finish.texture("suit",7,playerDepth.color);
         finish.set("pixel",Vector2{1.f/w,1.f/h});
         finish.set("art",Vector4{look.seconds,look.impact,look.hurt,look.fringe});
-        const bool breacher=look.localSlot>=0 && look.localSlot<MaxPlayers &&
-            state.players[look.localSlot].diver==Diver::Rook && state.players[look.localSlot].hp>0.f;
-        const float hot=std::max(look.impact,edgeFlux);
-        finish.set("suitEdge",breacher?.23f+.39f*hot:marksman?.10f+.29f*hot:0.f);
-        finish.set("suitTint",marksman?Vector3{.93f,.77f,1.f}:Vector3{1.f,.867f,.535f});
+        // The local cutter can disappear inside her own vortex. Reuse the
+        // animated suit depth, keeping the rest of each strike fully lit.
+        const bool breacher=standing && self->diver==Diver::Rook;
+        const float hot=std::clamp(std::max(look.impact,edgeFlux),0.f,1.f);
+        const float edge=breacher?.23f+.39f*hot:marksman?.10f+.29f*hot:.16f+.43f*hot;
+        finish.set("suitEdge",standing?edge:0.f);
+        finish.set("suitTint",marksman?Vector3{.93f,.77f,1.f}:
+                              breacher?Vector3{1.f,.867f,.535f}:Vector3{1.f,.966f,.81f});
         finish.set("cameraHeight",cam.fovy);finish.set("exposure",look.exposure);
         finish.set("high",int(look.high));finish.set("duel",int(choir.count!=0));full();
 

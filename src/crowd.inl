@@ -49,11 +49,11 @@ struct View {
 struct Range { int first{},count{}; };
 
 inline Range append(Geo& dest,std::span<const Enemy> actors,float time,Theme theme,
-                    float pressure=0.f,std::uint32_t operatorId=0) {
+                    float pressure=0.f,std::uint32_t operatorId=0,Tyrant tyrant=Tyrant::None) {
     Range boss{};
     for(const auto& e:actors) {
         const int start=int(dest.vertices.size());
-        drawMonster(dest,e,time,theme,operatorId && operatorId==e.id?0.f:pressure);
+        drawMonster(dest,e,time,theme,operatorId && operatorId==e.id?0.f:pressure,tyrant);
         if(e.kind==EnemyKind::Boss)boss={start,int(dest.vertices.size())-start};
     }
     return boss;
@@ -74,10 +74,11 @@ class Batch {
     Theme district{};
     float pressure{};
     std::uint32_t operatorId{};
+    Tyrant tyrant{};
 
     void build() {
         mesh.clear();
-        boss=append(mesh,{actors.data(),count},clock,district,pressure,operatorId);
+        boss=append(mesh,{actors.data(),count},clock,district,pressure,operatorId,tyrant);
     }
     void run() {
         std::unique_lock lock(mutex);
@@ -98,7 +99,7 @@ public:
     Range boss{};
 
     void start(std::span<const Enemy> slice,float time,Theme theme,
-               float density=0.f,std::uint32_t marked=0) {
+               float density=0.f,std::uint32_t marked=0,Tyrant encounter=Tyrant::None) {
         std::unique_lock lock(mutex);
         wake.wait(lock,[this]{return !busy;});
         std::copy(slice.begin(),slice.end(),actors.begin());
@@ -107,6 +108,7 @@ public:
         district=theme;
         pressure=density;
         operatorId=marked;
+        tyrant=encounter;
         if(!worker.joinable()&&!inlineOnly) {
             try {worker=std::thread(&Batch::run,this);}
             catch(const std::system_error&) {inlineOnly=true;}

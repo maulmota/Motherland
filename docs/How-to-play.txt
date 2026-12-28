@@ -1,129 +1,286 @@
-MOTHERLAND    /    OVERRUN    /    0.4.1
+MOTHERLAND    /    OVERDRIVE    /    0.6.1
 
 This playtest contains flashing lights and quick camera movement.
+On Windows x64, extract the whole folder and open motherland.exe.
+Keep assets and licenses beside it. Use a desktop driver with OpenGL 3.3.
 
-Windows x64: Extract the whole folder and open motherland.exe. Leave
-assets and licenses beside it. Use a graphics driver with OpenGL 3.3.
-Mac with Apple silicon: Extract the ZIP locally and open Motherland.app
-on macOS 12 or later. See the README for first-launch guidance.
+YOUR FIRST DISTRICT
+Choose Solo Run and pick a diver. Set AI Crew to 1 with G, View or a
+click. Swap Ally with F, RT or a click. Set 2 for both other roles, 3 for
+a full squad or 0 to go alone. Press Enter or controller A to start.
+Try Vesper on Story to learn the fights. Choose Standard for the Trace
+clock. Leave Seed empty for a fresh route. The first fight waits until
+you move, attack, dash or use a power.
 
-START A RUN
-Choose Solo Run, Host Co-op or Join Co-op. The next screen is the diver
-gallery. Pick a portrait or use WASD, the arrows or controller LB/RB.
-Use T for Loadout. Press Tab to reach the bottom controls or click them.
-Friends can bring the same diver. Press Enter to continue.
+Clear four sectors and defeat the boss in sector 05. After each of the
+first four clears, pick an imprint. Then follow the gold signal for the
+next sector or take the green lettered path for an optional raid. Hold
+Tab or View to compare the routes. Reading the map leaves combat running.
 
-In Solo or Host, click a difficulty or press 1 through 4. The party plays
-at the host's difficulty. These are the first district's base rewards.
+CONTROLS                       KEYBOARD / MOUSE        CONTROLLER
+Move                           WASD                    Left stick
+Aim                            Mouse                   Right stick
+Attack, hold to chain          Left mouse              RT or X
+Power, costs 40 energy         Right mouse             LT or Y
+Dash                           Space                   A or RB
+Use, revive, operate terminal  E                       B
+Cycle circuit                  Q                       LB
+Mark foe or call route         G                       Left stick click
+Arc, Fire, Corruption          1, 2, 3                 D-pad left, up, right
+Ultimate at 100%               R                       D-pad down
+Hold for map and crew drives   Tab                     View
+Menu                           Esc                     Start
 
-  1   Story         80 Renown    Light patrols. No radio calls.
-  2   Standard     100 Renown    Mixed crews and one radio call.
-  3   Onslaught    134 Renown    More flanking waves and two calls.
-  4   Cataclysm    174 Renown    Hordes, stronger elites and three calls.
+Arc jumps between targets. Fire burns. Corruption heals you on hits.
+Aim while moving. Amber bars show cover. Dash into a hit just before
+impact for a perfect dodge that shortens your cooldowns.
 
-CHOOSE A DIVER
-Vesper cuts through crowds. Hit multiple enemies with one swing to build
-Cadence. When all four pips light up, land the third cut for a shockwave.
-A lone target cannot fill Cadence. Switch circuits between cuts for a burst.
+Scroll to zoom. F2 toggles performance mode, F3 reduces camera motion,
+F4 toggles damage numbers, M mutes and F11 changes display mode.
 
-Rook swings a piston hammer. Close strikes build up to 32 Bastion shield.
-Breaking the shield blasts nearby enemies. Get inside the firing line.
-With three pressure segments, Rupture hits its widest circle.
+PICK A DIVER
+In the gallery, click a portrait or use WASD, the arrows or LB/RB.
+Tab moves between controls. Friends can play the same diver.
 
-Sable carries a rail carbine. Land four volleys in a row on the same enemy
-for a Lock-On hit. A new target resets the marks. Line up a piercing third
-shot and spend your weapon charge on Lance. Cover stops both shots.
+Vesper builds Cadence when a swing hits several enemies. Fill four pips
+and land the third cut for a shockwave. Hit with three different circuits
+in one combo for a burst. To Unhook a Warden's bash, strike its shield,
+switch circuits and land cut two on that shield as it winds up.
 
-EXPEDITIONS
-Leave Seed empty for a fresh route. Click the district strip
-or use [ and ] to choose a starting area. For a specific route, enter
-24017 for The Salt Divide, 24018 for Brineworks, 24019 for Glass Reach
-or 24020 for Iron Wake. The host chooses the route for the group.
-Try 24021 for the Obelisk, 24022 for the Harvester or 24023 for the
-Glass Widow. After each victory Push Deeper changes the region, route
-and boss. A new layout can have different flanks and a second road.
-The first sector stays still until you move, strike, dash or use a power.
+Rook builds up to 32 Bastion shield in close combat. A break triggers a
+counterblast. Rupture spends all pressure and grows with each segment.
+To Brace, build at least one segment, stand in a Brute's warning circle
+and aim Rupture inside it before the slam lands.
 
-WASD moves. Aim with the mouse while moving in any direction. The ring
-tracks your aim. The chevron shows reach and amber bars mark cover.
-Hold left mouse to chain attacks. Right mouse spends 40 energy on a power.
-Rupture and Lance spend all stored pressure or charge when they fire.
-Switch with Q, or use 1 for Arc, 2 for Fire and 3 for Corruption.
-Space uses mobility. R fires the ultimate when its diamond reaches 100%.
-Use E to salvage or revive. Hold Tab for the route and your diver record.
-Scroll to zoom. Press Esc for the menu and F11 for the display mode.
-Press F2 for performance mode in a crowded arena. On Apple Silicon this
-can help keep the action smooth. F3 reduces camera motion, F4 toggles
-damage numbers and M mutes.
+Sable's third shot pierces. Lance spends all stored charge. Hit the same
+target four times to trigger Lock-On. The mark fades after 2.15 seconds.
+For Sidestep, land two hits, strafe 1.5 m and shoot one other target
+while keeping the mark in sight. Return to the mark before it fades.
 
-With a controller, move and aim using the sticks. RT strikes, LT casts,
-A dashes and B interacts. LB cycles circuits. Hold View for the map.
-Use D-pad down for the ultimate.
+FIGHT TOGETHER
+Aim at an enemy and tap G or click the left stick. Allies concentrate
+fire for up to 3.5 seconds. Mark the same target again to cancel.
+Rook intercepts threats. Sable covers shooters. Vesper flanks the pack.
+With one human the game waits for your pick and the pause menu works
+in Solo Run. In Host Co-op a joining friend has priority over an AI.
 
-Arc jumps through groups. Fire burns. Corruption steals life.
-Dodge into a hit just before it lands to shorten your cooldowns.
+Hit the same foe after another diver within 1.5 seconds. Once one of
+you has a weapon mod or reactor, a human can finish an assist. Both
+partners get energy and a faster power recharge. Release two ultimates
+within 1.5 seconds with a clear line between you for a linked blast.
+At least one caster must be human.
+
+Downed? Aim and hold primary fire to use your hacked drone. It can
+weaken ordinary enemies while your crew rescues you. It cannot kill.
+If no humans are standing, companions have up to 12 seconds to rescue
+someone. Return to the controls after a rescue to earn another attempt.
 
 READ THE FIGHT
-The wave count includes enemies still inbound. Back away from a shield
-Warden, flank it or break through with a power. A Hexer throws EMPs.
-Watch for a gold radio. Kill the operator before the timer runs out
-to prevent another pack and give living allies 12% ultimate charge.
+The wave count includes inbound enemies. Flank a shield Warden or use a
+power. A Hexer throws EMPs. Kill the gold radio operator before the call
+finishes to prevent reinforcements and give each standing diver 12%
+ultimate charge. Floor traps can hit guards too.
 
-Elite strikes can inflict temporary penalties. Timers appear under the
-mission. Snare slows movement, Siphon drains energy, Static slows ability
-recharge and Rupture makes later hits hurt more. Watch for the paired
-circles, pools, predicted strikes and expanding rings. A dash with Purge
-removes these penalties.
+Watch the circles, beams, pools and rings. Elite attacks can inflict
+Snare (slower movement), Siphon (energy drain), Static (slower recharge)
+or Rupture (more damage taken). Purge clears these when you dash.
+
+Stand near a fallen teammate to revive them. Hold E or B to help twice
+as fast. Tap it at a cache to replenish the crew and reset dash and power
+cooldowns. A nearby rescue takes priority. Release the button before
+starting another interaction.
+
+STREET JOBS
+Watch the extra objective in sector 02 or 03. Win a reactor level and
+one scrap per diver. A missed job never blocks the road. Hold Tab or
+View for the markers. Try these seeds for the first district.
+
+  24009  Convoy       Break the carrier, then grab the cargo in 3 s.
+  24003  Sandstorm    Stand in a shelter for each of three gusts.
+  24010  Corp drop    Drop both gunners within 2.5 s of each other.
+  24001  Lost vault   Fill the ring. Raid the next site for a Keeper.
+  24017  Outbreak     Dash through both spores before time runs out.
+  24007  Hunter       Kill the mark or face a stronger hunter later.
+
+WEAPON MODS AND BLACK MARKET
+On your first hand, toggle your free weapon mod with Q or LB and then
+install a card. Any kit can use either mod. The mod lasts for the run.
+
+  Vesper  Scissor Cut    Dash after cut two. Spin back through the pack.
+          Guillotine     Face an isolated enemy on your third cut.
+  Rook    Scrap Cannon   Spend shield with a charged power to throw a foe.
+          Foundry        Plant a blast. Step away before it erupts.
+  Sable   Recall Rail    Strafe after shot three. Release to pull it back.
+          Bank Shot      Fire shot three into a group near a second foe.
+
+Collect scrap from sector clears, raids and jobs. The trader appears
+on the fourth hand. Q/LB goes back. E/RB goes forward. Install
+an imprint to confirm. Keep Scrap is free. Your balance travels with you.
+
+  3 scrap   Reactor      Every fourth kill can send arcs through a pack.
+                         Add Fireburst, then Gravity Rift at higher tiers.
+  2 scrap   Surge        Fill your ultimate and top shield up to 45.
+  30% HP    Blood Pact   Trade current health for +25% damage this district.
+  2 scrap   Rewire       Change to the other weapon mod.
+  8 scrap   Twin Core    Run both weapon mods together.
+  3 scrap   Blind Box    Equal chances of Twin Core, Surge or nothing.
 
 IMPRINTS AND REDLINE
-After a clear, highlight a card to see its partner and bonus. Installing
-both activates the link automatically. Choose with 1, 2, 3 or a click.
-Follow the gold signal to the next fight. For extra Renown, press
-R or controller Y to turn on Redline. Each card previews a penalty for
-the rest of this district. Number keys now only highlight the offer.
-Enter, controller A or a click installs it. Toggle off to decline.
-One penalty pays 50% extra Renown on later clears in this district.
+Each diver takes one of three personal upgrades. The highlighted card
+names its partner. Link Ready means installing it activates the bonus.
+Press 1, 2 or 3, click a card, or select with the D-pad and press A.
+Hold Tab or View during play to check installed cards and links.
 
-After the boss, Push Deeper rolls a harder district. You keep the four
-imprints you just earned, your circuit, kit and ultimate meter. Health
-refills, older imprints expire and Redline clears. A wipe ends the run.
+F or controller X redraws all three cards free once per district. With
+two or more humans the clock runs for 30 seconds. A redraw keeps that
+clock running. At timeout the host installs the current first card safely.
 
-DIVER RECORDS
-Each diver keeps Renown from cleared sectors, even after a death.
-Unlock that diver's second kit at 100 Renown. A Standard clear earns
-that much, or several shorter runs add up. Progress saves locally.
-Before a run, press T or click the right stick to open Loadout.
-Highlight a kit with Up/Down and choose Equip, Enter or controller A.
+For extra Renown, arm Redline with R or controller Y. Read each card's
+penalty. Number keys now highlight only. Confirm with Enter, A or a click,
+or toggle off before choosing. A redraw disarms an unconfirmed choice.
+An accepted penalty lasts until the district ends. Your later sector
+and boss clears pay 50% extra, rounded per clear. Raid and Blackout
+bonuses keep their regular values. Brownout, the penalty that stops
+passive energy recovery, ends when you leave the district.
 
-Vesper's Reaper heals on contact, cuts through enemies and pulls them in.
-Rook's Furnace sets enemies ablaze, leaves fire and erupts in a nova.
-Sable's Ambush fires a spread, lays a trap and shoots in all directions.
-At 250 Renown, swap the kit's mobility with Q or controller X in Loadout.
-At 500, swap its ultimate with E or controller Y. Each weapon remembers
-your choices. Return to the main menu to change kits between runs.
+OPTIONAL RAIDS
+Read the drive, cost and direct route under your cards. To raid, follow
+the letter A, B, C or D. Stop on the terminal pad and hold E or B until
+the fight starts. Solo takes up to 0.5 s. With two or more humans,
+one operator takes 1.5 s and two together take 0.5 s. If you move off, release and try again.
+
+At an open fork in co-op, tap G or click the left stick to call the raid.
+Tap again to call the direct road, then once more to clear your call.
+The crew sees your player number beside your route. Calling a route
+never starts a timer or forces the choice.
+
+If someone reaches the next sector first, a five-second timer starts.
+Gather everyone to start now. A hold underway at zero can finish.
+Releasing it while someone waits at the gate starts the next sector.
+
+Clear the raid to revive fallen allies, earn Renown and steal a drive
+for everyone. Expect the guards again in the next opening wave. For raid
+D, they can join the boss in phase two. Raids give no extra imprints.
+The crew has two drive slots. Taking a third replaces the oldest.
+
+  Arc fence     Dash to lay an electric trip line.
+  Hailstorm     Every third weapon hit calls a mortar strike.
+  Heart pump    Cast near enemies to drain life and heal wounded allies.
+  Prism         Weapon hits can deflect nearby enemy shots.
+  Bloodhound    Every fifth crew kill sends a hunting bolt.
+  Sinkhole      A perfect dodge pulls enemies into a slam.
+
+TRACE AND BLACKOUT
+Outside Story, each raid clear adds one Trace. The clock also adds one
+for each interval of combat with all humans standing. Travel, card choices
+and a diver going down pause that clock. Trace tops out at six. Expect
+larger waves, faster reinforcements and tougher boss attacks.
+
+Every fourth district, raid D to challenge a shielded boss. The gold
+road skips Blackout. The boss blocks half your damage until you cut the
+two cyan relays. Each cut drops the shield by 25 percentage points.
+The second also gives standing divers 25% ultimate charge.
+
+  Districts 4, 12, 20 and all Story circuits
+  Dash through each ring. The first cut brings your dash back sooner.
+
+  Districts 8, 16, 24 and later multiples of eight on Standard or higher
+  Line up a cyan relay behind you as the boss prepares its beam. When
+  the ring lights up, dodge sideways. The beam cuts the relay and stuns
+  the boss. Missed one? At low health the boss tries every five seconds.
+
+Cut both and win for extra Renown. Kill the boss early to clear the
+district without that bonus. Look for OPEN +50% during boss recovery
+from district three on Standard or higher. Time your burst for it.
+
+After a Blackout, Walk Out ends your run. Push Deeper keeps your build.
+Your crew has four seconds to see the result before continuing. If you
+host, End Party ends the session for everyone.
+
+Or pick Assault Motherland after a Blackout. Fight through five sectors
+of the Arcology Siege for another 100 Renown. Win different street jobs
+to change the ending. You can continue after the siege.
+
+From district three, watch for a new ruler before the boss fight.
+  Cathedral Engine   Hit the glowing flank before the stomps land.
+  Red Prophet        Kill the marked hounds to break the sacrifice.
+  Convoy Queen       Wait for one lane to fire, then step into it.
+  The Mimic          The last direct attacker decides what it copies.
+
+SET UP A ROUTE
+Solo players and hosts choose a difficulty with 1 to 4, a click or
+controller Y. The totals below cover five clears in the first district
+before bonuses. Each raid pays the extra amount shown to every diver.
+
+                 BASE RENOWN     PER RAID     TRACE INTERVAL
+  1  Story            80            8             Off
+  2  Standard        100           10             50 s
+  3  Onslaught       134           14             40 s
+  4  Cataclysm       174           18             32 s
+
+With Seed empty, use [ and ] or click the district strip to choose your
+starting area. Enter 24017 for The Salt Divide, 24018 for Brineworks,
+24019 for Glass Reach or 24020 for Iron Wake. Try 24021 for the Obelisk,
+24022 for the Harvester or 24023 for the Glass Widow.
+
+PUSH DEEPER
+After victory, Push Deeper changes the district, layout and boss. Enemies
+get stronger and rewards grow. Health refills. Keep your kit, circuit,
+ultimate meter, expedition Renown and up to eight personal imprints.
+At eight, the oldest unlinked imprint expires before the next hand. If
+all eight are paired, the oldest goes. See NEXT OUT on the map. Choosing
+a RESTORE LINK card puts the broken pair back together.
+A redraw uses the same slot. Redline and Trace reset. Only the last drive
+stolen in this district travels with the crew. Skip all raids and you
+start the next district with an empty drive rack.
+
+A wipe ends the expedition. Each diver keeps earned Renown locally.
+At 100, unlock that diver's second kit. Press T or click the right stick
+in the gallery to open Loadout. Highlight a kit with Up/Down and press
+Enter or A to equip. Reaper steals life, Furnace spreads fire and Ambush
+fires a spread. At 250 Renown swap mobility with Q or controller X.
+At 500 swap the ultimate with E or controller Y. Each kit remembers its
+choices. Return to the main menu to change kits between expeditions.
+
+In the gallery, press C or controller X for the pair collection. Win a
+Blackout with both imprints to mark a pair for your diver's primary kit.
+Personal bests track your deepest clear and fastest first Blackout by
+diver, difficulty and crew size. A timed attempt starts in district one
+and needs the same crew size through district four with no AI allies.
 
 PLAY WITH FRIENDS
-Use matching 0.4.1 builds. One person chooses Host Co-op, selects a diver
-and difficulty, then starts the host. Press Esc and choose Copy Invite.
-Send it privately. Each guest chooses Join Co-op, picks a diver, then
-selects Paste Invite and Connect. Start moving when everyone is ready.
-Opening the menu in co-op leaves the action running once the host starts.
+Use matching Overdrive 0.6.1 builds for up to four players. Choose Host Co-op,
+pick a diver and difficulty, then choose Host Setup and Start Host.
+Press Esc and choose Copy Invite. Send it privately. If you see Copy Key,
+share your reachable address and port too. Guests choose Join Co-op, pick
+a diver, open Join Setup, then use Paste Invite and Connect. For a key
+alone, fill in the address, port and key fields.
+The host starts the action by moving or attacking. Opening the menu
+during a shared fight leaves it running. Leaving as host ends the run.
 
-Direct online play needs a reachable host. The suggested address is usually
-local. Friends outside your LAN can use the host's address on a shared VPN
-or another reachable IPv4 address. The default port is UDP 42963.
-There is no automatic relay or matchmaking. Invite keys and return tickets
-are unencrypted. Use a new key for each session with people you trust.
+Direct play uses a reachable IPv4 address and UDP port 42963 by default.
+The suggested address is usually local. Friends outside the LAN can use
+a shared VPN address. There is no matchmaking or automatic relay.
+Invite keys and return tickets are unencrypted. Use a fresh key and
+play with people you trust.
 
-If disconnected, reconnect from the same running game within a minute
-in the same district using the same address, port and key. Your original
-slot must still be free.
-A successful return restores your original diver, upgrades and meter.
-The player host chooses when to push deeper. Leaving as host ends the run.
+LOST CONNECTION
+Keep the game open. If your connection drops during play, the game tries
+once to recover your original seat. At a dedicated server's victory screen,
+choose Rejoin Party if offered. Both use your last accepted invite and
+only try to restore your seat.
+
+If that fails, return through Join Co-op within 60 seconds using the same
+address, port and key. A free seat can follow the party through one
+district change after a lost connection. The 60-second timer carries on.
+A live reservation restores your diver, kit and upgrades. You do not
+earn rewards from fights you miss. A manual join can also start a fresh
+seat, with catch-up imprints and Renown from the next clear.
 
 PRIVATE SERVER
-When the group has a dedicated server, everyone uses Join Co-op. The
-server runs without a local player. Once the lobby shows enough people,
-anyone can move or strike to begin. Leaving does not stop the others.
-Any connected player can push deeper within 90 seconds of each boss clear.
-The server is a separate download. It hosts one expedition per launch.
+
+In hosted co-op the player host chooses Push Deeper. On a dedicated server,
+everyone joins as a guest. Once the lobby has enough players, anyone
+can move or attack to begin. Any connected diver can push deeper in the
+90 seconds after victory. The host can wait longer for a lost connection.
+The separate server hosts one expedition.

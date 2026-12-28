@@ -46,7 +46,7 @@ struct View {
 inline bool visible(const State& s,int slot){
     if(slot<0||slot>=MaxPlayers||(s.phase!=RunPhase::Combat&&s.phase!=RunPhase::Travel))return false;
     const Player& p=s.players[slot];
-    return p.active&&p.hp>0&&!p.choosing&&p.action!=Action::Down;
+    return (p.active&&p.hp>0&&!p.choosing&&p.action!=Action::Down) || droneActive(s,slot);
 }
 
 // Capture the simulation yaw before the display eases a reversal. Keep real
@@ -139,6 +139,15 @@ inline Guide guide(const State& s,const Map& map,int slot,float aim,float second
     Guide g;
     if(!visible(s,slot))return g;
     const Player& p=s.players[slot];
+    if(droneActive(s,slot)){
+        const int row=droneAim(s,map,p.pos,aim);
+        g.reach=g.tether=droneRange;
+        const float reach=shotLength(map,p.pos,dir(aim),droneRange);
+        const Vec2 end=row>=0?s.enemies[row].pos:p.pos+dir(aim)*reach;
+        g.lanes[g.count++]={p.pos,end,row<0 && reach<droneRange-.01f};
+        if(row>=0)g.mark(row);
+        return g;
+    }
     const bool rail=p.diver==Diver::Sable,rook=p.diver==Diver::Rook;
     g.power=p.action==Action::Cast&&p.phase<diverCastPhase(p.diver);
     const bool scatter=rail&&p.alternate&&!g.power;
@@ -449,7 +458,7 @@ public:
         if(!std::isfinite(aim))aim=p.yaw;
         const auto guide=targeting::guide(s,map,slot,aim,seconds,feedback);
         const auto cursor=targeting::cursor(view,guide,p.pos,aim,stick,mouse);
-        const auto color=targeting::circuit(p.element);
+        const auto color=targeting::circuit(droneActive(s,slot)?Element::Arc:p.element);
         if(guide.count){
             rlSetTexture(rlGetTextureIdDefault());
             rlBegin(RL_QUADS);

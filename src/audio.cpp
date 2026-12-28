@@ -19,7 +19,17 @@ enum Cue { Sweep, Back, Cut, Metal, Dash, Boss, Rot, Note, Hit, Arc, Flame,
            Brace, ShieldBash, HexCharge, HexCast, Skitter, Fang, Spark, Cinder, Spore,
            Crown, Scythe, Spinneret, Column, Stamp, Salvo, Wavefront,
            Rust, Bell, Prism, Press, Reap, Plow, Web, Rift, Spokes,
-           FirstReaction, Count=FirstReaction+int(Reaction::Backfire)+1 };
+           FirstReaction, FirstRaid=FirstReaction+int(Reaction::RaidStart),
+           FirstReward=FirstRaid+driveCount, HeatTick=FirstReward+driveCount,
+           BladeCatch, SlamBrake, StepShot, RelayCut, GridFall,
+           ContactHit, HammerHit, Shears, DropBlade, ScrapGun, Furnace, Reel, BankShot,
+           SparkHop, Flashover, Collapse, AssistLatch,
+           Hauler, SandRush, AirDrop, VaultLock, Bloom, Bounty, JobWon, JobLost,
+           EngineLoad, EngineFoot, JointBreak, ProphetBreath, BloodStrike, Offering,
+           QueenBrake, QueenPass, MineLock, MineBurst,
+           CopyBlade, CopyHammer, CopyRail, ReturnBlade, ReturnHammer, ReturnRail,
+           ReactorFit, SurgeTank, Pact, Rewire, TwinCore, EmptyBox, BoxCore, BoxSurge,
+           PairPulse, DroneSend, DroneMark, Count };
 constexpr Cue reactionCue(Reaction r){return Cue(FirstReaction+int(r));}
 constexpr const char* names[]={"sweep","return","cut","metal","dash","choir","rot","signal","impact","arc","fire",
                                "piston","quake","rupture","rail","lance"};
@@ -43,17 +53,40 @@ const Enemy* attacker(const State& s,uint32_t id){
     return nullptr;
 }
 constexpr const char* beds[]={"salt","divide","motherwell"};
-constexpr std::size_t Polyphony=4;
-constexpr std::size_t aliases(int cue){return cue>=Brace?2:Polyphony;}
+// Slow kills and elemental tails can still be audible at the fifth start
+// in a four-diver volley. Only these shared samples get two more aliases.
+constexpr std::size_t Polyphony=6;
+constexpr std::size_t aliases(int cue){
+    if(cue==Hit||cue==Cut||cue==Rot||cue==Arc)return Polyphony;
+    return cue<Brace||cue==ContactHit||cue==HammerHit?4:2;
+}
 constexpr float Master=.83f;
+constexpr float allyRangeSq=16.f*16.f;
+constexpr float contactRangeSq=32.f*32.f;
 constexpr uint32_t InitialNoise=295512;
+// Coincident attack peaks can add coherently even after the onset budget.
+// Raylib processes stereo floats before applying master volume. Leave every
+// frame below .80 untouched, then ease both channels together toward .94.
+// No lookahead, state or release envelope to duck a following warning.
+void protectPeaks(void* buffer,unsigned frames){
+    constexpr float knee=.80f/Master,range=(.94f-.80f)/Master;
+    auto* p=static_cast<float*>(buffer);
+    for(unsigned i=0;i<frames;++i,p+=2){
+        const float peak=std::max(std::abs(p[0]),std::abs(p[1]));
+        if(peak<=knee)continue;
+        const float excess=peak-knee;
+        const float gain=(knee+range*excess/(range+excess))/peak;
+        p[0]*=gain;
+        p[1]*=gain;
+    }
+}
 std::string soundPath(int i){return std::string("assets/audio/")+names[i]+".wav";}
 std::string bedPath(int i){return std::string("assets/audio/")+beds[i]+".ogg";}
 struct Bank{
     Sound original{};
     std::array<Sound,Polyphony> pool{};
     unsigned index{},queued{};
-    double ready{},seconds{};
+    double ready{},localReady{},seconds{};
     bool remote{};
 };
 struct Track{ Music music{}; float level{}; bool active{}; };
@@ -63,7 +96,9 @@ struct Trigger {
 };
 // Each family admits one onset per short window and at most three tails.
 // Keep local status changes independent of offensive procs and other seats.
-enum Family { Warning, Attack, Pack, Contact, Rescue, Status, ActionProc, Guest, Families };
+enum Family { Warning, Attack, Pack, Contact, Rescue, Status, ActionProc, DriveProc, Counter,
+              SiteAlarm, SiteReward, DirectHit, MutationProc, ReactorProc, ComboProc,
+              StreetAlarm, StreetResult, BotAction, Guest, Families };
 struct Group {
     std::array<double,3> ends{};
     double ready{};
@@ -114,17 +149,22 @@ struct Slice {
     unsigned at,first,last,duration; // start, source in/out (can reverse), output length, all in ms
     float gain,side{};               // negative leans left, positive right
 };
-bool compose(Effects& clips,Cue dest,std::initializer_list<Slice> layers){
+bool compose(Effects& clips,Cue dest,std::initializer_list<Slice> layers,bool keepBody=false){
     constexpr unsigned ms=SampleRate/1000;
-    unsigned frames=0;
+    const auto& body=clips[dest].wave;
+    unsigned frames=keepBody?body.frameCount:0;
     for(auto l:layers){
         const Wave& w=clips[l.source].wave;
         if(!l.duration||!w.data||w.sampleSize!=32||w.channels!=2||w.sampleRate!=SampleRate||
            std::max(l.first,l.last)*ms+1>=w.frameCount)return false;
         frames=std::max(frames,(l.at+l.duration)*ms);
     }
-    auto* out=clips[dest].allocate(frames);
+    // A drive can layer a recording over its own synthesized body. Keep the
+    // old wave alive until every slice has been read.
+    Clip result;
+    auto* out=result.allocate(frames);
     if(!out)return false;
+    if(keepBody)std::copy_n(static_cast<const float*>(body.data),2*body.frameCount,out);
     for(auto l:layers){
         const auto* in=static_cast<const float*>(clips[l.source].wave.data);
         const unsigned n=l.duration*ms;
@@ -141,7 +181,8 @@ bool compose(Effects& clips,Cue dest,std::initializer_list<Slice> layers){
             out[j+1]+=right*env*std::lerp(in[2*at+1],in[2*at+3],f);
         }
     }
-    clips[dest].normalize();
+    result.normalize();
+    std::swap(clips[dest].wave,result.wave);
     return true;
 }
 
@@ -199,6 +240,9 @@ bool synth(Effects& clips,Cue cue,unsigned tailMs,std::initializer_list<Stroke> 
     clips[cue].normalize();
     return true;
 }
+
+#include "drive_sound.inl"
+#include "overdrive_sound.inl"
 
 bool loadEffects(Effects& clips){
     bool ok=true;
@@ -375,7 +419,8 @@ bool loadEffects(Effects& clips){
     sound(Spokes,{{0,84,6530,915,1,1},{0,286,382,56,.93f,.24f},
                   {3,395,2820,381,.49f,.33f},{7,475,971,141,.64f,.17f},
                   {53,335,540,2890,.78f,.92f,96}},144);
-    return ok;
+    if(!loadGridSounds(clips))ok=false;
+    return loadOverdriveSounds(clips)&&ok;
 }
 
 struct Voice {
@@ -450,7 +495,7 @@ struct Capture {
         }
         Block mix{};
         for(int i=0;i<Count;++i)
-            for(auto& voice:voices[i])voice.mix(mix,effects[i]);
+            for(std::size_t j=0;j<aliases(i);++j)voices[i][j].mix(mix,effects[i]);
         for(int i=0;i<3;++i){
             auto& v=stems[i];
             if(!tracks[i].active){v={};continue;}
@@ -458,6 +503,7 @@ struct Capture {
             v.rate=1;
             v.mix(mix,loops[i],true);
         }
+        protectPeaks(mix.data(),BlockFrames);
         std::array<char,blockBytes> pcm{};
         for(std::size_t i=0;i<mix.size();++i){
             const float value=std::clamp(mix[i]*Master,-1.f,1.f);
@@ -484,7 +530,9 @@ struct Mixer::Impl {
     Tracks tracks{};
     std::unique_ptr<Capture> capture;
     bool enabled{}, muted{};
-    double clock{};
+    double clock{},victoryReady{};
+    uint32_t prophetPreview{};
+    Vec2 prophetOrigin{};
     float previousStride{};
     int lastElement{-1};
     BanditCall lastCall{};
@@ -501,6 +549,8 @@ struct Mixer::Impl {
         InitAudioDevice();
         enabled=IsAudioDeviceReady();
         if(!enabled){TraceLog(LOG_WARNING,"Audio output unavailable. Continuing silently.");return;}
+        SetMasterVolume(Master); // Same headroom before and after the first mute toggle.
+        AttachAudioMixedProcessor(protectPeaks);
         Effects effects;
         if(!loadEffects(effects))TraceLog(LOG_WARNING,"Some combat sounds could not be loaded.");
         for(int i=0;i<Count;i++){
@@ -521,6 +571,7 @@ struct Mixer::Impl {
     ~Impl(){
         endCapture();
         if(!enabled)return;
+        DetachAudioMixedProcessor(protectPeaks);
         for(auto& t:tracks)if(t.music.frameCount)UnloadMusicStream(t.music);
         for(auto& b:bank)if(b.original.frameCount){
             for(auto& s:b.pool)if(s.frameCount)UnloadSoundAlias(s);
@@ -533,9 +584,9 @@ struct Mixer::Impl {
         auto next=std::make_unique<Capture>();
         if(!next->open(output))return false;
         capture=std::move(next);
-        bank={};groups={};tracks={};clock=0;noise=InitialNoise;recentPower=0;
+        bank={};groups={};tracks={};clock=victoryReady=0;noise=InitialNoise;recentPower=0;
         for(int i=0;i<Count;++i)bank[i].seconds=double(capture->effects[i].wave.frameCount)/SampleRate;
-        previousStride=0;lastElement=-1;windingCount=0;muted=false;
+        previousStride=0;lastElement=-1;windingCount=0;lastCall={};prophetPreview=0;muted=false;
         return true;
     }
     bool endCapture(){
@@ -552,20 +603,40 @@ struct Mixer::Impl {
         }
         for(auto& b:bank){
             if(enabled)for(auto& s:b.pool)if(s.frameCount)StopSound(s);
-            b.ready=0;b.remote=false;
+            b.ready=b.localReady=0;b.remote=false;
         }
-        groups={};recentPower=0;
-        lastElement=-1;previousStride=0;windingCount=0;lastCall={};
+        groups={};recentPower=0;victoryReady=0;
+        lastElement=-1;previousStride=0;windingCount=0;lastCall={};prophetPreview=0;
     }
     void queue(Trigger cmd,bool priority=false){
         if((!enabled&&!capture)||muted||cmd.gain<.005f)return;
         auto& b=bank[cmd.cue];
         if((!capture&&!b.original.frameCount)||(!priority&&clock<b.ready)||b.queued>=aliases(cmd.cue))return;
         ++b.queued;
+        b.remote=false;
         b.ready=clock+cmd.interval;
         cmd.gain=std::clamp(cmd.gain,0.f,.85f);
         cmd.rate=std::clamp(cmd.rate,.36f,2.f);
         starts[startCount++]=cmd;
+    }
+    void localAction(Trigger cmd,float variation=1.f){
+        // A quiet elemental accent, kill or ally cannot spend the local
+        // action's cooldown. Replays still share their own onset window.
+        auto& b=bank[cmd.cue];
+        if(clock<b.localReady)return;
+        if(variation>0)cmd.rate+=jitter()*variation;
+        const auto before=startCount;
+        queue(cmd,true);
+        if(startCount==before)return;
+        b.localReady=b.ready;
+        if(b.queued==1)return;
+        // If the weaker copy is in this batch, replace it before computing
+        // gain. A sound already playing on a previous tick keeps its tail.
+        for(std::size_t n=0;n<before;++n)if(starts[n].cue==cmd.cue){
+            starts[n]=starts[--startCount];
+            --b.queued;
+            break;
+        }
     }
     void launch(){
         if(!startCount)return;
@@ -596,7 +667,8 @@ struct Mixer::Impl {
     void offer(Family family,Trigger cmd,int priority=0){
         auto& g=groups[family];
         const auto& b=bank[cmd.cue];
-        if(clock<g.ready||cmd.gain<.005f||(clock<b.ready&&(!b.remote||family==Guest)))return;
+        const bool remote=family==Guest||family==BotAction;
+        if(clock<g.ready||cmd.gain<.005f||(clock<b.ready&&(!b.remote||remote)))return;
         const float score=float(priority)+cmd.gain;
         if(score>g.score||(score==g.score&&cmd.cue<g.best.cue)){
             g.best=cmd;
@@ -611,9 +683,12 @@ struct Mixer::Impl {
         auto& b=bank[g.best.cue];
         // The local choice is committed first. A matching remote sound can
         // neither double it now nor suppress it in a later guest snapshot.
-        if(clock<end||(family==Guest&&clock<b.ready))return;
+        const bool remote=family==Guest||family==BotAction;
+        if(clock<end||(remote&&clock<b.ready))return;
+        const auto before=startCount;
         queue(g.best,b.remote);
-        b.remote=family==Guest;
+        if(startCount==before)return;
+        b.remote=remote;
         end=clock+b.seconds/g.best.rate;
         g.ready=clock+spacing;
     }
@@ -663,18 +738,186 @@ struct Mixer::Impl {
                                 {Reap,Salvo,Press,Plow},
                                 {Stamp,Salvo,Rust,Web},
                                 {Rift,Salvo,Wavefront,Spokes}};
-        const Cue c=preparing?charge[form]:strikes[form][int(pattern)];
+        Cue c=preparing?charge[form]:strikes[form][int(pattern)];
+        if(enemy.bossForm==BossForm::Guardian&&bossFight(s)&&s.tyrant!=Tyrant::None&&
+           s.tyrant<=Tyrant::Mimic&&pattern!=1){
+            const auto tone=tyrantTone(s.tyrant,int(pattern));
+            c=preparing?tone.tell:tone.release;
+        }
         const float rate=pitch[form]*(preparing?.96f+.052f*pattern:1.f);
         const float pan=std::clamp(.5f-(d.x-d.z)*.035f,.17f,.83f);
         const float level=(preparing?.36f:.58f)/(1.f+.005f*lengthSq(d));
         // One boss per district. The pack cannot spend its warning or release.
         queue({c,level,rate,pan,.43f});
     }
-    void reaction(const Event& e,int local,float pan,float distanceSq){
-        if(e.slot<0||e.slot>=MaxPlayers||!(e.value>=0&&e.value<=float(Reaction::Backfire))||
+    static float worldPan(Vec2 offset){
+        return std::clamp(.5f-(offset.x-offset.z)*.032f,.15f,.85f);
+    }
+    void tyrantSignal(const State& s,const Event& e,Vec2 listener){
+        if(s.tyrant==Tyrant::None||s.tyrant>Tyrant::Mimic)return;
+        const auto* body=attacker(s,e.id);
+        if(body&&body->kind==EnemyKind::Boss){
+            // The ordinary windup edge already speaks for the mark. A joint
+            // broken from the flank cancels that stomp, even in a busy pack.
+            if(s.tyrant==Tyrant::Engine&&body->action==EnemyAction::Recover&&
+               lengthSq(e.from-body->pos)>1.f){
+                const Vec2 d=e.to-listener;
+                queue({JointBreak,.48f/(1.f+.006f*lengthSq(d)),1.f,worldPan(d),.43f});
+            }
+            // All offerings share a centre, including the EnemyAttack on
+            // release. The same bank admits one swallow for the whole group.
+            if(s.tyrant==Tyrant::Prophet&&body->action!=EnemyAction::Windup&&lengthSq(e.to-body->pos)<.25f)
+                bossAttack(s,*body,body->pos-listener,false,3.f);
+            return;
+        }
+        if(bossFight(s))return; // a retired body cannot start a new street preview
+        // The street preview has no boss body. The Mimic borrows the marked
+        // diver's weapon here. The Prophet can feed once under the same ID.
+        const auto diver=s.players[e.slot].diver;
+        const int pattern=diver==Diver::Sable?3:diver==Diver::Rook?2:0;
+        Cue cue=tyrantTone(s.tyrant,pattern).tell;
+        Vec2 d=e.from-listener;
+        if(s.tyrant==Tyrant::Prophet&&e.id){
+            if(prophetPreview==e.id){
+                // The return goes from a surviving offering to the original
+                // mark. A delayed replay of the outward cue earns no impact.
+                if(e.from==prophetOrigin||lengthSq(e.to-prophetOrigin)>.01f)return;
+                cue=Offering;
+                d=e.to-listener;
+            }else{
+                prophetPreview=e.id;
+                prophetOrigin=e.from;
+            }
+        }
+        queue({cue,.40f/(1.f+.005f*lengthSq(d)),1.f,worldPan(d),.65f});
+    }
+    void overdrive(const State& s,const Event& e,Reaction r,int local,Vec2 listener){
+        const bool own=e.slot==local;
+        const Vec2 source=e.from-listener,target=e.to-listener;
+        if(!std::isfinite(lengthSq(source))||!std::isfinite(lengthSq(target)))return;
+        if(r==Reaction::Link){
+            // The second caster owns the release. The first is at "from".
+            // One shared pulse sits between them, independent of both ults
+            // and of ordinary assists. A primed link alone is silent.
+            if(lengthSq(e.to-e.from)>2.f*MapSize*MapSize)return;
+            const Vec2 centre=(source+target)*.5f;
+            const float nearSq=std::min({lengthSq(source),lengthSq(target),lengthSq(centre)});
+            const bool participant=own||lengthSq(source)<.25f;
+            if(nearSq>=(participant?contactRangeSq:allyRangeSq))return;
+            const float level=participant?.54f:.33f/(1.f+.009f*nearSq);
+            const Trigger pulse{PairPulse,level,1.f,worldPan(centre),.48f};
+            if(participant)return localAction(pulse,0.f);
+            return queue(pulse);
+        }
+        if(r==Reaction::Drone){
+            // A late snapshot may already show the operator standing again.
+            // Use the two reported points, never the target's current pose.
+            constexpr float reach=droneRange+.1f; // same quantization margin as the tracer
+            if(!e.id||(s.bots&(1u<<e.slot))||lengthSq(e.to-e.from)>reach*reach||
+               std::min(lengthSq(source),lengthSq(target))>=(own?contactRangeSq:allyRangeSq))return;
+            const float rate=.97f+.015f*float(e.id%5);
+            auto chirp=[&](Cue c,Vec2 point,float level){
+                const float d2=lengthSq(point);
+                const float weight=own?.53f+.47f/(1.f+.012f*d2):.47f/(1.f+.018f*d2);
+                const Trigger part{c,level*weight,rate,worldPan(point),.30f};
+                if(own)localAction(part,0.f);
+                else queue(part);
+            };
+            chirp(DroneSend,source,.14f);
+            chirp(DroneMark,target,.115f);
+            return;
+        }
+        if(r==Reaction::Tyrant)return tyrantSignal(s,e,listener);
+        if(r==Reaction::Market){
+            if(own&&e.id&&e.id<=std::size(marketTones))
+                queue({marketTones[e.id-1],.38f,1.f,.5f,.65f});
+            return;
+        }
+        if(r==Reaction::StreetStart||r==Reaction::StreetWon||r==Reaction::StreetLost){
+            // A job points from the objective to an exit, a second mark or
+            // even the listener. Localize the objective, regardless of seat.
+            const bool start=r==Reaction::StreetStart;
+            const auto kind=unsigned(s.street.kind);
+            if(start&&(!kind||kind>std::size(streetTones)))return;
+            const Cue cue=start?streetTones[kind-1]:r==Reaction::StreetWon?JobWon:JobLost;
+            const float level=(start?.35f:.38f)*(.57f+.43f/(1.f+.009f*lengthSq(source)));
+            return offer(start?StreetAlarm:StreetResult,{cue,level,1.f,worldPan(source),.85f});
+        }
+        if(r>=Reaction::StreetStart)return;
+        const auto& tone=overdriveTones[int(r)-int(Reaction::Scissor)];
+        const float distanceSq=lengthSq(target);
+        const bool assist=r==Reaction::Assist;
+        // Only the finisher's seat travels. The other participant hears the
+        // same close coupling when the setup starts at the listener's feet.
+        // A blocked line collapses to the victim and supplies no such hint.
+        const bool foreground=own||(assist&&e.from!=e.to&&lengthSq(source)<.25f);
+        if(distanceSq>=(foreground?contactRangeSq:allyRangeSq))return;
+        const bool bot=(s.bots&(1u<<e.slot))!=0;
+        // Retain feedback for the owner's long bank shot. Neighbouring
+        // reactors share the guest budget, below a nearby combo assist.
+        const float weight=foreground?.36f+.64f/(1.f+.009f*distanceSq):
+                           (assist?.55f:bot?.28f:.39f)/(1.f+.017f*distanceSq);
+        const float rate=.97f+.015f*float(e.id%5);
+        const int priority=foreground?int(own):assist?3:tone.family==MutationProc?1:0;
+        offer(foreground?tone.family:Guest,
+              {tone.cue,tone.level*weight,rate,worldPan(target),tone.interval},priority);
+    }
+    void reaction(const State& s,const Event& e,int local,Vec2 listener){
+        if(e.slot<0||e.slot>=MaxPlayers||!(e.value>=0&&e.value<float(Reaction::Count))||
            std::trunc(e.value)!=e.value)return;
         const auto r=Reaction(int(e.value));
+        if(r>=Reaction::Scissor)return overdrive(s,e,r,local,listener);
+        // Both relays point to the same guardian. Locate the break at the
+        // tower where the diver crossed, even on a later guest snapshot.
+        const bool relay=r==Reaction::Sever||r==Reaction::Blackout;
+        const Vec2 offset=(relay?e.from:e.to)-listener;
+        const float distanceSq=lengthSq(offset);
+        if(!std::isfinite(distanceSq))return;
+        const float pan=worldPan(offset);
+        if(relay){
+            if(e.id<1||e.id>2)return;
+            // The crew can sever both on one tick. Separate cooldowns let
+            // both reports through without competing with a boss warning.
+            const bool finalCut=r==Reaction::Blackout;
+            const float level=(finalCut?.48f:.34f)*(.64f+.36f/(1.f+.012f*distanceSq));
+            queue({finalCut?GridFall:RelayCut,level,1.f,pan,.9f});
+            return;
+        }
         const bool own=e.slot==local;
+        if(!own&&distanceSq>=allyRangeSq&&r!=Reaction::RaidStart&&r!=Reaction::DriveWon&&
+           r!=Reaction::Overload)return;
+        const float rate=.98f+.01f*float(e.id%5);
+        if(r==Reaction::Unhook||r==Reaction::Brace||r==Reaction::Sidestep){
+            // A successful counter can coincide with a kit trait and a drive.
+            // It must survive both, without spending a danger warning.
+            const auto cue=r==Reaction::Unhook?BladeCatch:r==Reaction::Brace?SlamBrake:StepShot;
+            const float level=r==Reaction::Unhook?.36f:r==Reaction::Brace?.41f:.32f;
+            const float gain=level*(own?1.f:.39f)/(1.f+.007f*distanceSq);
+            return offer(own?Counter:Guest,{cue,gain,rate,pan,.21f},1);
+        }
+        if(r==Reaction::RaidStart||r==Reaction::DriveWon){
+            if(e.id>=driveCount)return;
+            // The whole crew hears the terminal. Keep its direction and a
+            // floor under the level when the operator is across the map.
+            const bool won=r==Reaction::DriveWon;
+            const Cue c=Cue((won?FirstReward:FirstRaid)+e.id);
+            const float gain=(won?.49f:.43f)*(.62f+.38f/(1.f+.009f*distanceSq));
+            return offer(won?SiteReward:SiteAlarm,{c,gain,1.f,pan,.9f});
+        }
+        if(r==Reaction::Overload){
+            // Heat belongs to the district. The seat is only a carrier.
+            if(e.id>0&&e.id<=maxHeat)
+                queue({HeatTick,.14f,.88f+.04f*float(e.id),.5f,1.f});
+            return;
+        }
+        if(r>=Reaction::Wire){
+            const int index=int(r)-int(Reaction::Wire);
+            if(index>=driveCount)return;
+            const auto& tone=driveTones[index];
+            const float gain=tone.level*(own?1.f:.39f)/(1.f+.009f*distanceSq);
+            return offer(own?DriveProc:Guest,{reactionCue(r),gain,rate,pan,tone.spacing},
+                         own?tone.priority:0);
+        }
         const bool danger=(r>=Reaction::Snare&&r<=Reaction::Rupture)||r==Reaction::Backfire;
         const bool defensive=danger||r==Reaction::Bastion||r==Reaction::Feedback||
                              r==Reaction::Purge||r==Reaction::FluxShield;
@@ -682,7 +925,6 @@ struct Mixer::Impl {
         const float gain=level*(own?1.f:.39f)/(1.f+.015f*distanceSq);
         // Use a stable target inflection. A dropped or duplicate reaction must
         // not advance jitter for a subsequent weapon impact.
-        const float rate=.98f+.01f*float(e.id%5);
         const Trigger cmd{reactionCue(r),gain,rate,pan,r==Reaction::Lifeline?1.f:.18f};
         if(own&&r==Reaction::Lifeline)return offer(Rescue,cmd);
         const int priority=danger||r==Reaction::Lifeline?2:
@@ -711,6 +953,17 @@ struct Mixer::Impl {
     void events(const State& s,int local){
         if((!enabled&&!capture)||muted||local<0||local>=MaxPlayers)return;
         auto& p=s.players[local];
+        // A guardian clear and Victory share a tick and the same sample.
+        // Reserve the stronger release before any smaller signals. It can
+        // overlap a recent pickup or circuit switch, but never its own replay.
+        const bool victory=std::any_of(s.events.begin(),s.events.begin()+s.eventCount,
+                                      [](const Event& e){return e.kind==EventKind::Victory;});
+        if(victory&&clock>=victoryReady){
+            const Trigger win{Note,.58f,.76f,.5f,.23f};
+            queue(win,true);
+            victoryReady=clock+win.interval;
+            bank[Note].localReady=victoryReady;
+        }
         warnings(s,p.pos);
         // The current call is snapshot state. Packet duplicates, skipped
         // frames and an ordinary render loop must not retrigger its squelch.
@@ -735,31 +988,52 @@ struct Mixer::Impl {
             previousStride=p.stride;
             queue({Hit,.059f,.88f+jitter(),.5f,.12f});
         }
+        std::array<const Event*,MaxPlayers> firebursts{};
         for(int i=0;i<s.eventCount;i++){
             auto& e=s.events[i];
-            auto d=e.to-p.pos;
-            const float pan=std::clamp(.5f-(d.x-d.z)*.032f,.15f,.85f);
-            float gain=(e.slot==local?1.f:.76f)/(1.f+.015f*lengthSq(d));
+            if(e.kind==EventKind::Trigger){
+                if(e.value==float(Reaction::Fireburst)&&unsigned(e.slot)<MaxPlayers&&e.from==e.to)
+                    firebursts[e.slot]=&e;
+                reaction(s,e,local,p.pos);
+                continue;
+            }
+            const bool own=e.slot==local;
+            const bool ally=!own&&e.slot>=0&&e.slot<MaxPlayers;
+            const bool bot=ally&&(s.bots&(1u<<e.slot));
+            const auto d=e.to-p.pos;
+            const float distanceSq=lengthSq(d);
+            if(!std::isfinite(distanceSq))continue;
+            const float pan=worldPan(d);
+            const float gain=(own?1.f:.76f)/(1.f+.015f*distanceSq);
             auto cue=[&](Cue c,float g,float pitch,float interval=.045f){
+                if(ally&&distanceSq>=allyRangeSq)return;
+                if(bot)return offer(BotAction,{c,gain*g*.34f,pitch,pan,interval});
                 queue({c,gain*g,pitch+jitter(),pan,interval});
+            };
+            auto action=[&](Cue c,float g,float pitch,float interval=.045f){
+                if(e.slot==local)localAction({c,gain*g,pitch,pan,interval});
+                else cue(c,g,pitch,interval);
             };
             // Pan weapon launches at the hands, not the far end of a beam.
             // The usual world cues still locate impacts at their targets.
             // A nearby ally firing first must not silence a local attack.
             auto weapon=[&](Cue c,float level,float pitch,float interval=.085f){
-                const bool own=e.slot==local;
                 const Vec2 origin=own?Vec2{}:e.from-p.pos;
+                if(!std::isfinite(lengthSq(origin))||(ally&&lengthSq(origin)>=allyRangeSq))return;
                 const float remote=c==Scatter?.29f:.41f;
                 const float weight=own?1.f:remote/(1.f+.022f*lengthSq(origin));
                 const float side=std::clamp(.5f-(origin.x-origin.z)*.041f,.13f,.87f);
+                if(own&&e.kind!=EventKind::Ultimate)
+                    return localAction({c,level*weight,pitch,side,interval},.65f);
+                if(bot&&e.kind!=EventKind::Ultimate)
+                    return offer(BotAction,{c,level*weight*.65f,pitch,side,interval},1);
                 const float rate=e.kind==EventKind::Ultimate?pitch:pitch+jitter()*.65f;
-                queue({c,level*weight,rate,side,interval},own);
+                queue({c,level*weight*(bot?.73f:1.f),rate,side,interval},own);
             };
             const auto circuit=e.element==Element::Arc?Arc:e.element==Element::Fire?Flame:Rot;
             const auto diver=e.slot>=0&&e.slot<MaxPlayers?s.players[e.slot].diver:Diver::Vesper;
             const bool hammer=diver==Diver::Rook;
             switch(e.kind){
-                case EventKind::Trigger:reaction(e,local,pan,lengthSq(d));break;
                 case EventKind::Ultimate: {
                     if(e.slot<0||e.slot>=MaxPlayers||e.id>=std::size(ultimates))break;
                     const Cue release=ultimates[e.id];
@@ -786,14 +1060,14 @@ struct Mixer::Impl {
                         cue(Sweep,overhead?.22f:.35f,overhead?.89f:1.20f,.13f);
                         break;
                     }
-                    cue(e.value>=2?Cut:e.value>=1?Back:Sweep,.53f,e.value>=2?.78f:1.06f);
+                    action(e.value>=2?Cut:e.value>=1?Back:Sweep,.53f,e.value>=2?.78f:1.06f);
                     if(e.value>=2)cue(Sweep,.41f,.68f);
                     break;
                 case EventKind::Quake: {
                     // Fault Line's later 2.25 m contacts occur only if the
                     // lane is clear. Follow them outwards, not at the hands.
                     if(e.id==4&&e.value==2.25f){
-                        queue({Fracture,.65f*gain,1.f+jitter(),pan,.06f},e.slot==local);
+                        action(Fracture,.65f,1.f,.06f);
                         break;
                     }
                     const float pressure=e.id?float(std::min(e.id-1,3u)):0.f;
@@ -826,16 +1100,27 @@ struct Mixer::Impl {
                     }
                     break;
                 }
-                case EventKind::Dash:cue(Dash,.53f,.89f);break;
-                case EventKind::Hit:
-                    if(hammer&&s.players[e.slot].action==Action::Attack
-                       &&s.players[e.slot].combo==0)cue(Quake,.30f,1.21f,.28f);
-                    cue(Hit,diver==Diver::Sable?.33f:.45f,e.value>40?.68f:1.03f);
-                    cue(Metal,.24f,.87f,.117f);break;
+                case EventKind::Dash:action(Dash,.53f,.89f);break;
+                case EventKind::Hit: {
+                    if((!own&&!ally)||distanceSq>=(own?contactRangeSq:allyRangeSq))break;
+                    const bool slam=hammer&&s.players[e.slot].action==Action::Attack&&s.players[e.slot].combo==0;
+                    const float level=slam?.51f:diver==Diver::Sable?.37f:.46f;
+                    const float weight=own?.38f+.62f/(1.f+.012f*distanceSq):gain*(bot?.32f:.47f);
+                    const float rate=(e.value>40?.89f:1.06f)+.015f*float(int(e.id%7)-3);
+                    // Resolve the nearest contact after reading the entire
+                    // volley. A footstep, KO or allied hit cannot reserve it.
+                    offer(own?DirectHit:Guest,{slam?HammerHit:ContactHit,level*weight,rate,pan,.054f});
+                    break;
+                }
                 case EventKind::Kill:
+                    if(ally){
+                        if(distanceSq<allyRangeSq)
+                            offer(Guest,{ContactHit,gain*(bot?.18f:.25f),.79f,pan,.11f});
+                        break;
+                    }
                     cue(Hit,.50f,.57f,.057f);
                     cue(Cut,.35f,.57f,.13f);break;
-                case EventKind::Cast:cue(circuit,.77f,.9f,.24f);break;
+                case EventKind::Cast:action(circuit,.77f,.9f,.24f);break;
                 case EventKind::Blast:
                     if(e.slot<0){
                         const Cue impact=circuit==Arc?Spark:circuit==Flame?Cinder:Spore;
@@ -843,9 +1128,15 @@ struct Mixer::Impl {
                     }else cue(circuit,.47f,.9f,.24f);
                     break;
                 case EventKind::Chain:cue(Arc,.29f,1.34f,.152f);break;
-                case EventKind::Ignite:cue(Flame,.28f,1.18f,.34f);break;
+                case EventKind::Ignite: {
+                    // Up to three victims light from one reactor pulse.
+                    // A lost trigger leaves the ordinary ignition audible.
+                    const auto* burst=unsigned(e.slot)<MaxPlayers?firebursts[e.slot]:nullptr;
+                    if(!burst||burst->to!=e.from)cue(Flame,.28f,1.18f,.34f);
+                    break;
+                }
                 case EventKind::Corrupt:cue(Rot,.2f,1.26f,.67f);break;
-                case EventKind::Hurt:case EventKind::Down:cue(Hit,.68f,.5f);cue(Arc,.23f,.51f,.135f);break;
+                case EventKind::Hurt:case EventKind::Down:action(Hit,.68f,.5f);cue(Arc,.23f,.51f,.135f);break;
                 case EventKind::EnemyAttack: {
                     const auto* enemy=attacker(s,e.id);
                     if(enemy&&enemy->kind==EnemyKind::Boss)
@@ -859,10 +1150,21 @@ struct Mixer::Impl {
                     if(int(e.value)==int(EnemyKind::Boss))queue({Boss,.71f,.83f,.5f,3.f});
                     else if(int(e.value)==int(EnemyKind::Elite))cue(Boss,.53f,1.4f,2.f);
                     break;
-                case EventKind::Pickup:cue(Note,.2f,1.65f,.3f);break;
-                case EventKind::Revive:case EventKind::Boon:case EventKind::Clear:
+                case EventKind::Pickup:if(!bot)cue(Note,.2f,1.65f,.3f);break;
+                case EventKind::Clear:
+                    if(!victory)localAction({Note,.36f,1.f,.5f,.25f},0.f);
+                    break;
+                case EventKind::Boon:
+                    // A purchase and the card it accompanies settle on the
+                    // same tick. The hardware supplies the confirmation.
+                    if(bot||std::any_of(s.events.begin(),s.events.begin()+s.eventCount,[&](const Event& other){
+                        return other.kind==EventKind::Trigger&&other.value==float(Reaction::Market)&&
+                               other.slot==e.slot&&other.id&&other.id<=std::size(marketTones);
+                    }))break;
+                    [[fallthrough]];
+                case EventKind::Revive:
                     queue({Note,.36f,1.f,.5f,.25f});break;
-                case EventKind::Victory:queue({Note,.58f,.76f,.5f,.23f});break;
+                case EventKind::Victory:break; // reserved above
                 case EventKind::Defeat:queue({Boss,.5f,.52f,.5f,.7f});break;
                 default:break;
             }
@@ -874,6 +1176,17 @@ struct Mixer::Impl {
         commit(Rescue,1.f);
         commit(Status,.09f);
         commit(ActionProc,.09f);
+        commit(DriveProc,.11f);
+        commit(Counter,.12f);
+        commit(SiteAlarm,.9f);
+        commit(SiteReward,.9f);
+        commit(DirectHit,.054f);
+        commit(MutationProc,.12f);
+        commit(ReactorProc,.05f);
+        commit(ComboProc,.30f);
+        commit(StreetAlarm,.85f);
+        commit(StreetResult,.85f);
+        commit(BotAction,.12f);
         commit(Guest,.15f);
         launch();
     }

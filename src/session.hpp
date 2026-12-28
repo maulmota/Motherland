@@ -3,6 +3,8 @@
 #include "presentation.hpp"
 #include "targeting.hpp"
 #include "rewards.hpp"
+#include "expedition_records.hpp"
+#include "route_report.hpp"
 #include "aftermath.hpp"
 #include "audio.hpp"
 #include "fx.hpp"
@@ -36,7 +38,11 @@ struct Session {
     const Options& opts;
     Preferences prefs;
     Career career;
-    Rewards rewards;
+    ExpeditionRecords records;
+    bool recordsOK{};
+    Clock::time_point recordRetry{};
+    // A solo game between visits cannot replace the guest's receipt.
+    Rewards rewards, guestRewards;
     Targeting targeting;
     bool alternate{},proceed{},cursorHidden{},justUnlocked{},careerOK{true};
     std::uint8_t tune{},unlockedSwaps{};
@@ -71,22 +77,31 @@ struct Session {
     uint32_t epoch{};
     double accumulator{};
     float clock{},motionTime{};
+    int bots{};
+    bool otherCompanion{};
+    std::uint8_t selectedDeal{};
     int endHold{},slot{-1},selection{-1},frame{},drawn{},maxTeam{},peak{},maxTris{},initialTicks{},peakTick{},observedPeers{};
     bool active{},online{},quit{},ready{},skipClock{},lost{},changed{},testMenu{},pausedLast{},started{};
-    bool pilot{},waitForRelease{},remoteResults{};
+    bool pilot{},waitForRelease{},remoteResults{},returning{};
     bool useProfile{};
     Diver selected{Diver::Vesper};
     Difficulty difficulty{Difficulty::Standard};
+    RouteReport routeReport{};
+    std::array<unsigned,unsigned(Reaction::Count)> reactions{};
+    int maxBots{},botKills{},linkBursts{},droneShots{},streetWins{};
+    std::uint8_t resultBots{};
     int peakCharge{},rails{},quakes{},peakLiving{},triggers{};
     int peakFrame{},firstCall{-1},jammed{},answered{};
     CallPhase lastCall{};
     Party resultRoster{};
     std::uint8_t resultSlots{};
-    explicit Session(const Options& o,bool profile=true):opts(o),mixer(!o.silent||o.audioCheck),useProfile(profile&&!o.hidden&&!o.fixed){
+    explicit Session(const Options& o,bool profile=true):opts(o),mixer(!o.silent||o.audioCheck),useProfile(profile&&!o.hidden&&!o.fixed&&!o.autopilot&&!o.self){
         if(!opts.mix.empty() && !mixer.beginCapture(opts.mix))throw std::runtime_error("Cannot open the offline mix");
         if(useProfile){
             prefs.load();
             careerOK=career.load(storage()/"career.dat");
+            recordsOK=records.load(storage());
+            if(!recordsOK)ui.notify("Expedition records unreadable. This session will stay in memory.");
             if(!careerOK)ui.notify("Progress could not be read. Your existing record will be preserved.");
             else if(career.recovered())ui.notify("Recovered progress from the last good save.");
         }
@@ -119,7 +134,7 @@ struct Session {
             UiCommand cmd;
             cmd.action=opts.host?UiAction::Host:!opts.join.empty()?UiAction::Join:UiAction::Solo;
             cmd.address=opts.join;cmd.key=opts.key;cmd.port=opts.port;cmd.seed=opts.seed;cmd.diver=selected;
-            cmd.alternate=opts.alternate;
+            cmd.alternate=opts.alternate;cmd.bots=opts.bots;cmd.otherCompanion=opts.otherCompanion;
             cmd.difficulty=difficulty;
             if(!apply(cmd))throw std::runtime_error(std::string("Could not start game. ")+std::string(net.status()));
             pilot=opts.autopilot;
@@ -127,6 +142,8 @@ struct Session {
     }
     ~Session(){
         if(cursorHidden)ShowCursor();
+        if(useProfile && !pilot && recordsOK && records.dirty() && !records.save())
+            TraceLog(LOG_WARNING,"Expedition records could not be saved.");
         if(useProfile && careerOK && career.dirty())career.save(storage()/"career.dat");
         if(useProfile && changed){
             prefs.zoom=follow.goal;
@@ -136,13 +153,15 @@ struct Session {
     UiFrame uiData(const State& data) const {
         return {data,map,camera,ready?slot:-1,online,net.hosting(),net.status(),net.key(),prefs.mute,
             IsWindowFullscreen()||IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE),net.ping(),net.port(),address,
-            (online && ready && !net.hosting())?float(secondsSince(lastSnapshot)):0.f,net.dedicated()||remoteResults,net.startParty(),&career,remoteResults,justUnlocked,unlockedSwaps,pilot||opts.autopilot,prefs.motion};
+            (online && ready && !net.hosting())?float(secondsSince(lastSnapshot)):0.f,net.dedicated()||remoteResults,net.startParty(),&career,remoteResults,justUnlocked,unlockedSwaps,pilot||opts.autopilot,prefs.motion,
+            remoteResults && authority.phase==RunPhase::Victory && net.canResume(),remoteResults && returning,
+            useProfile && !pilot ? &records : nullptr};
     }
     void resetPresentation(){
-        remoteResults=false;proceed=false;finishTicks=endHold=0;
+        remoteResults=returning=false;proceed=false;finishTicks=endHold=0;
         targeting.clear();
         guest.reset();fx.reset();scars.reset();impact.clear();finale.clear();duel.clear();crowd.clear();spacing.clear();numbers.clear();follow.reset();
-        mixer.reset();controls.clear();selection=-1;clock=motionTime=0;accumulator=0;
+        mixer.reset();controls.clear();selection=-1;selectedDeal=0;clock=motionTime=0;accumulator=0;
         skipClock=true;ready=false;shown={};authority={};
     }
     void setupMap(uint32_t seed){
@@ -157,11 +176,13 @@ struct Session {
         setupMap(firstSeed);
         sim=std::make_unique<Sim>(map,selected,alternate,1,0,tune,difficulty);
         slot=0;sim->setRoster(online?net.roster():1,0,online?net.party():Party{},online?net.alternates():0);
+        sim->setBots(bots,otherCompanion);
         beginDistrict(false);
     }
     void beginDistrict(bool crossing){
         justUnlocked=false;unlockedSwaps=0;
         rewards.enter(sim->state,slot,false,crossing);
+        if(useProfile && !pilot)records.enter(sim->state,slot,false,crossing);
         authority=shown=sim->state;
         pilotAim=shown.players[slot].yaw;
         if(online)net.publish(authority);
@@ -172,19 +193,24 @@ struct Session {
         fx.update(shown,0,0);scars.update(shown,map,0);
         shown.eventCount=0;ui.startPlay();
     }
-    void cross(){
-        if(!sim || (online && !net.hosting()) || !sim->nextDistrict(map))return;
+    void cross(bool assault=false){
+        if(!sim || (online && !net.hosting()))return;
+        if(assault && blackoutWon(sim->state)){
+            if(!sim->enterArcology(map))return;
+        }else if(!sim->nextDistrict(map))return;
         resetPresentation();
         started=false;resultSlots=0;observedPeers=0;
         renderer.rebuild(map);
         beginDistrict(true);
     }
     void award(const State& data){
-        if(pilot || opts.autopilot || !useProfile || !careerOK || slot<0 || slot>=MaxPlayers)return;
+        if(pilot || opts.autopilot || !useProfile || slot<0 || slot>=MaxPlayers)return;
+        records.observe(data,slot);
+        if(!careerOK)return;
         const auto d=data.players[slot].diver;
         const bool locked=!career.unlocked(d);
         const auto previous=career.swapMask(d);
-        if(!rewards.collect(data,slot,career))return;
+        if(!(sim?rewards:guestRewards).collect(data,slot,career))return;
         if(locked && career.unlocked(d))justUnlocked=true;
         unlockedSwaps|=std::uint8_t(career.swapMask(d)&~previous);
         if(!career.save(storage()/"career.dat"))
@@ -200,6 +226,8 @@ struct Session {
             selected=cmd.diver;
             if(cmd.action!=UiAction::Join) {
                 if(!validDifficulty(cmd.difficulty))return false;
+                bots=std::clamp(cmd.bots,0,MaxPlayers-1);
+                otherCompanion=bots==1 && cmd.otherCompanion;
                 difficulty=cmd.difficulty;
                 ui.setDifficulty(difficulty);
             }
@@ -219,11 +247,17 @@ struct Session {
                 ToggleBorderlessWindowed();
 #endif
                 skipClock=true;break;
-            case UiAction::Choose:selection=cmd.choice;break;
+            case UiAction::Choose:selection=cmd.choice;selectedDeal=cmd.deal;break;
             case UiAction::Proceed:
                 if(ready && authority.phase==RunPhase::Victory && !remoteResults){
-                    if(sim)cross();
-                    else if(net.dedicated())proceed=true;
+                    if(sim)cross(cmd.deal==1);
+                    else if(net.dedicated()){proceed=true;selectedDeal=cmd.deal;}
+                }
+                break;
+            case UiAction::Rejoin:
+                if(remoteResults && !returning && authority.phase==RunPhase::Victory && net.canResume()){
+                    returning=net.retry();
+                    if(!returning)ui.notify(net.status());
                 }
                 break;
             case UiAction::Restart:
@@ -257,13 +291,26 @@ struct Session {
         toggle(KEY_F4,prefs.numbers,"Damage numbers on","Damage numbers off");
     }
     void network(){
-        if(!online||remoteResults)return;
-        const bool keepResult=ready && terminal(authority) && net.dedicated();
+        if(!online||(remoteResults&&!returning))return;
+        const bool keepResult=remoteResults || (ready && terminal(authority) && net.dedicated());
         net.poll();
         if(!net.connected()&&!net.joining()){
-            // A remote server hosts one run. Keep the completed scorecard
-            // readable after it exits instead of offering a stale reconnect.
-            if(keepResult){remoteResults=true;net.close();return;}
+            // A clean server shutdown leaves a final scorecard. A lost link
+            // at Victory leaves that scorecard readable throughout a retry.
+            if(keepResult){
+                remoteResults=true;
+                if(returning)ui.notify(net.status());
+                returning=false;
+                if(authority.phase!=RunPhase::Victory || !net.canResume())net.close();
+                return;
+            }
+            // One automatic, ticket-only recovery for active online play.
+            // Never turn a failed return into a new diver or an endless loop.
+            if(!sim && ready && !returning && !opts.hidden && net.canResume() && net.retry()){
+                resetPresentation();returning=true;slot=-1;epoch=0;
+                ui.startPlay();ui.notify("Signal lost. Rejoining your party...");
+                return;
+            }
             auto why=std::string(net.status());
             TraceLog(LOG_WARNING,"Connection ended: %s",why.c_str());
             const bool guestForm=!sim;
@@ -276,13 +323,15 @@ struct Session {
         if(net.hosting()){
             // A disconnect and a join can share a render frame. Observe the
             // empty slot even when the occupied bitmask is identical afterwards.
-            const auto mask=net.roster(),vacated=net.takeVacated(),resumed=net.takeResumed();
+            std::uint8_t dropped{};
+            const auto mask=net.roster(),vacated=net.takeVacated(&dropped),resumed=net.takeResumed();
             std::uint8_t current=0;
-            for(int i=0;i<MaxPlayers;i++)if(authority.players[i].active)current|=std::uint8_t(1u<<i);
+            for(int i=0;i<MaxPlayers;i++)if(authority.players[i].active && !(authority.bots&(1u<<i)))current|=std::uint8_t(1u<<i);
             if(sim && (vacated || resumed || current!=mask)){
-                if(vacated)sim->setRoster(std::uint8_t(mask & ~vacated),resumed,net.party(),net.alternates());
+                if(vacated)sim->setRoster(std::uint8_t(mask & ~vacated),resumed,net.party(),net.alternates(),dropped);
                 sim->setRoster(mask,resumed,net.party(),net.alternates());
                 authority=shown=sim->state;
+                if(useProfile && !pilot)records.observe(authority,slot);
                 authority.eventCount=shown.eventCount=0;
                 observe(authority);
             }
@@ -293,16 +342,21 @@ struct Session {
         if(!net.receive(packet))return;
         lastSnapshot=Clock::now();
         slot=net.slot();
-        if(!ready || packet.seed!=map.seed || epoch!=net.epoch()) {
+        const bool returned=returning && net.resumed();
+        if(returning || !ready || packet.seed!=map.seed || epoch!=net.epoch()) {
             const bool crossing=ready && packet.depth>1 && packet.depth==authority.depth+1u
                                && packet.runSeed==authority.runSeed;
-            rewards.enter(packet,slot,!ready && net.resumed(),crossing);
+            const bool resumed=(!ready || returned) && net.resumed();
+            const auto missed=net.missedClears();
+            guestRewards.enter(packet,slot,resumed,crossing,net.epoch(),missed);
+            if(useProfile && !pilot)records.enter(packet,slot,resumed,crossing,net.epoch(),missed);
             justUnlocked=false;unlockedSwaps=0;
             setupMap(packet.seed);epoch=net.epoch();
             initialTicks=int(packet.tick);ready=true;clock=float(packet.tick)*TickDt;
             shown=packet;
             pilotAim=shown.players[slot].yaw;
-            if(packet.players[slot].diver!=selected)
+            if(returned)ui.notify("Rejoined your party.");
+            else if(packet.players[slot].diver!=selected)
                 ui.notify("Rejoined as "+std::string(diverName(packet.players[slot].diver))+".");
             camera=follow.update(shown.players[slot],0,0,0);
             if(ui.screen!=UiScreen::Playing)ui.startPlay();
@@ -312,6 +366,15 @@ struct Session {
         guest.receive(packet,slot,net.acknowledged());
     }
     void observe(const State& data){
+        if(!opts.report.empty()){
+            routeReport.record(data);
+            maxBots=std::max(maxBots,std::popcount(unsigned(data.bots)));
+            if(!resultSlots){
+                botKills=0;
+                for(int i=0;i<MaxPlayers;++i)if(data.bots & (1u<<i))botKills+=data.players[i].kills;
+                resultBots=data.bots;
+            }
+        }
         int team=0;
         for(auto& p:data.players)team+=p.active;
         // The host stays alive to deliver the terminal snapshot after guests
@@ -322,13 +385,14 @@ struct Session {
                 resultRoster[i]=data.players[i].diver;
             }
         }
-        if(team!=observedPeers){
+        const int humans=team-std::popcount(unsigned(data.bots));
+        if(humans!=observedPeers){
             if(online && observedPeers){
-                if(team>observedPeers)ui.notify("A diver joined the run.");
-                else if(team<observedPeers)ui.notify("A diver left the run.");
+                if(humans>observedPeers)ui.notify("A diver joined the run.");
+                else if(humans<observedPeers)ui.notify("A diver left the run.");
             }
             TraceLog(LOG_INFO,"Motherland: party %d, slot %d tick %u",team,slot,data.tick);
-            observedPeers=team;
+            observedPeers=humans;
         }
         maxTeam=std::max(maxTeam,team);peak=std::max(peak,data.enemyCount);
         if(data.remaining>peakLiving){peakFrame=frame;peakLiving=data.remaining;}
@@ -349,15 +413,25 @@ struct Session {
         impact.update(shown,slot,dt,prefs.motion);
         spacing.update(shown,map,slot,dt);
         fx.update(shown,dt,slot);scars.update(shown,map,dt);
-        numbers.update(shown,dt,slot);mixer.events(shown,slot);
+        numbers.update(shown,dt,slot);mixer.events(shown,slot);ui.events(shown);
         if(!sim)guest.restoreEvents(shown);
         if(!opts.report.empty() && slot>=0 && slot<MaxPlayers){
             peakCharge=std::max(peakCharge,int(shown.players[slot].charge));
+            for(int i=0;i<shown.eventCount;i++)if(shown.events[i].kind==EventKind::Trigger){
+                const float code=shown.events[i].value;
+                linkBursts+=code==float(Reaction::Link);
+                droneShots+=code==float(Reaction::Drone);
+                streetWins+=code==float(Reaction::StreetWon);
+            }
             for(int i=0;i<shown.eventCount;i++)if(shown.events[i].slot==slot){
                 rails+=shown.events[i].kind==EventKind::Rail;
                 quakes+=shown.events[i].kind==EventKind::Quake;
                 ultimateCount+=shown.events[i].kind==EventKind::Ultimate;
-                triggers+=shown.events[i].kind==EventKind::Trigger;
+                if(shown.events[i].kind==EventKind::Trigger){
+                    ++triggers;
+                    const auto code=shown.events[i].value;
+                    if(code>=0 && code<float(Reaction::Count))++reactions[unsigned(code)];
+                }
             }
         }
         if(eventLog.is_open())for(int i=0;i<shown.eventCount;i++){
@@ -385,21 +459,25 @@ struct Session {
         int steps=0;
         while(accumulator+1e-8>=TickDt && steps<8){
             accumulator-=TickDt;steps++;
-            Input cmd=pilot?autopilot(authority,map,slot):controls.take();
+            Input cmd=pilot?autopilot(authority,map,slot,opts.siteMask):controls.take();
             if(pilot){
                 pilotAim=cmd.aim;
+                if(cmd.choice>=0 && cmd.choice<6)
+                    cmd.deal=authority.players[slot].mutation==Mutation::None?std::uint8_t(opts.secondMod):
+                             (authority.room==3?opts.buy:std::uint8_t(0));
                 if(cmd.choice>=0 && opts.riskCard>=0 && authority.players[slot].risk<0)
                     cmd.choice=int8_t(opts.riskCard+3);
                 if(authority.phase==RunPhase::Victory && authority.depth<unsigned(opts.districts)){
                     ++finishTicks;
                     if(finishTicks>=96){
-                        if(sim){cross();return;}
-                        if(net.dedicated() && !(finishTicks%12))proceed=true;
+                        const bool siege=opts.assault && blackoutWon(authority);
+                        if(sim){cross(siege);return;}
+                        if(net.dedicated() && !(finishTicks%12)){proceed=true;selectedDeal=std::uint8_t(siege);}
                     }
                 }
             }
-            if(selection>=0){cmd.choice=int8_t(selection);selection=-1;}
-            if(proceed){cmd.proceed=true;proceed=false;}
+            if(selection>=0){cmd.choice=int8_t(selection);cmd.deal=selectedDeal;selection=-1;selectedDeal=0;}
+            if(proceed){cmd.proceed=true;cmd.deal=selectedDeal;proceed=false;selectedDeal=0;}
             if(sim){
                 std::array<Input,MaxPlayers> inputs{};
                 inputs[0]=cmd;
@@ -499,10 +577,19 @@ struct Session {
         const bool pauseSolo=active&&alone&&(ui.screen==UiScreen::Pause||(!focused&&!opts.hidden&&!opts.fixed));
         if(pausedLast!=pauseSolo){controls.clear();skipClock=true;pausedLast=pauseSolo;}
         if(skipClock){dt=0;skipClock=false;}
-        mixer.frame(dt,active,pauseSolo,ready&&shown.room==RoomCount-1,prefs.mute);
+        mixer.frame(dt,active,pauseSolo,ready&&bossFight(shown),prefs.mute);
         if(active && ready && !pauseSolo) advance(dt,focused);
         else {accumulator=0;controls.clear();}
         if(useProfile){
+            // A second running client may be saving its own clear. Never
+            // wait for that writer during combat or report it every frame.
+            if(!pilot && recordsOK && records.dirty() && begin>=recordRetry){
+                if(records.save())recordRetry={};
+                else {
+                    if(recordRetry==Clock::time_point{})ui.notify("Records are in memory. The game will retry saving.");
+                    recordRetry=begin+std::chrono::seconds(5);
+                }
+            }
             const bool cursor=active && ready && focused && !pilot && !opts.clean && !finale.hidden() &&
                 !ui.capturesInput(uiData(shown)) && targeting::visible(shown,slot);
             if(cursor!=cursorHidden){
@@ -530,12 +617,28 @@ struct Session {
         const auto stats=net.stats();
         const auto dodge=sim ? sim->dodgeStats() : Sim::DodgeStats{};
         const auto motion=guest.metrics(); // Last played district, reset on map and authority changes.
+        routeReport.record(shown);
         std::ofstream out(opts.report);
         if(!out)throw std::runtime_error("Report could not be written");
+        const Player& diver=shown.players[slot>=0 && slot<MaxPlayers?slot:0];
         out<<"{\n"
+          <<"  \"bots\": "<<std::popcount(unsigned(resultBots))<<", \"botMask\": "<<int(resultBots)
+          <<", \"peakBots\": "<<maxBots<<", \"botKills\": "<<botKills<<",\n"
+          <<"  \"mod\": \""<<modSpec(diver.mutation).name<<"\", \"reactor\": "<<int(diver.reactor)
+          <<", \"scrap\": "<<int(diver.scrap)<<", \"pact\": "<<int(diver.pact)<<",\n"
+          <<"  \"assists\": "<<reactions[unsigned(Reaction::Assist)]<<", \"arcs\": "<<reactions[unsigned(Reaction::SparkRun)]
+          <<", \"market\": "<<reactions[unsigned(Reaction::Market)]<<", \"streetWins\": "<<streetWins<<",\n"
+          <<"  \"fused\": "<<int(diver.fused)<<", \"links\": "<<linkBursts<<", \"droneShots\": "<<droneShots
+          <<", \"trophies\": "<<int(shown.trophies)<<", \"grudge\": "<<int(shown.grudge)<<",\n"
+          <<"  \"siege\": "<<int(shown.siege)<<", \"tyrant\": \""<<tyrantName(shown.tyrant)<<"\",\n"
           <<"  \"diver\": \""<<diverName(slot>=0&&slot<MaxPlayers?shown.players[slot].diver:selected)
           <<"\", \"peakCharge\": "<<peakCharge<<", \"rails\": "<<rails<<", \"quakes\": "<<quakes<<",\n"
           <<"  \"difficulty\": "<<int(shown.difficulty)<<", \"bossForm\": "<<int(shown.bossForm)
+          <<", \"sites\": "<<int(shown.grid.taken)<<", \"heat\": "<<heatLevel(shown)
+          <<", \"traceTicks\": "<<shown.grid.traceTicks<<", \"relays\": "<<int(shown.grid.relays)
+          <<", \"blackout\": "<<int(blackoutWon(shown))
+          <<", \"activeTicks\": "<<shown.grid.ticks<<", \"drives\": "<<int(installedDrives(shown.grid,shown.seed))
+          <<", \"inRaid\": "<<int(shown.grid.raid)<<", \"legacy\": "<<int(shown.grid.legacy)
           <<", \"peakLiving\": "<<peakLiving<<", \"triggers\": "<<triggers<<",\n"
           <<"  \"peakFrame\": "<<peakFrame<<", \"firstCall\": "<<firstCall
           <<", \"jammed\": "<<jammed<<", \"answered\": "<<answered<<",\n"
@@ -544,6 +647,7 @@ struct Session {
           <<", \"tune\": "<<int(slot>=0&&slot<MaxPlayers?shown.players[slot].tune:tune)
           <<", \"renown\": "<<(slot>=0&&slot<MaxPlayers?shown.players[slot].renown:0)
           <<", \"risk\": "<<(slot>=0&&slot<MaxPlayers?shown.players[slot].risk:-1)<<",\n"
+          <<"  \"siteHistory\": "<<routeReport.series(false)<<", \"blackoutHistory\": "<<routeReport.series(true)<<",\n"
           <<"  \"partyDivers\": [";
         for(int i=0;i<MaxPlayers;++i){
             const auto& p=shown.players[i];

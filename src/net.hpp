@@ -7,6 +7,7 @@
 namespace ml {
 
 inline constexpr std::uint16_t DefaultNetPort = 42963;
+inline constexpr std::uint32_t NetProtocol = 0x4D4C000Fu; // "ML", wire revision 15.
 
 // Single-threaded game-loop endpoint. Only the host runs Sim. A dedicated
 // server runs the same game without occupying a local player slot.
@@ -26,6 +27,10 @@ public:
     // diver and loadout. New arrivals request both. Poll even while in menus.
     bool join(std::string_view address, std::uint16_t port, std::string_view key,
               Diver diver = Diver::Vesper, bool alternate = false, std::uint8_t tune = 0);
+    // Offline guest after transport loss. Retry the last accepted endpoint
+    // and invite without joining as a new diver if the claim has expired.
+    bool canResume() const;
+    bool retry();                 // Begins an asynchronous return. Poll as for join().
     void poll();
     void close();
 
@@ -35,18 +40,23 @@ public:
     bool joining() const;
     bool connected() const;       // Active host or accepted client.
     int slot() const;             // Local player 0..3. Dedicated authority and offline return -1.
-    std::uint8_t roster() const;  // Occupied slots as bits. Zero is a valid empty dedicated lobby.
+    std::uint8_t roster() const;  // Human seats only. State::bots belongs to the simulation.
     // Host-side assignments for occupied guest seats. Use roster() for occupancy.
     // A local host chooses independently. Guests read the authoritative snapshot.
     Party party() const;
     // Occupied guest seats only. Bits 0..3 choose alternate primaries,
     // 4..7 swap mobility skills, and 8..11 swap ultimates.
     PartyKits alternates() const;
+    // Only a vacant host seat with a live ticket lost to a transport failure.
+    // A clean departure can still rejoin, but never holds up the next district.
+    bool awaitingResume() const;
     bool resumed() const;           // Guest was admitted on a live claim in this epoch.
+    MissedClears missedClears() const; // Guest receipt for the current and prior district.
     // Host: consume both sticky masks just before applying the next roster.
     // First release vacated seats, then add the current roster. Pass the same
     // resume mask to both calls so an unrelated rejoin keeps its progression.
-    std::uint8_t takeVacated();
+    // dropped receives the subset lost to transport with a live return ticket.
+    std::uint8_t takeVacated(std::uint8_t* dropped=nullptr);
     std::uint8_t takeResumed();
     std::uint16_t port() const;
     int ping() const;             // Smoothed round-trip milliseconds, worst guest on host.

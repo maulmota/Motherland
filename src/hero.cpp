@@ -570,11 +570,16 @@ constexpr Mat recess = paint(0x51423f,.06f,Surface::Metal);
 constexpr Mat shadow = paint(0x757b81);
 constexpr Mat ivory = paint(0xc9c3b3);
 constexpr Mat chalk = paint(0xe9e0c9);
+// A small area of two-tone rescue paint. Both values stay below bloom
+// and ignore the colour of the nearest weapon or fire pool.
+constexpr Mat signalIvory = paint(0xf6efd9,.72f,Surface::Unlit);
+constexpr Mat signalInk = paint(0x172231,.42f,Surface::Unlit);
 // Circuit colour belongs to the lamps and cutting edge. Keep crew identity
 // on the shell, the two signal tails and the profile of the radio vanes.
 struct Livery {
     Mat mark, cloth, hem, shade;
     float leftVane, rightVane, longTail, shortTail, stripe;
+    bool locator{};
 };
 
 constexpr Livery kit(int colour, int light, int dark, float left, float right,
@@ -650,7 +655,7 @@ struct Slice {
     float fore{}, side{}, rake{}; // offset along local F, R and front-edge height
 };
 
-void loft(Geo& g, const Frame& f, std::initializer_list<Slice> rings, Mat m) {
+void loft(Geo& g, const Frame& f, std::initializer_list<Slice> rings, Mat m, const Mat* cuff=nullptr) {
     // Twelve-sided elliptical cross sections. A raked section lets the
     // shoulder, brow, sabaton and cowl curl over the adjoining layer.
     constexpr float c = .866025404f;
@@ -660,7 +665,8 @@ void loft(Geo& g, const Frame& f, std::initializer_list<Slice> rings, Mat m) {
     };
     V prev[12], next[12];
     Mat before[12], coating[12];
-    const bool glazed=ceramic(m);
+    // Keep the machined edges and chips on the painted helmet and pauldrons.
+    const bool glazed=ceramic(m) || m.surface==Surface::Unlit;
     const int seed=int(rings.begin()->width*1000.f)+int(rings.size());
     for (const Slice& q : rings) {
         const V centre = f.at(q.side,q.h,q.fore);
@@ -671,9 +677,12 @@ void loft(Geo& g, const Frame& f, std::initializer_list<Slice> rings, Mat m) {
         const bool first = &q==rings.begin(), last = &q==rings.end()-1;
         const int ring=int(&q-rings.begin());
         if (glazed) {
+            // A contrasting lower course wraps under the crown and grades
+            // into the next bevel, keeping a dark edge in the overhead view.
+            const Mat coat=cuff && ring<2 ? *cuff : m;
             for (int i=0;i<12;i++) {
                 const float salt=.036f*float((i*3+ring*7+seed)%5);
-                coating[i]=tone(m,(first?.817f:1.035f)-salt);
+                coating[i]=tone(coat,(first?.817f:1.035f)-salt);
             }
         }
         // Curve the ceramic around each cross section while retaining sharp
@@ -837,9 +846,10 @@ void helmet(Geo& g, const Rig& s, const Spectrum& e, const Livery& crew) {
               {.041f,.141f,.173f,.004f},{.09f,.122f,.151f}},black);
     loft(g,h,{{.006f,.145f,.185f,-.006f,0,.056f},{.045f,.153f,.195f,-.009f,0,.038f},
               {.107f,.136f,.168f,-.024f,0,.019f},{.156f,.093f,.104f,-.034f},
-              {.169f,.051f,.049f,-.038f}},ivory);
+              {.169f,.051f,.049f,-.038f}},crew.locator?signalIvory:ivory,crew.locator?&signalInk:nullptr);
     loft(g,h,{{-.007f,.148f,.186f,-.005f,0,.057f},{.017f,.155f,.197f,-.006f,0,.051f}},iron);
-    loft(g,h,{{.023f,.149f,.19f,-.01f,0,.044f},{.036f,.155f,.196f,-.009f,0,.039f}},chalk);
+    loft(g,h,{{.023f,.149f,.19f,-.01f,0,.044f},{.036f,.155f,.196f,-.009f,0,.039f}},
+         crew.locator?signalInk:chalk);
     // Fine ochre crest wraps from the brow to the back power socket.
     const V track[]{h.at(0,.062f,.189f),h.at(0,.086f,.193f),h.at(0,.132f,.149f),
                     h.at(0,.162f,.071f),h.at(0,.175f,.012f),h.at(0,.175f,-.087f),
@@ -1008,11 +1018,11 @@ void arms(Geo& g, const Rig& s, const Spectrum& e, const Livery& crew) {
         loft(g,cap,{{-.114f,.166f*scale,.17f*scale,0,0,-.012f},
                     {-.073f,.172f*scale,.177f*scale},{.014f,.159f*scale,.163f*scale},
                     {.086f,.131f*scale,.137f*scale},{.13f,.081f,.08f}},
-             side ? iron : ivory);
+             side ? iron : crew.locator ? signalInk : ivory);
         loft(g,cap,{{-.113f,.168f*scale,.172f*scale,0,0,-.009f},
                     {-.098f,.174f*scale,.177f*scale,0,0,-.009f}},side?enamel:recess);
         loft(g,cap,{{.087f,.133f*scale,.138f*scale},{.112f,.12f*scale,.125f*scale},
-                    {.139f,.064f,.074f}},side ? ivory : chalk);
+                    {.139f,.064f,.074f}},crew.locator ? signalIvory : side ? ivory : chalk);
         const Frame wing{cap.p,cap.f,cap.u,cap.r*-1.f};
         if (!side) {
             // The leading pauldron breaks the contour with a swept vent
@@ -1380,7 +1390,78 @@ void leechEdge(Geo& g,const Frame& blade,const BladePose& pose,const Spectrum& e
     }
 }
 
-void greatblade(Geo& g, const BladePose& b, const Spectrum& e, const Livery& crew, bool alternate) {
+// Each pair of modifications uses the same mounting points. A fused tool
+// keeps its first attachment and carries two raised keys on its housing.
+constexpr Mat keyMetal=paint(0xffe7ac,.63f);
+void twinKeys(Geo& g,V p,V across,V lengthwise,V normal) {
+    for (float side : {-1.f,1.f})
+        g.obox(p+across*(.048f*side),across*.021f,lengthwise*.077f,normal*.014f,keyMetal);
+}
+
+// The drive pin sits on the blunt rail. The second jaw closes toward the
+// live edge on cut three. The execution blade instead carries its weight
+// at the far end, with a deep undercut behind a single hooked tooth.
+void cutterMod(Geo& g,const Frame& blade,const BladePose& b,const Player& p,
+               const Spectrum& e,const Livery& crew) {
+    const bool fork=p.mutation==Mutation::Scissor;
+    if (!fork && p.mutation!=Mutation::Guillotine) return;
+    const float pivot=fork?.53f:1.837f;
+    const auto pin=blade.at(-.164f,pivot,0);
+    const float angle=fork && p.action==Action::Attack && p.combo==2 ? .119f*b.power : 0.f;
+    const float c=std::cos(angle),s=std::sin(angle);
+    const Frame jaw{pin,blade.r*c-blade.u*s,blade.u*c+blade.r*s,blade.f};
+    // Clear the return hook on the harpoon. Neither modification occupies
+    // its open throat or changes the reach of the plasma point.
+    struct Rib { Vector2 back,cut; float thick; };
+    const auto forge=[&](std::initializer_list<Rib> ribs) {
+        for (float side : {-1.f,1.f}) {
+            std::array<V,5> last{};
+            for (const auto& r : ribs) {
+                const auto at=[&](float t,float height) {
+                    const auto a=r.back+(r.cut-r.back)*t;
+                    return jaw.at(a.x+.164f,a.y-pivot,side*height*r.thick);
+                };
+                const std::array<V,5> next{at(0,0),at(.13f,1),at(.61f,1),at(.84f,.57f),at(1,0)};
+                if (&r==ribs.begin()) {
+                    g.tri(next[0],next[1],next[2],iron);
+                    g.quad(next[0],next[2],next[3],next[4],black);
+                } else {
+                    g.quad(last[0],next[0],next[1],last[1],knife);
+                    g.quad(last[1],next[1],next[2],last[2],fork?black:iron);
+                    g.quad(last[2],next[2],next[3],last[3],fork?nickel:ivory);
+                    g.quad(last[3],next[3],next[4],last[4],e.core);
+                }
+                last=next;
+            }
+        }
+    };
+    if (fork) {
+        const float spread=p.alternate?.826f:.587f;
+        const float extension=Vector3Distance(b.tip,b.base);
+        forge({{{-.15f,.437f},{-.10f,.566f},.05f},
+               {{-.393f,.514f},{-.273f,.69f},.075f},
+               {{-spread,.882f},{-spread+.154f,.942f},.062f},
+               {{-spread-.031f,1.572f},{-spread+.113f,1.54f},.046f},
+               {{-spread+.024f,1.99f},{-spread+.122f,1.94f},.03f},
+               {{-spread+.173f,extension-.14f},{-spread+.173f,extension-.14f},0}});
+    } else {
+        const float hook=p.alternate?.921f:.775f;
+        forge({{{-.102f,2.119f},{-.093f,1.672f},.061f},
+               {{-.396f,2.115f},{-.331f,1.702f},.091f},
+               {{-hook+.123f,1.965f},{-hook+.281f,1.688f},.089f},
+               {{-hook+.026f,1.697f},{-hook+.182f,1.58f},.065f},
+               {{-hook,1.275f},{-hook,1.275f},0}});
+    }
+    g.tube(pin-blade.f*.111f,pin+blade.f*.111f,.106f,.106f,black,10);
+    for (float side : {-1.f,1.f}) {
+        const V axis=blade.f*side;
+        g.tube(pin+axis*.11f,pin+axis*.126f,.082f,.071f,crew.mark,8);
+        g.tube(pin+axis*.125f,pin+axis*.13f,.041f,.04f,fork && p.pinTicks?e.iris:gold,6);
+        if (p.fused) twinKeys(g,pin+axis*.133f,blade.u,blade.r,axis);
+    }
+}
+
+void greatblade(Geo& g, const BladePose& b, const Spectrum& e, const Livery& crew, const Player& p) {
     const Mat enamel=crew.mark;
     const V axis=unit(b.tip-b.base);
     const Frame blade{b.base,b.edge,axis,cross(axis,b.edge)};
@@ -1397,7 +1478,8 @@ void greatblade(Geo& g, const BladePose& b, const Spectrum& e, const Livery& cre
     g.tube(pt(0,-.605f),pt(0,-.577f),.047f,.071f,gold,8);
     g.tube(pt(0,-.048f),b.base,.071f,.083f,gold,10);
 
-    if (alternate) {
+    cutterMod(g,blade,b,p,e,crew);
+    if (p.alternate) {
         leechEdge(g,blade,b,e,crew);
         return;
     }
@@ -1544,7 +1626,9 @@ BladePose drawHero(Geo& geometry, const Player& player, float seconds) {
 }
 
 BladePose drawHero(Geo& geometry, const Player& player, float seconds, int livery) {
-    const auto& crew=rescue[std::clamp(livery,0,int(std::size(rescue))-1)];
+    const int slot=std::clamp(livery,0,int(std::size(rescue))-1);
+    Livery crew=slot==0 && player.diver==Diver::Sable ? sable::survey : rescue[slot];
+    crew.locator=livery==0 && player.active && !player.showcase && player.hp>0 && player.action!=Action::Down;
     const Rig s=diverPose(player,seconds,-1,true);
     if(player.diver==Diver::Rook){
         rookDraw(geometry,s,player,seconds,crew);
@@ -1560,7 +1644,7 @@ BladePose drawHero(Geo& geometry, const Player& player, float seconds, int liver
     arms(geometry,s,spectrum,crew);
     cloth(geometry,s,player,seconds,crew);
     helmet(geometry,s,spectrum,crew);
-    greatblade(geometry,s.blade,spectrum,crew,player.alternate);
+    greatblade(geometry,s.blade,spectrum,crew,player);
     return s.blade;
 }
 

@@ -87,5 +87,6 @@ int main(){
     assert(waiting.host(0,{},true,true));
     DedicatedRun empty(waiting,map,begin);
     assert(empty.tick(begin+15min)==Status::LobbyExpired);
+    assert(!waiting.awaitingResume() && !host.awaitingResume());
     std::cout<<"Dedicated host, initial threshold, guest start, empty freeze and return passed.\n";
 }

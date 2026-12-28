@@ -59,6 +59,7 @@ struct Map {
     std::uint32_t seed{};
 
     std::array<std::vector<Vec2>, RoomCount-1> roads; // Main road centerlines, in traversal order.
+    std::array<Room,RoomCount-1> sites{}; // Optional detours from rooms[i] to rooms[i+1].
     constexpr Tile tile(int x, int z) const {
         return x >= 0 && z >= 0 && x < MapSize && z < MapSize ? tiles[z*MapSize+x] : Tile::Void;
     }

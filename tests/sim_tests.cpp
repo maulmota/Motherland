@@ -476,7 +476,7 @@ void choicesAndCoop() {
     for (int t=0; t<100 && s.phase!=Choice; ++t) sim.step(in);
     CHECK(s.phase==Choice && s.kills==1);
     in = {};
-    in[0].choice = 6; // 3..5 are now valid Redline choices
+    in[0].choice = 7; // 3..5 Redline, 6 redraws the hand
     sim.step(in);
     CHECK(s.players[0].choosing);
     in[0].choice = 1;
@@ -555,7 +555,7 @@ void seatLifetime() {
 void finishSector(Sim& sim, const Map& m, int slot=0) {
     State& s = sim.state;
     if (s.phase==Travel) {
-        s.players[slot].pos = m.rooms[s.room].center;
+        for(auto& p:s.players)if(p.active)p.pos=m.rooms[s.room].center;
         sim.step({});
     }
     CHECK(s.phase==Combat);

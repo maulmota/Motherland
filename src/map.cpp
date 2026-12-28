@@ -427,13 +427,14 @@ struct District {
         });
     }
 
-    void boulevard(int i) {
+    void boulevard(int i,bool compact) {
         const Cell a=center[i], b=center[i+1], v=b-a;
         if(theme==Theme::Brine) {
             // A wide conveyor bridge and a parallel, narrower return path.
             // The elbows sit on the deck so both exits lead to open water.
             const Cell along=divide(v,maxAxis(v)), end=along*6;
-            const Cell side=perp(along)*(rng.coin() ? 1 : -1);
+            Cell side=perp(along)*(rng.coin() ? 1 : -1);
+            if(compact && inner(side,a-Cell{N/2,N/2})>0) side=side*(-1);
             const Cell out=side*rng.between(4,5), back=side*4;
             const Cell c=a+end, d=b-end;
             middle[i]=divide(c+d,2)+out;
@@ -455,7 +456,7 @@ struct District {
             // The seed crosses compilers. Keep the sign and magnitude in
             // separate statements so MSVC and Clang consume the same draws.
             const int sign=rng.coin()?1:-1;
-            const int kick=sign*rng.between(3,5);
+            const int kick=sign*(compact ? 2 : rng.between(3,5));
             const Cell off=divide(perp(v)*kick,maxAxis(v));
             const Cell c=a+divide(v,3)+off, d=b-divide(v,3)-off;
             middle[i]=divide(c+d,2);
@@ -463,7 +464,7 @@ struct District {
             lane(a,c,9,true); lane(c,d,8,true); lane(d,b,9,true);
             return;
         }
-        const int shift=rng.between(-5,5);
+        const int shift=compact ? 0 : rng.between(-5,5);
         const Cell off=divide(perp(v)*shift,maxAxis(v));
         const Cell c=a+divide(v*3,8)+off, d=b-divide(v*3,8)+off;
         middle[i]=divide(c+d,2);
@@ -472,110 +473,166 @@ struct District {
         lane(a,c,width,true); lane(c,d,width,true); lane(d,b,width,true);
     }
 
-    struct Bypass {
-        int edge{};
-        Cell cache{};
-        int score{};
+    using Sites=std::array<Cell,RoomCount-1>;
+    struct Fork { Cell site; int score; };
+    static constexpr std::array shifts{0,-2,2,-5,5}, steps{9,11,13,16,19};
+    struct Options {
+        std::array<Fork,2*shifts.size()*steps.size()> forks{};
+        int count{};
     };
 
-    // Choose both cache sites together. In a concave street plan two appealing
-    // detours can otherwise arrive in the same alley, hiding a whole branch.
-    std::array<Bypass,40> options(int first) {
-        std::array<Bypass,40> out{};
-        int n=0;
-        for(int i=first;i<=first+1;++i) {
-            const Cell a=center[i], b=center[i+1], v=b-a;
-            const Cell shoulder=divide(v,6);
-            const Cell border{std::max(8,6+std::abs(shoulder.x)),std::max(8,6+std::abs(shoulder.z))};
-            for(int sign:{-1,1}) for(int step=11;step<=20;++step) {
-                Cell p=divide(a+b,2)+divide(perp(v)*(sign*step),maxAxis(v));
-                p.x=std::clamp(p.x,border.x,N-1-border.x);
-                p.z=std::clamp(p.z,border.z,N-1-border.z);
-                int score=std::min(30,norm(middle[i]-p)/14)+rng.between(0,20);
-                if(norm(middle[i]-p)<sq(12)) score-=120;
-                for(int k=0;k<RoomCount;++k) {
-                    if(norm(p-center[k])<sq(15)) score-=500;
-                    if(k==i || k==i+1) continue;
-                    if(norm(p-center[k])<sq(19)) score-=90;
-                    if(overlaps(center[k],a,p,30) || overlaps(center[k],p,b,30)) score-=60;
-                }
-                region(p,p,5,[&](Cell q){ if(isFloor(map.tiles[q.index()])) --score; });
-                out[n++]={i,p,score};
+    // Survey either bank of each link. Both legs have to clear a seven
+    // metre closure of the main road, including bends in the boulevard.
+    Options options(int edge) {
+        Options out;
+        const Cell a=center[edge], b=center[edge+1], v=b-a;
+        const auto& link=map.roads[edge];
+        // Road vertices lie exactly on cell centres. In doubled cell
+        // coordinates an odd span keeps its half metre at the midpoint.
+        const Vec2 m=link[link.size()/2-1]+link[link.size()/2];
+        const Cell doubledMid{int(m.x)-1,int(m.z)-1};
+        const Cell mid=middle[edge];
+        for(int side:{-1,1}) for(int shift:shifts) for(int step:steps) {
+            Cell c=divide(a+b,2)+divide(perp(v)*(side*step)+v*shift,maxAxis(v));
+            c.x=std::clamp(c.x,7,N-8);
+            c.z=std::clamp(c.z,7,N-8);
+            if(overlaps(doubledMid,a*2,c*2,28) || overlaps(doubledMid,c*2,b*2,28)) continue;
+            if(norm(c-mid)>sq(32) || overlaps(c,a,b,16)) continue;
+            // Leave the full combat disc outside every room trigger,
+            // including the last room. Keep both legs off unrelated stages.
+            bool clear=true;
+            for(int k=0;k<RoomCount;++k) {
+                const Cell p=center[k];
+                if(norm(c-p)<sq(19)) clear=false;
+                if(k!=edge && k!=edge+1 && (overlaps(p,a,c,28) || overlaps(p,c,b,28)))
+                    clear=false;
             }
+            for(const auto& road:map.roads) for(std::size_t k=1;k<road.size();++k) {
+                const Cell u{int(road[k-1].x),int(road[k-1].z)};
+                const Cell w{int(road[k].x),int(road[k].z)};
+                if(overlaps(c,u,w,16)) clear=false;
+                for(Cell end:{a,b})
+                    if(norm(end-u) && norm(end-w) && crosses(c,end,u,w)) clear=false;
+            }
+            if(!clear) continue;
+            int score=rng.between(0,32)-std::abs(norm(c-mid)-sq(17))/6;
+            region(c,c,6,[&](Cell p){ if(isFloor(map.tiles[p.index()])) --score; });
+            out.forks[out.count++]={c,score};
         }
+        std::sort(out.forks.begin(),out.forks.begin()+out.count,[](Fork l,Fork r){
+            return l.score!=r.score ? l.score>r.score : l.site.index()<r.site.index();
+        });
         return out;
     }
 
-    void detours() {
-        const auto first=options(0), second=options(2);
-        Bypass left{}, right{};
-        int best=std::numeric_limits<int>::min();
-        for(const Bypass& a:first) for(const Bypass& b:second) {
-            const int d2=norm(a.cache-b.cache);
-            int score=a.score+b.score;
-            if(d2<sq(22)) score-=200;
-            if(d2<sq(14)) score-=3000;
-            if(score>best) { left=a; right=b; best=score; }
-        }
-        bypass(left.edge,left.cache);
-        bypass(right.edge,right.cache);
-
-        // Split at least one of the two remaining links. Prefer a flank
-        // with a real gap from the highway and from both salvage loops.
-        const auto alternate=[&](const auto& choices,int taken) {
-            Bypass branch{};
-            branch.score=std::numeric_limits<int>::min();
-            for(auto b:choices) if(b.edge!=taken) {
-                const int sep=std::min(norm(left.cache-b.cache),norm(right.cache-b.cache));
-                b.score+=std::min(50,sep/12);
-                if(sep<sq(13)) b.score-=400;
-                if(norm(middle[b.edge]-b.cache)<sq(13)) b.score-=300;
-                if(b.score>branch.score) branch=b;
+    // Joint choice prevents two good cuts around a hairpin from meeting
+    // in the same alley. Only four links, with a fixed survey per link.
+    bool choose(const std::array<Options,RoomCount-1>& choices,Sites& sites,int i=0) const {
+        if(i==RoomCount-1) return true;
+        for(int j=0;j<choices[i].count;++j) {
+            const Cell c=choices[i].forks[j].site;
+            bool clear=true;
+            for(int k=0;k<i;++k) {
+                const Cell p=sites[k];
+                if(norm(c-p)<sq(18)) clear=false;
+                for(int end:{0,1}) {
+                    const Cell a=center[i+end];
+                    if(overlaps(p,c,a,18) || overlaps(c,p,center[k+end],18)) clear=false;
+                    for(int other:{k,k+1})
+                        if(other!=i+end && crosses(c,a,p,center[other])) clear=false;
+                }
             }
-            return branch;
-        };
-        const Bypass a=alternate(first,left.edge), b=alternate(second,right.edge);
-        const bool both=rng.coin() && norm(a.cache-b.cache)>=sq(14);
-        if(both || a.score>=b.score) split(a);
-        if(both || a.score<b.score) split(b);
-    }
-
-    void split(Bypass fork) {
-        const Cell a=center[fork.edge], b=center[fork.edge+1];
-        const Cell half=divide(b-a,6);
-        // A short triangular cut or a long parallel firing lane. Neither
-        // inherits the metal circle that marks a salvage cache.
-        if(rng.coin()) {
-            lane(a,fork.cache,6,false);
-            lane(fork.cache,b,6,false);
-        } else {
-            lane(a,fork.cache-half,6,false);
-            lane(fork.cache-half,fork.cache+half,6,false);
-            lane(fork.cache+half,b,6,false);
+            if(!clear) continue;
+            sites[i]=c;
+            if(choose(choices,sites,i+1)) return true;
         }
+        return false;
     }
 
-    void bypass(int edge,Cell cache) {
-        const Cell a=center[edge], b=center[edge+1];
-        const Cell shoulder=divide(b-a,6);
-        lane(a,cache-shoulder,6,false);
-        lane(cache-shoulder,cache+shoulder,6,false);
-        lane(cache+shoulder,b,6,false);
-        region(cache,cache,5,[&](Cell p){
-            if(norm(p-cache)>sq(5)) return;
-            const int j=p.index();
-            if(norm(p-cache)<=sq(3)) keepOpen[j]=true;
-            if(!traffic[j] && !raised[j])
-                map.tiles[j]=norm(p-cache)<=sq(2) ? Tile::Metal :
-                    (theme==Theme::Brine ? Tile::Concrete : Tile::Sand);
+    bool surveySites(Sites& sites) {
+        std::array<Options,RoomCount-1> choices{};
+        for(int i=0;i<RoomCount-1;++i) {
+            choices[i]=options(i);
+            if(!choices[i].count) return false;
+        }
+        return choose(choices,sites);
+    }
+
+    void detour(int i,Cell c) {
+        const Cell a=center[i], b=center[i+1], v=b-a;
+        map.sites[i]={c.center(),6.f};
+        lane(a,c,7,false);
+        lane(c,b,7,false);
+        const bool swap=std::abs(v.x)<std::abs(v.z);
+        const Cell out=c-middle[i];
+        const int side=(swap ? out.x : out.z)<0 ? -1 : 1;
+        // A guard tile beyond the combat disc keeps the corners of prop
+        // footprints clear. Keep the main track and room markings intact.
+        region(c,c,8,[&](Cell p){
+            const Cell d=p-c;
+            const int w=side*(swap ? d.x : d.z);
+            const int x=std::abs(swap ? d.z : d.x), z=std::abs(w);
+            const int n=norm(d), j=p.index();
+            if(n<=sq(7)) keepOpen[j]=true;
+            const bool tally=w>=3 && w<=4 && x<=3;
+            if(!inside(p,1) || (traffic[j] && !tally) || raised[j]) return;
+            Tile tile=Tile::Concrete;
+            switch(theme) {
+            case Theme::Salt: // Chamfered motor court, twin tracks in the dust.
+                if(n>sq(7) && (x>7 || z>7 || x+z>10)) return;
+                if(z==3 || z==4) tile=Tile::Asphalt;
+                else if(x+z==6) tile=Tile::Metal;
+                else if(n>36) tile=Tile::Sand;
+                break;
+            case Theme::Brine: // Square pump deck with paired gratings.
+                if(n>sq(7) && (x>7 || z>6)) return;
+                tile=z==5 || x==5 ? Tile::Concrete : Tile::Metal;
+                if((x==3 || x==4) && z<=4) tile=Tile::Asphalt;
+                break;
+            case Theme::Glass: // A broken lens with six silver spokes.
+                if(n>sq(7) && (z>6 || 2*x+z>15)) return;
+                tile=n<12 ? Tile::Asphalt : Tile::Sand;
+                if(z==0 || std::abs(2*x-z)<=1) tile=Tile::Concrete;
+                else if(n>=24 && n<=35) tile=Tile::Metal;
+                break;
+            case Theme::Graveyard: // Ribbed plates across an exposed keel.
+                if(n>sq(7) && z>2) return;
+                if(z<=1) tile=Tile::Asphalt;
+                else if(x%3==0 || z==5) tile=Tile::Metal;
+                else if(n>36) tile=Tile::Sand;
+                break;
+            }
+            // One to four bright tally bars at the back of the deck.
+            if(tally) tile=x<=i && (x+i)%2==0 ? Tile::Concrete : Tile::Asphalt;
+            map.tiles[j]=n<=2 ? Tile::Metal : tile;
+            if(n<=sq(7)) raised[j]=true;
         });
-        map.stashes.push_back(cache.center());
-        const Cell gap=divide(middle[edge]+cache,2);
-        region(gap,gap,7,[&](Cell p){
+        const Cell gap=divide(middle[i]+c,2);
+        region(gap,gap,6,[&](Cell p){
             if(norm(p-gap)<=sq(6) && map.tiles[p.index()]==Tile::Void)
                 map.tiles[p.index()]=Tile::Pit;
         });
     }
+
+    void salvage(const Sites& sites) {
+        // One cache per half, four metres down the exit side of a site.
+        // Both sides fit the reserved disc and stay 15 m from every room.
+        Cell previous{};
+        for(int first:{0,2}) {
+            const int i=first+int(rng.coin());
+            const Cell c=sites[i], v=center[i+1]-c;
+            const Cell off=(std::abs(v.x)>std::abs(v.z) ? Cell{v.x>0 ? 4 : -4,0}
+                                                        : Cell{0,v.z>0 ? 4 : -4});
+            Cell cache=c+off;
+            if(first && norm(cache-previous)<sq(14)) cache=c-off;
+            previous=cache;
+            map.stashes.push_back(cache.center());
+            region(cache,cache,2,[&](Cell p){
+                if(norm(p-cache)<=sq(2)) map.tiles[p.index()]=Tile::Metal;
+            });
+        }
+    }
+
     bool furniture(int room, PropKind kind, Cell goal, Cell toward, int width, int depth, int search) {
         // Exact, grid-aligned footprints. Use a small packing search instead
         // of moving the actor collision independently of the visual prop.
@@ -824,14 +881,28 @@ struct District {
         }
     }
 
-    void generate() {
-        plan();
+    bool generate(int attempt) {
+        // Keep the original rooms on the second pass and turn tight
+        // bridges inward. Only re-plan if the compact roads still fail.
+        constexpr int maxSurveys=8;
+        Sites sites{};
+        if(attempt>1) rng.stream=mix(map.seed^std::uint32_t(attempt)*0x7f4a7c15u);
+        if(attempt<maxSurveys) plan();
+        else {
+            // A fixed right-angle quay can fit four separate outer decks
+            // even with the widest offsets on the highway.
+            center={Cell{24,24},Cell{56,24},Cell{88,24},Cell{88,56},Cell{88,88}};
+            sites={Cell{40,8},Cell{72,8},Cell{103,40},Cell{103,72}};
+        }
         for(int i=0;i<RoomCount;++i) arena(i);
         map.spawn=(center[0]+Cell{4,4}).center();
-        for(int i=0;i<RoomCount-1;++i) boulevard(i);
-        detours();
+        for(int i=0;i<RoomCount-1;++i) boulevard(i,attempt>0);
+        if(attempt<maxSurveys && !surveySites(sites)) return false;
+        for(int i=0;i<RoomCount-1;++i) detour(i,sites[i]);
+        salvage(sites);
         dress();
         margins();
+        return true;
     }
 };
 
@@ -898,43 +969,51 @@ Impact cast(const Map& map, Vec2 p, Vec2 d, float r) {
     return hit;
 }
 
-// A large pursuer can test thousands of centres on its way across town.
-// At cell centres, 4 * (distance to nearest wall)^2 is an integer. Cache
-// these exact distances up to 2.5 m per thread. Compare actual tile bytes
-// so editing a map in place, reusing its address or loading the same seed
-// with new obstacles cannot reuse an old result.
+// Use the centreline of the narrowest whole-tile passage a disc fits.
+// Odd widths run through tile centres. Even widths run along tile edges,
+// with junctions at vertices. Both grids use the same number of nodes.
+Vec2 pathPoint(Cell p,bool vertex) {
+    return vertex ? Vec2{float(p.x),float(p.z)} : p.center();
+}
+
+// On either lattice 4 * (distance to nearest wall)^2 is integral. Cache
+// exact clearances for the active lattice. Comparing tile bytes handles
+// changes in place as well as a new district at an old address.
 struct Clearance {
     std::array<Tile,Area> source{};
-    std::array<std::uint8_t,Area> squared{};
+    std::array<std::uint8_t,Area> centres{},vertices{};
     void select(const Map& map) {
         if(std::memcmp(source.data(),map.tiles.data(),sizeof(Tile)*Area)==0) return;
         source=map.tiles;
-        squared.fill(0);
+        centres.fill(0);
+        vertices.fill(0);
     }
-    bool fits(Cell p,float threshold) {
-        std::uint8_t& cached=squared[p.index()];
-        if(cached) return float(cached)>=threshold;
+    bool fits(Cell p,float threshold,bool vertex) {
+        auto& cached=(vertex ? vertices : centres)[p.index()];
+        if(cached) return float(cached-1)>=threshold;
         int value=25;
         for(int z=-2;z<=2;++z) for(int x=-2;x<=2;++x) {
             const Cell q=p+Cell{x,z};
             if(inside(q) && isFloor(source[q.index()])) continue;
-            const int dx=std::max(0,2*std::abs(x)-1);
-            const int dz=std::max(0,2*std::abs(z)-1);
+            const int dx=std::max(0,std::abs(2*x+int(vertex))-1);
+            const int dz=std::max(0,std::abs(2*z+int(vertex))-1);
             value=std::min(value,sq(dx)+sq(dz));
         }
-        cached=std::uint8_t(value);
+        cached=std::uint8_t(value+1); // A vertex touching a wall has zero clearance.
         return float(value)>=threshold;
     }
 };
 
-int anchorCell(const Map& map,Vec2 p,float r) {
-    const Cell root{int(p.x),int(p.z)};
-    if(map.clearSegment(p,root.center(),r)) return root.index();
+int anchorCell(const Map& map,Vec2 p,float r,bool vertex) {
+    const float bias=vertex ? .5f : 0.f;
+    const Cell root{int(p.x+bias),int(p.z+bias)};
+    if(map.clearSegment(p,pathPoint(root,vertex),r)) return root.index();
     float best=std::numeric_limits<float>::max();
     int answer=-1;
     region(root,root,2,[&](Cell candidate) {
-        const float d=lengthSq(candidate.center()-p);
-        if(d<best && map.clearSegment(p,candidate.center(),r)) {
+        const Vec2 point=pathPoint(candidate,vertex);
+        const float d=lengthSq(point-p);
+        if(d<best && map.clearSegment(p,point,r)) {
             answer=candidate.index();
             best=d;
         }
@@ -942,12 +1021,25 @@ int anchorCell(const Map& map,Vec2 p,float r) {
     return answer;
 }
 
+template<class Function>
+void ringAround(Cell origin,int ring,Function visit) {
+    for(int k=-ring;k<=ring;++k) {
+        visit(origin+Cell{k,ring});
+        if(ring>0) visit(origin+Cell{k,-ring});
+        if(k>-ring && k<ring) {
+            visit(origin+Cell{ring,k});
+            visit(origin+Cell{-ring,k});
+        }
+    }
+}
+
 } // namespace
 
 Map generateMap(std::uint32_t seed) {
-    District district(seed);
-    district.generate();
-    return std::move(district.map);
+    for(int attempt=0;;++attempt) {
+        District district(seed);
+        if(district.generate(attempt)) return std::move(district.map);
+    }
 }
 
 bool Map::walkable(Vec2 p, float r) const {
@@ -984,13 +1076,7 @@ Vec2 Map::nearestFree(Vec2 p, float r) const {
         if(score<d2 && walkable(q.center(),r)) { d2=score; best=q.center(); }
     };
     for(int ring=0;ring<N;++ring) {
-        for(int k=-ring;k<=ring;++k) {
-            consider(a+Cell{k,ring});
-            if(ring>0) consider(a+Cell{k,-ring});
-            if(k>-ring && k<ring) {
-                consider(a+Cell{ring,k}); consider(a+Cell{-ring,k});
-            }
-        }
+        ringAround(a,ring,consider);
         if(d2<=float(sq(ring))) break;
     }
     if(d2==std::numeric_limits<float>::max()) return p; // no safe center in this map
@@ -1030,46 +1116,104 @@ Vec2 Map::move(Vec2 p, Vec2 delta, float r) const {
 Vec2 Map::pathWaypoint(Vec2 from, Vec2 to, float r) const {
     // Chasing an actor in the same arena is usually one unobstructed cast.
     if(!walkable(from,r)) return nearestFree(from,r);
+    constexpr float sight=.05f; // Same sight test as chase().
+    const Vec2 requested=to;
     if(!walkable(to,r)) to=nearestFree(to,r);
-    if(clearSegment(from,to,r)) return to;
-    const int start=anchorCell(*this,from,r);
+    // nearestFree can project a smaller actor onto the wrong side of a
+    // wall. Do not end the search there if the real target stays hidden.
+    const bool blind=r>.5f && to!=requested && walkable(requested,sight) &&
+                     !clearSegment(to,requested,sight);
+    if(!blind && clearSegment(from,to,r)) return to;
+    // A terminal is reached from the preceding room. An obstacle on its
+    // rim can make the grid's shortest path go through the next encounter.
+    // Rejoin the visible part of the approach before searching the grid.
+    for(int i=0;i<RoomCount-1;++i) {
+        if(sites[i].radius<=0 || to!=sites[i].center) continue;
+        const Vec2 origin=rooms[i].center;
+        if(lengthSq(from-origin)>lengthSq(to-origin)) break;
+        for(float t:{.75f,.5f,.25f,0.f}) {
+            const Vec2 point=origin+(to-origin)*t;
+            if(clearSegment(from,point,r) && clearSegment(point,to,r)) return point;
+        }
+        break;
+    }
+    const bool vertex=r>.5f && int(std::ceil(2*r))%2==0;
+    const auto point=[&](int at){return pathPoint(cellAt(at),vertex);};
+    const int start=anchorCell(*this,from,r,vertex);
     if(start<0) return from;
-    const int goal=anchorCell(*this,to,r);
+    const int goal=blind ? -1 : anchorCell(*this,to,r,vertex);
     thread_local Clearance clearance;
     const bool cached=r>0.5f && r<=2.5f;
     if(cached) clearance.select(*this);
     const float threshold=4*r*r;
-    // Cardinal steps between legal tile centers are safe for discs of any
-    // radius against integer-aligned wall edges. Pull the path taut with
-    // swept LOS afterwards, avoiding all corner-cutting and heap allocation.
+    // A staggered pair of corners can leave a diagonal opening without
+    // space for a cardinal turn. The closest corners are sqrt(2) m apart
+    // across a 1 x 1 step and sqrt(5) m apart across a 2 x 1 step.
+    constexpr Cell steps[]={{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1},
+                            {2,1},{1,2},{-1,2},{-2,1},{-2,-1},{-1,-2},{1,-2},{2,-1}};
+    const int directions=vertex && threshold<=2.f ? 8 : threshold>4 && threshold<=5 ? 16 : 4;
+    constexpr std::uint16_t wall=0xffff;
     std::array<std::uint16_t,Area> parent{}; // parent+1; zero = unvisited
     std::array<std::uint16_t,Area> queue;
     int head=0,tail=0,closest=start;
-    float best=lengthSq(cellAt(start).center()-to);
+    float best=lengthSq(point(start)-to);
     queue[tail++]=std::uint16_t(start);
     parent[start]=std::uint16_t(start+1);
     while(head<tail) {
         const int at=queue[head++];
         if(at==goal) { closest=at; break; }
         const Cell p=cellAt(at);
-        for(Cell axis:Axes) {
-            const Cell next=p+axis;
+        // Only inspect diagonal exits along a blocked cardinal edge.
+        int count=4;
+        for(int k=0;k<count;++k) {
+            const Cell next=p+steps[k];
             if(!inside(next)) continue;
             const int j=next.index();
-            if(parent[j]) continue;
+            if(parent[j]) {
+                if(parent[j]==wall) count=directions;
+                continue;
+            }
+            if(!isFloor(tiles[j]) ||
+               (r>.5f && !(cached ? clearance.fits(next,threshold,vertex) : walkable(point(j),r)))) {
+                parent[j]=wall;
+                count=directions;
+                continue;
+            }
             parent[j]=std::uint16_t(at+1);
-            if(!isFloor(tiles[j])) continue;
-            if(r>0.5f && !(cached ? clearance.fits(next,threshold) : walkable(next.center(),r))) continue;
             queue[tail++]=std::uint16_t(j);
-            const float score=lengthSq(next.center()-to);
+            const float score=lengthSq(point(j)-to);
             if(score<best) { best=score; closest=j; }
+        }
+    }
+    // A smaller target can occupy a pocket the pursuer cannot enter.
+    // Prefer a reachable sightline to the actual target over a closer
+    // blind wall. Never use that sightline as a movement segment.
+    if(r>.5f && closest!=goal && walkable(requested,sight) &&
+       !clearSegment(point(closest),requested,sight)) {
+        const Cell origin{int(requested.x),int(requested.z)};
+        constexpr int reach=15;
+        float distanceSq=float(sq(reach));
+        const auto look=[&](Cell p) {
+            if(!inside(p)) return;
+            const int j=p.index();
+            if(!parent[j] || parent[j]==wall) return;
+            const Vec2 pos=point(j);
+            const float d=lengthSq(pos-requested);
+            if(d<distanceSq && clearSegment(pos,requested,sight)) {
+                closest=j;
+                distanceSq=d;
+            }
+        };
+        for(int ring=0;ring<=reach;++ring) {
+            ringAround(origin,ring,look);
+            if(distanceSq<=float(sq(ring))) break;
         }
     }
     int count=0;
     for(int at=closest; at!=start; at=parent[at]-1) queue[count++]=std::uint16_t(at);
-    Vec2 waypoint=cellAt(start).center();
+    Vec2 waypoint=point(start);
     while(count>0) {
-        const Vec2 candidate=cellAt(queue[--count]).center();
+        const Vec2 candidate=point(queue[--count]);
         if(!clearSegment(from,candidate,r)) break;
         waypoint=candidate;
     }

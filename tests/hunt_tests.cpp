@@ -104,11 +104,14 @@ void bandits() {
     for (const bool shield : {true,false}) {
         const auto kind=shield ? Warden : Hexer;
         const auto element=shield ? Element::Fire : Element::Arc;
-        for (bool dodge : {false,true}) {
+        for (bool escort : {false,true}) for (bool dodge : {false,true}) {
             const Map m=arena();
             Sim sim(m);
             auto& s=sim.state;
             auto& e=place(sim,kind,Guardian,shield ? 2.65f : 9.5f);
+            // The same attacker hits at full strength on the road and at
+            // first-circuit solo strength when escorting a guardian.
+            if(!escort)s.room=0;
             start(sim);
             CHECK(e.pattern==0 && e.duration==(shield ? .90f : 1.06f));
             CHECK(ticks(e.duration)==(shield ? 54 : 64));
@@ -119,7 +122,7 @@ void bandits() {
             release(sim,element,dodge ? Vec2{0,1} : Vec2{});
             CHECK(!s.hazardCount && e.duration==.24f && e.pos==m.spawn);
             CHECK(events(s,EventKind::Hurt)==int(!dodge));
-            CHECK(close(s.players[0].hp,100.f-(dodge ? 0.f : shield ? 15.f : 11.f)));
+            CHECK(close(s.players[0].hp,100.f-(dodge ? 0.f : shield ? 15.f : 11.f)*(escort?.78f:1.f)));
             CHECK((s.players[0].afflictions[unsigned(Affix::Static)-1]>0)==(!shield && !dodge));
             for (int i=0; i<15; ++i) sim.step({});
             CHECK(e.action==Recover && e.duration==(shield ? .82f : .75f));
@@ -369,7 +372,7 @@ void blockedPlow() {
     release(sim,Element::Fire);
     CHECK(fields(sim.state,HazardKind::Bolt)==5);
     for (int i=0; i<40; ++i) sim.step({});
-    CHECK(sim.state.players[0].hp==90);
+    CHECK(close(sim.state.players[0].hp,100.f-10.f*.78f));
 }
 
 void capacity() {

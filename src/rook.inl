@@ -386,12 +386,13 @@ void mask(Geo& g,const Rig& s,const Spectrum& e,const Livery& dye) {
                {.071f,-.132f},{.137f,-.061f},{.158f,.035f},{.109f,.09f}},.076f,.212f,carbon,.112f);
     loft(g,h,{{-.009f,.192f,.224f,-.006f,0,.067f},{.036f,.191f,.236f,-.016f,0,.041f},
               {.105f,.177f,.211f,-.024f,0,.027f},{.151f,.145f,.165f,-.046f},
-              {.18f,.103f,.111f,-.057f}},sand);
-    loft(g,h,{{.003f,.195f,.241f,-.006f,0,.053f},{.031f,.194f,.24f,-.006f,0,.041f}},oxide);
+              {.18f,.103f,.111f,-.057f}},dye.locator?signalIvory:sand,dye.locator?&signalInk:nullptr);
+    loft(g,h,{{.003f,.195f,.241f,-.006f,0,.053f},{.031f,.194f,.24f,-.006f,0,.041f}},
+         dye.locator?signalInk:oxide);
     loft(g,h,{{.022f,.196f,.243f,-.006f,0,.046f},{.042f,.19f,.239f,-.01f,0,.043f}},dye.mark);
     const Frame rail{h.p,h.f,h.u,h.r*-1.f};
     billet(g,rail,{{-.224f,.101f},{-.101f,.142f},{.18f,.096f},{.142f,.149f},
-                    {.069f,.19f},{-.108f,.204f},{-.179f,.171f}},.043f,.011f,basalt,brass);
+                    {.069f,.19f},{-.108f,.204f},{-.179f,.171f}},.043f,.011f,dye.locator?signalInk:basalt,brass);
     g.tube(h.at(0,.209f,-.118f),h.at(0,.193f,.049f),.018f,.017f,sand,6);
     // A rolled-steel visor cuts across the helmet beneath the brow. Two
     // stencilled guide stripes survive where the crown has been abraded.
@@ -700,9 +701,9 @@ void sleeves(Geo& g,const Rig& s,const Spectrum& e,const Livery& dye) {
         bearing(g,flap.at(-.031f,-.001f,.037f),flap.f,.109f,basalt,dye.mark);
         bearing(g,flap.at(-.031f,-.001f,.061f),flap.f,.058f,metal,i?carbon:e.core);
         // Broad paint stripe crosses the roof and both visible ends.
-        const Mat stripe=i?warning:dye.mark;
+        const Mat stripe=dye.locator?signalIvory:i?warning:dye.mark;
         const Frame tile=atPoint(guard,guard.at(0,.18f,.019f));
-        block(g,tile,z-.044f,.026f,w+.01f,.008f,i?warning:sand,i?brass:warning);
+        block(g,tile,z-.044f,.026f,w+.01f,.008f,dye.locator?signalInk:i?warning:sand,i?brass:warning);
         box(g,guard,guard.at(0,.207f,.053f),z*1.53f,.014f,.109f,stripe);
         for(float sign:{-1.f,1.f}) {
             const Frame band=along(guard.at((z+.021f)*sign,.086f,.042f),
@@ -772,6 +773,76 @@ void sleeves(Geo& g,const Rig& s,const Spectrum& e,const Livery& dye) {
     }
 }
 
+// Successive rings can turn back inside a casting. The resulting bore is
+// open and the flats remain registered to the hammer through a full swing.
+struct Ring { float axial, radius; Mat wall; };
+void casting(Geo& g,const Frame& frame,std::initializer_list<Ring> rings) {
+    constexpr float c=.70710678f;
+    constexpr Vector2 octagon[]{{1,0},{c,c},{0,1},{-c,c},{-1,0},{-c,-c},{0,-1},{c,-c}};
+    std::array<V,8> last{};
+    for (const auto& ring : rings) {
+        std::array<V,8> next{};
+        for (int i=0;i<8;i++) {
+            const auto [x,z]=octagon[i];
+            next[i]=frame.at(x*ring.radius,ring.axial,z*ring.radius);
+        }
+        if (&ring!=rings.begin()) for (int i=0;i<8;i++) {
+            const int j=(i+1)%8;
+            g.quad(last[i],last[j],next[j],next[i],ring.wall);
+        }
+        last=next;
+    }
+}
+
+// Both heads accept the same fitting above the trunnion. The piston and
+// the refractory shoe below it keep their original stroke and contact.
+bool upperTool(Geo& g,const Frame& h,const Player& p,const Spectrum& e,const Livery& dye) {
+    if (p.mutation==Mutation::Scrap) {
+        // At impact the barrel points along the haft, out through the pack.
+        // A charged shield draws back the bright piston behind the breech.
+        const bool loaded=p.shield>0 && p.charge>0;
+        const float rear=loaded?-.526f:-.424f;
+        const Frame gun{h.at(0,-.493f,0),h.u,h.r,h.f*-1.f};
+        casting(g,gun,{{rear,0,carbon},{rear,.128f,metal},{rear+.037f,.155f,brass},
+                        {rear+.097f,.155f,basalt},{rear+.109f,.091f,knife},
+                        {-.207f,.091f,loaded?e.iris:nickel},{-.184f,.179f,brass},
+                        {.021f,.198f,oxide},{.058f,.157f,metal},{.295f,.157f,basalt},
+                        {.316f,.207f,knife},{.418f,.207f,dye.mark},{.454f,.179f,nickel},
+                        {.454f,.135f,basalt},{.435f,.118f,brass},{.284f,.118f,carbon},
+                        {.279f,.082f,e.core},{.274f,0,carbon}});
+        for (float side : {-1.f,1.f}) {
+            const V a=gun.at(0,-.202f,.154f*side);
+            g.tube(a,gun.at(0,.348f,.185f*side),.032f,.03f,brass,6);
+            box(g,gun,gun.at(.087f,-.075f,.155f*side),.184f,.208f,.076f,metal);
+        }
+        if (p.fused) for (float x : {.116f,.218f})
+            casting(g,gun,{{x-.031f,.153f,black},{x-.023f,.184f,nickel},
+                           {x+.023f,.184f,keyMetal},{x+.031f,.153f,brass}});
+        return true;
+    }
+    if (p.mutation!=Mutation::Foundry) return false;
+    // A single broad, flared cup replaces the anvil or the Kiln's two
+    // chimneys. Only the recessed melt and the gaps between ribs glow.
+    const Frame cup{h.p,h.r,h.u*-1.f,h.f*-1.f};
+    const float fuse=p.pinTicks?1.f-sat(float(p.pinTicks)/36.f):0.f;
+    const Mat coal=paint(0xf5440d,.54f+.45f*fuse);
+    const Mat melt=paint(0xff902d,.96f+1.26f*fuse);
+    casting(g,cup,{{.342f,.163f,black},{.413f,.234f,bronze},{.479f,.245f,basalt},
+                   {.549f,.294f,coal},{.636f,.344f,rust},{.656f,.372f,brass},
+                   {.724f,.372f,basalt},{.741f,.335f,metal},{.741f,.276f,nickel},
+                   {.705f,.257f,carbon},{.628f,.207f,coal},{.608f,.172f,melt},
+                   {.621f+.044f*fuse,0,melt}});
+    for (int i=0;i<8;i++) {
+        const float a=tau*i/8;
+        const V radial=cup.r*std::cos(a)+cup.f*std::sin(a);
+        const auto rib=along(cup.at(0,.525f,0)+radial*.286f,cup.u+radial*.53f,radial);
+        const bool keyed=p.fused && i%2==0;
+        box(g,rib,rib.p,keyed?.152f:.086f,.296f,.05f,i%2?bronze:metal);
+        if (keyed) twinKeys(g,rib.at(0,.021f,.032f),rib.r,rib.u,rib.f);
+    }
+    return true;
+}
+
 // The Kiln swaps the round press for a refractory firebox and a square
 // stamping shoe. Local +Y follows the strike. The fixed casting sits on
 // the shaft, while the moving shoe is measured back from the live tip.
@@ -795,7 +866,7 @@ void kiln(Geo& g,const Frame& h,const BladePose& b,float stroke,const Player& p,
 
     // A staggered pair of chimney pots above a shared brick manifold.
     // The darker second rim keeps the throat visible from overhead.
-    for(float sign:{-1.f,1.f}) {
+    if (!upperTool(g,h,p,e,dye)) for(float sign:{-1.f,1.f}) {
         const auto stack=atPoint(h,h.at(.045f+.141f*sign,-.392f,0));
         const float height=sign>0?.258f:.153f;
         const auto flue=[&](float a,float z,float r,float end,Mat m) {
@@ -949,12 +1020,14 @@ void press(Geo& g,const BladePose& b,const Player& p,const Spectrum& e,const Liv
     block(g,head,.282f,.239f,.191f,.048f,scale,metal);
     block(g,atPoint(head,head.at(0,-.237f,0)),.24f,.092f,.156f,.028f,basalt,bronze);
     block(g,atPoint(head,head.at(0,-.366f,0)),.266f,.074f,.181f,.031f,oxide,metal);
-    block(g,atPoint(head,head.at(0,-.446f,0)),.225f,.034f,.15f,.017f,basalt,knife);
-    for(int slot=-1;slot<=1;slot++) {
-        const Frame vent=along(head.at(.117f*slot,-.484f,0),axis*.287f+crossAxis,hit*-1.f);
-        box(g,vent,vent.p,.081f,.205f,.022f,metal);
-        box(g,vent,vent.at(0,0,.013f),.059f,.172f,.008f,carbon);
-        box(g,vent,vent.at(0,-.004f,.018f),.024f,.131f,.006f,slot?brass:e.iris);
+    if (!upperTool(g,head,p,e,dye)) {
+        block(g,atPoint(head,head.at(0,-.446f,0)),.225f,.034f,.15f,.017f,basalt,knife);
+        for(int slot=-1;slot<=1;slot++) {
+            const Frame vent=along(head.at(.117f*slot,-.484f,0),axis*.287f+crossAxis,hit*-1.f);
+            box(g,vent,vent.p,.081f,.205f,.022f,metal);
+            box(g,vent,vent.at(0,0,.013f),.059f,.172f,.008f,carbon);
+            box(g,vent,vent.at(0,-.004f,.018f),.024f,.131f,.006f,slot?brass:e.iris);
+        }
     }
     for(float sign:{-1.f,1.f}) {
         const Frame cheek=along(centre+crossAxis*(.187f*sign),hit,crossAxis*sign);

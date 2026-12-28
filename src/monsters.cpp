@@ -116,7 +116,7 @@ const auto& circle(int n) {
 struct Arrival {
     float rise=1,reach=0,land=0,bank=0;
     P offset{};
-    Arrival(const Enemy& e,float side) {
+    Arrival(const Enemy& e,float side,Tyrant tyrant) {
         if(e.action!=EnemyAction::Idle||e.pattern<0||e.duration<=0.f) return;
         const float span=e.kind==EnemyKind::Boss?.74f:e.kind==EnemyKind::Hound?.39f:.46f;
         const float t=sat(e.phase*e.duration/std::min(e.duration,span));
@@ -124,7 +124,7 @@ struct Arrival {
         rise=ramp(.005f+lag,.55f+lag,t);
         reach=ramp(0,.29f+lag,t)*(1-ramp(.29f+lag,.55f+lag,t));
         land=ramp(.409f+lag,.62f+lag,t)*(1-ramp(.62f+lag,.99f,t));
-        offset={-.247f*reach,-monsterHeight(e)*(1-rise),0};
+        offset={-.247f*reach,-monsterHeight(e,tyrant)*(1-rise),0};
         bank=.226f*side*reach;
     }
     P place(P p) const {
@@ -140,9 +140,9 @@ struct Collapse {
     float t{},height{},pulse{},fold{},kick{},slide{},drop{},shade=1.f;
     P direction{},debris{};
     uint32_t seed{};
-    void begin(const Enemy& e,P facing) {
+    void begin(const Enemy& e,P facing,Tyrant tyrant) {
         t=sat(e.phase);
-        height=monsterHeight(e);
+        height=monsterHeight(e,tyrant);
         seed=e.id;
         const P away{e.pos.x-e.target.x,0,e.pos.z-e.target.z};
         direction=dp(away,away)>.0001f?unit(away):facing*(-1);
@@ -439,7 +439,7 @@ struct Pose {
     P origin,fwd,side,travel;
     float cycles,move,breath,clock,coil,hit,charge,flinch,opening,strideSpan;
     int stage,pattern;
-    Pose(const Enemy& e,float seconds):parts(e.id),entry(e,parts.handed) {
+    Pose(const Enemy& e,float seconds,Tyrant tyrant):parts(e.id),entry(e,parts.handed,tyrant) {
         origin={e.pos.x,0,e.pos.z};
         fwd=turn(e.yaw); side={-fwd.z,0,fwd.x};
         const float offset=float((e.id*2654435761u)>>16)/65536.f;
@@ -1799,13 +1799,24 @@ void boss(Sculpt& m,const Pose& p,Theme theme) {
 }
 
 #include "guardians.inl"
+#include "tyrant_art.inl"
 
 } // namespace
 
-void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,float crowdPressure) {
+Color tyrantAura(Tyrant tyrant) {
+    switch(tyrant) {
+        case Tyrant::Engine: return {255,143,37,255};
+        case Tyrant::Prophet: return {255,16,72,255};
+        case Tyrant::Queen: return {49,185,255,255};
+        case Tyrant::Mimic: return {172,61,255,255};
+        default: return {255,39,26,255};
+    }
+}
+
+void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,float crowdPressure,Tyrant tyrant) {
     const bool dying=enemy.action==EnemyAction::Dead;
     if(dying&&enemy.phase>=1.f) return;
-    const Pose p(enemy,timeSeconds);
+    const Pose p(enemy,timeSeconds,tyrant);
     const auto start=geometry.vertices.size();
     Sculpt m{geometry,p.origin,p.fwd,p.side,.235f*ramp(.027f,.123f,enemy.hurt)};
     m.wearSeed=enemy.id;
@@ -1819,7 +1830,7 @@ void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,
     }
     if(dying) {
         m.dying=true;
-        m.fall.begin(enemy,p.fwd);
+        m.fall.begin(enemy,p.fwd,tyrant);
         m.flash=std::max(m.flash,.123f*m.fall.pulse);
     } else if(p.entry.rise<1.f) {
         m.arrival=&p.entry;
@@ -1837,8 +1848,9 @@ void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,
         case EnemyKind::Brute: brute(m,p); break;
         case EnemyKind::Elite: elite(m,p,enemy.affix); break;
         case EnemyKind::Boss:
-            if(enemy.bossForm==BossForm::Guardian) boss(m,p,theme);
-            else guardians::draw(m,p,enemy);
+            if(enemy.bossForm!=BossForm::Guardian) guardians::draw(m,p,enemy);
+            else if(tyrant!=Tyrant::None) tyrantArt::draw(m,p,enemy,tyrant);
+            else boss(m,p,theme);
             break;
         case EnemyKind::Warden: warden(m,p,enemy); break;
         case EnemyKind::Hexer: hexer(m,p,enemy); break;
@@ -1858,9 +1870,11 @@ void drawMonster(Geo& geometry,const Enemy& enemy,float timeSeconds,Theme theme,
     }
 }
 
-Vector3 monsterMuzzle(const Enemy& enemy,float timeSeconds) {
-    const Pose p(enemy,timeSeconds);
+Vector3 monsterMuzzle(const Enemy& enemy,float timeSeconds,Tyrant tyrant) {
+    const Pose p(enemy,timeSeconds,tyrant);
     if (enemy.kind==EnemyKind::Spitter) return p.world(spitterMouth(p));
+    if (enemy.kind==EnemyKind::Boss&&enemy.bossForm==BossForm::Guardian&&tyrant!=Tyrant::None)
+        return p.world(tyrantArt::muzzle(p,enemy,tyrant));
     if (enemy.kind==EnemyKind::Boss)
         return p.world(enemy.bossForm==BossForm::Guardian?Matriarch(p).nozzle:guardians::muzzle(p,enemy));
     if (enemy.kind==EnemyKind::Warden) return p.world(RiotShield(Bandit(p,enemy)).contact);
@@ -1872,9 +1886,11 @@ Vector3 monsterMuzzle(const Enemy& enemy,float timeSeconds) {
     return p.world(Y*(monsterHeight(enemy)*.52f));
 }
 
-float monsterHeight(const Enemy& enemy) {
-    if(enemy.kind==EnemyKind::Boss&&enemy.bossForm!=BossForm::Guardian)
-        return guardians::height(enemy.bossForm);
+float monsterHeight(const Enemy& enemy,Tyrant tyrant) {
+    if(enemy.kind==EnemyKind::Boss) {
+        if(enemy.bossForm!=BossForm::Guardian) return guardians::height(enemy.bossForm);
+        if(tyrant!=Tyrant::None) return tyrantArt::height(tyrant);
+    }
     return monsterHeight(enemy.kind)*(swarmHound(enemy)?packScale:1.f);
 }
 

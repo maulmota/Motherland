@@ -26,17 +26,17 @@ constexpr int Count=N*N;
 
 struct Fixture { std::uint32_t seed; std::uint64_t layout; };
 constexpr std::array<Fixture,20> fixtures{{
-    {0u,0x21821aade8f209a7ULL}, {0xffffffffu,0x73798cf5ce7edf7cULL},
-    {1919u,0x6f1d43fffb78a0f5ULL}, {78u,0xc9a401f7800afb38ULL},
+    {0u,0x3fee4a0255f90172ULL}, {0xffffffffu,0x6b5c65e4899c8eb0ULL},
+    {1919u,0x2703e04d4ec57495ULL}, {78u,0x9b7e13213a40af26ULL},
     // Four independent examples of each layout family, in biome order.
-    {24017u,0x8bebb7642759d9b7ULL}, {24018u,0x7d2d922b57a3fb7eULL},
-    {24019u,0xa9e739c7615c9a44ULL}, {24020u,0x2673bc759b44b24eULL},
-    {24025u,0xd1c71fedf60c279bULL}, {24026u,0x4a4009134c10372eULL},
-    {24027u,0x6610344c4a69532aULL}, {24028u,0xc6abd098019d62a5ULL},
-    {24021u,0xf9815a43c2e8b44cULL}, {24022u,0x458d18fb902faf52ULL},
-    {24023u,0x26b94f4bb24a4207ULL}, {24024u,0xa664d8bc017e27deULL},
-    {24053u,0xa312d87d19cede41ULL}, {24054u,0xf33066e801a84c50ULL},
-    {24055u,0xecaaded7f9f2fe83ULL}, {24056u,0x278982df27c37cf1ULL}
+    {24017u,0x808aec67aa209176ULL}, {24018u,0x98ad474e6a2ea7c6ULL},
+    {24019u,0x99e04c8e751b6eb5ULL}, {24020u,0x47d80eb0426b38ccULL},
+    {24025u,0x2fa417f4a40d1005ULL}, {24026u,0x4b3720bdda05a9e6ULL},
+    {24027u,0x751b8647d1c8bfbbULL}, {24028u,0x7c6c0e9ea1d3995aULL},
+    {24021u,0xdca08e6644377ac9ULL}, {24022u,0xc25e90db65d352f4ULL},
+    {24023u,0xa5f47d2ade1f28abULL}, {24024u,0x12c81b59311393dfULL},
+    {24053u,0x173aa623924bf4a6ULL}, {24054u,0x5e3b425bacbbce89ULL},
+    {24055u,0x7c222ec49e5bfe03ULL}, {24056u,0xcfffe4b2235fd106ULL}
 }};
 
 bool close(Vec2 a,Vec2 b,float e=0.001f) { return lengthSq(a-b)<=e*e; }
@@ -51,6 +51,7 @@ std::uint64_t fingerprint(const Map& map) {
     for(Tile t:map.tiles) add(std::uint32_t(t));
     vec(map.spawn);
     for(const auto& room:map.rooms) { vec(room.center); add(std::bit_cast<std::uint32_t>(room.radius)); }
+    for(const auto& site:map.sites) { vec(site.center); add(std::bit_cast<std::uint32_t>(site.radius)); }
     for(const auto& road:map.roads) for(Vec2 p:road) vec(p);
     for(Vec2 p:map.stashes) vec(p);
     for(const auto& prop:map.props) {
@@ -235,7 +236,7 @@ void testFlanks(const Map& m) {
         for(Vec2 offset:{Vec2{10,0},Vec2{-10,0},Vec2{0,10},Vec2{0,-10}})
             CHECK(m.clearSegment(room.center,room.center+offset,1.55f));
     }
-    CHECK(branches>=3);
+    CHECK(branches==RoomCount-1);
     CHECK(covered>=2);
 }
 
@@ -319,6 +320,82 @@ void travel(const Map& m,Vec2 a,Vec2 b,float radius,float step) {
     fail("travel reached destination",__LINE__);
 }
 
+void testPassageWidth() {
+    // When a disc nearly fills an even-width L-shaped corridor, both
+    // arms have a safe centreline on tile edges and no legal tile centre.
+    Map m;
+    for(int width:{2,4,2}) {
+        m.tiles.fill(Tile::Block);
+        for(int z=20;z<42;++z)for(int x=20;x<42;++x)
+            if(z<20+width || x>=42-width) m.tiles[z*N+x]=Tile::Concrete;
+        const Vec2 a{24.5f,20.f+width*.5f}, b{42.f-width*.5f,37.5f};
+        for(float r:{width*.5f-.49f,width*.5f-.17f,width*.5f}) {
+            CHECK(!m.clearSegment(a,b,r));
+            travel(m,a,b,r,.0575f);
+            travel(m,b,a,r,.38f);
+            const Vec2 direct{32.5f,a.z};
+            CHECK(m.pathWaypoint(a,direct,r)==direct);
+        }
+    }
+    // A diagonal gap between two touching room corners admits a radius
+    // below sqrt(.5), but the same passage refuses a larger body.
+    m.tiles.fill(Tile::Block);
+    for(int z=20;z<39;++z)for(int x=20;x<39;++x)
+        if((x<30 && z<30) || (x>=29 && z>=29))m.tiles[z*N+x]=Tile::Concrete;
+    const Vec2 a{22,25}, b{36,34};
+    travel(m,a,b,.65f,.075f);
+    CHECK(!m.clearSegment({29,29},{30,30},.71f));
+    Vec2 p=a;
+    for(int i=0;i<6;++i) {
+        const Vec2 step=m.pathWaypoint(p,b,.71f);
+        CHECK(m.clearSegment(p,step,.71f));
+        p=m.move(p,step-p,.71f);
+        CHECK(p.x<30 && p.z<30);
+    }
+
+    // A larger Elite can pass a 2 x 1 stagger on the centre lattice.
+    m.tiles.fill(Tile::Block);
+    for(int z=20;z<40;++z)for(int x=20;x<40;++x)
+        if((x<31 && z<30) || (x>=29 && z>=29))m.tiles[z*N+x]=Tile::Concrete;
+    travel(m,a,b,1.08f,.075f);
+    travel(m,b,a,1.08f,.14f);
+}
+
+void testBlindPocket() {
+    currentSeed=districtSeed(24018,19);
+    const auto m=generateMap(currentSeed);
+    const Vec2 start=m.rooms[2].center, diver{95.3f,63.3f};
+    CHECK(m.walkable(diver,.38f) && !m.clearSegment(start,diver,.05f));
+    // A small body can round the corner. A larger one cannot enter this
+    // pocket, but can reach an angle with a clear view of the actual diver.
+    travel(m,start,m.nearestFree(diver,.45f),.45f,.07f);
+    for(float r:{.51f,.53f,.56f,.65f}) for(Vec2 p:{start,Vec2{93.5f,60.5f}}) {
+        for(int n=0;n<40 && !m.clearSegment(p,diver,.05f);++n) {
+            const auto target=m.pathWaypoint(p,diver,r);
+            CHECK(m.clearSegment(p,target,r));
+            const Vec2 d=target-p;
+            p=m.move(p,length(d)>.5f ? normalized(d)*.5f : d,r);
+        }
+        CHECK(m.clearSegment(p,diver,.05f) && dist(p,diver)<9.5f);
+        CHECK(!m.clearSegment(p,diver,.24f));
+        CHECK(!m.clearSegment(p,diver,r));
+    }
+
+    // A body projected to a free tile from the opposite side of cover
+    // still needs a route to the real actor's side.
+    currentSeed=24017;
+    const auto other=generateMap(currentSeed);
+    const Vec2 actor{72.53f,101.37f};
+    Vec2 p{65.5f,91.5f};
+    CHECK(!other.clearSegment(other.nearestFree(actor,1.72f),actor,.05f));
+    for(int i=0;i<12 && !other.clearSegment(p,actor,.05f);++i) {
+        const auto q=other.pathWaypoint(p,actor,1.72f);
+        CHECK(other.clearSegment(p,q,1.72f));
+        p=q;
+    }
+    CHECK(other.clearSegment(p,actor,.05f));
+}
+
 void testChangedObstacles() {
     Map m;
     m.tiles.fill(Tile::Concrete);
@@ -364,6 +441,8 @@ int main(int argc,char** argv) {
     testCollision();
     testSweepGeometry();
     testChangedObstacles();
+    testPassageWidth();
+    testBlindPocket();
     testRotation();
     std::unordered_set<std::uint64_t> shapes;
     for(int k=0;k<count;++k) {

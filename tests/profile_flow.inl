@@ -26,7 +26,7 @@ static void profileFlow(Options& opts){
     const auto d=Diver::Sable;
     auto s=std::make_unique<Session>(opts,true);
     s->rng.seed(26122026);
-    auto frame=[&](){s->frameStep(TickDt,true);};
+    auto frame=[&](){keyboardFrame(*s);};
     auto tap=[&](int k){event(2,k);frame();event(1,k);frame();};
     auto snap=[&](const std::string& name){
         const auto n=s->frame;
@@ -42,6 +42,12 @@ static void profileFlow(Options& opts){
     tap(KEY_ENTER);
     check(s->ui.screen==UiScreen::Gallery && !s->active && s->ui.difficulty()==Difficulty::Standard,
           "a legacy save opens the solo gallery on Standard");
+    tap(KEY_C);tap(KEY_D);tap(KEY_W);tap(KEY_ENTER);snap("collection");
+    check(!s->active && s->ui.screen==UiScreen::Gallery && s->ui.diver()==d &&
+          !s->ui.presets() && !fs::exists(file) && !fs::exists(storage()/"expeditions.dat"),
+          "browsing links cannot launch a run, change a diver or create progress");
+    tap(KEY_ESCAPE);
+    check(s->ui.screen==UiScreen::Gallery && !s->active,"Escape returns from Collection to the same gallery");
     tap(KEY_D);snap("vesper");
     tap(KEY_D);tap(KEY_FOUR);snap("rook");
     tap(KEY_D);tap(KEY_TWO);

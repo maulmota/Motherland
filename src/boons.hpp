@@ -15,6 +15,7 @@ enum class Boon : std::uint8_t {
 };
 inline constexpr int boonCount = static_cast<int>(Boon::Count);
 
+inline constexpr int imprintCapacity=8;
 // The simulation and the selection UI share one pairing table. Each link is
 // derived from two installed bits. It has no network identity of its own.
 struct ImprintPair {
@@ -48,6 +49,24 @@ constexpr const ImprintPair* pairFor(Boon b) {
 constexpr bool linked(std::uint32_t installed,Boon b){
     const auto* pair=pairFor(b);
     return pair && pair->active(installed);
+}
+
+// Outside an offer the next expiry is still installed. On opening the hand the
+// host removes it exactly once. A redraw changes only the recovery options.
+struct ImprintPreview {
+    Boon outgoing{Boon::Count};
+    Boon partner{Boon::Count}; // only if a live link is affected
+    int restoreIndex{-1};     // zero-based card in this hand, or unavailable
+};
+constexpr ImprintPreview imprintPreview(const auto& p) {
+    if(p.retired>=Boon::Count)return {};
+    ImprintPreview result{p.retired};
+    const auto* pair=pairFor(p.retired);
+    if(!pair || !(p.boons & (1u<<unsigned(pair->other(p.retired)))))return result;
+    result.partner=pair->other(p.retired);
+    if(p.choosing)for(int i=0;i<int(p.choices.size());++i)
+        if(p.choices[i]==p.retired){result.restoreIndex=i;break;}
+    return result;
 }
 
 namespace boon_detail {

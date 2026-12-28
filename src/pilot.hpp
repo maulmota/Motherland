@@ -15,10 +15,53 @@ inline Vec2 capped(Vec2 v) { return lengthSq(v)>1 ? normalized(v) : v; }
 // turn. Leave enough room for the old input and eased velocity to run out.
 inline Vec2 approach(Vec2 delta) { return capped(delta*.45f); }
 
-inline Input travel(const Map& map,const Player& p,int room) {
-    const Vec2 goal=map.rooms[room].center;
+inline Input terminal(const State& s,const Map& map,int slot,Vec2 goal) {
+    const auto& p=s.players[slot];
+    const Vec2 delta=goal-p.pos;
+    Input in{};
+    in.aim=yaw(delta);
+    const auto target=interactionTarget(s,map,slot);
+    if(target==Interaction::Rescue)return in;
+    if(s.grid.operatorSlot!=slot+1) {
+        // Leave room for guest positions rounded to 1/128 m. A press
+        // spent on a nearby cache cannot transfer to the terminal.
+        constexpr float margin=.02f;
+        const float gap=length(delta);
+        if(gap>terminalReach-margin) {
+            in.move=approach(delta);
+            return in;
+        }
+        for(int i=0;i<s.pickupCount;++i) {
+            const auto& item=s.pickups[i];
+            if(item.kind!=PickupKind::Cache || item.pos==goal || dist(goal,item.pos)>2*terminalReach)continue;
+            if(dist(p.pos,item.pos)<gap+margin) {
+                in.move=approach(delta);
+                return in;
+            }
+            if(lengthSq(p.vel)>.01f)return in;
+        }
+    }
+    // Brake before pressing. If delayed movement interrupts a registered
+    // hold, release the spent press while slowing down for another try.
+    in.interact=target==Interaction::Terminal;
+    return in;
+}
+
+inline Input travel(const State& s,const Map& map,int slot,std::uint8_t siteMask) {
+    const auto& p=s.players[slot];
+    const int room=s.room;
+    const unsigned roadBit=room>0 ? 1u<<(room-1) : 0;
+    const bool open=siteOpen(s) && map.sites[room-1].radius>=4.f;
+    const bool visit=open && (siteMask & roadBit);
+    const bool nearby=open && lengthSq(p.pos-map.sites[room-1].center)<=terminalReach*terminalReach;
+    const Vec2 goal=visit ? map.sites[room-1].center : map.rooms[room].center;
+    if(visit && nearby && map.clearSegment(p.pos,goal))return terminal(s,map,slot,goal);
     Vec2 waypoint=goal;
-    if(!map.clearSegment(p.pos,goal,.38f)) {
+    if(visit || (s.grid.taken & roadBit)) {
+        // Both legs of a detour run off the main road. After the fight a
+        // visible road marker can lead back to the previous room.
+        waypoint=map.pathWaypoint(p.pos,goal);
+    } else if(!map.clearSegment(p.pos,goal,.38f)) {
         // Look ahead along the road, including older links if a teammate
         // already entered the new sector. The grid handles off-road starts.
         bool found=false;
@@ -38,6 +81,8 @@ inline Input travel(const Map& map,const Player& p,int room) {
     in.move=approach(path);
     in.aim=yaw(path);
     in.dash=p.dashCd<=0 && length(path)>diverDashDistance(p.diver)+2.6f;
+    // Keep the usual cache taps away from unrequested terminals.
+    in.interact=!visit && !nearby && s.tick%12==0;
     return in;
 }
 
@@ -108,11 +153,15 @@ inline void ultimate(const State& s,const Player& p,const Sight& visible,Vec2 fo
 
 // Use the displayed warnings. A drone beam and a rush landing have a finite
 // footprint. A gunner's fan can be crossed once the bolts are in flight.
-inline Vec2 dodge(const State& s,const Player& p,Vec2 tangent) {
+inline Vec2 dodge(const State& s,const Player& p,Vec2 tangent,Vec2 path={}) {
     for(int j=0;j<s.hazardCount;++j) {
         const auto& h=s.hazards[j];
         if(!h.hostile || h.phase>=1.f)continue;
         const Vec2 delta=p.pos-h.pos;
+        // A relay runner commits to a line across the arena. Look one
+        // input delay ahead for impacts and beam crossings on that line.
+        const float remaining=(1.f-h.phase)*h.duration;
+        const bool crossing=lengthSq(path)>.01f && remaining<.33f;
         if(h.kind==HazardKind::Shockwave) {
             const float gap=length(delta)-h.radius*h.phase;
             if(gap>-.7f && gap<1.65f)return -normalized(delta);
@@ -120,14 +169,15 @@ inline Vec2 dodge(const State& s,const Player& p,Vec2 tangent) {
             const float t=dot(delta,h.vel)/std::max(.001f,lengthSq(h.vel));
             if(t>0 && t<.18f && length(delta-h.vel*t)<h.radius+.42f)
                 return -normalized(h.vel);
-        } else if(h.kind==HazardKind::Beam && h.phase>.78f) {
+        } else if(h.kind==HazardKind::Beam && (h.phase>.78f || crossing)) {
             const auto segment=h.to-h.pos;
-            const float t=std::clamp(dot(delta,segment)/std::max(.001f,lengthSq(segment)),0.f,1.f);
-            if(length(delta-segment*t)<h.radius+.5f) {
+            const auto next=crossing ? delta+path*(remaining*diverWalk(p.diver)) : delta;
+            const float t=std::clamp(dot(next,segment)/std::max(.001f,lengthSq(segment)),0.f,1.f);
+            if(length(next-segment*t)<h.radius+.5f) {
                 auto escape=side(normalized(segment));
                 return dot(escape,delta)<0 ? -escape : escape;
             }
-        } else if(h.kind==HazardKind::Slam && h.phase>.81f && length(delta)<h.radius+.45f) {
+        } else if(h.kind==HazardKind::Slam && (h.phase>.81f || crossing) && length(delta)<h.radius+.45f) {
             // Save the dash for the expanding ring if we can walk clear
             // of the boss's initial Arc impact.
             if(h.element==Element::Arc && s.depth>1 && p.diver==Diver::Vesper && h.phase<.93f)continue;
@@ -137,9 +187,9 @@ inline Vec2 dodge(const State& s,const Player& p,Vec2 tangent) {
     return {};
 }
 
-inline void evade(const State& s,const Map& map,const Player& p,Vec2 tangent,Input& in) {
+inline void evade(const State& s,const Map& map,const Player& p,Vec2 tangent,Input& in,Vec2 path={}) {
     if(p.invuln<=0 && p.dashCd<=0) {
-        auto away=dodge(s,p,tangent);
+        auto away=dodge(s,p,tangent,path);
         if(lengthSq(away)>.5f) {
             // A wall can turn a dodge into a stationary roll.
             if(!map.clearSegment(p.pos,p.pos+away*1.65f,.38f)) {
@@ -165,7 +215,198 @@ inline void evade(const State& s,const Map& map,const Player& p,Vec2 tangent,Inp
     }
 }
 
-inline Input operate(const State& s,const Map& map,int slot) {
+// Estimate when each runner can cut each remaining relay. Solve both
+// assignments together so even identical approaches split the party.
+// A dash already crossing its ring has first claim until the cut lands.
+inline int relayAssignment(const State& s,const Map& map,int slot) {
+    // Keep the nearest healthy rescuer on the ordinary assist controls.
+    bool helping[MaxPlayers]{};
+    for(const auto& q:s.players)if(q.active && q.hp<=0) {
+        int helper=-1;
+        float nearest=8.f;
+        for(int i=0;i<MaxPlayers;++i) {
+            const auto& p=s.players[i];
+            if(!p.active || p.hp<=p.maxHp*.3f)continue;
+            const float d=dist(p.pos,q.pos);
+            if(d<nearest){helper=i;nearest=d;}
+        }
+        if(helper>=0)helping[helper]=true;
+    }
+
+    float cost[MaxPlayers][2]{};
+    int seats[MaxPlayers]{}, count=0;
+    for(int i=0;i<MaxPlayers;++i) {
+        const auto& p=s.players[i];
+        if(!p.active || p.hp<=0 || helping[i])continue;
+        seats[count++]=i;
+        for(int n=0;n<2;++n) {
+            const Vec2 delta=relayPoint(map,n)-p.pos;
+            const float gap=length(delta);
+            const float reach=diverDashDistance(p.diver);
+            cost[i][n]=std::max(p.dashCd,(gap-reach-.8f)/diverWalk(p.diver))+.025f*gap;
+            if(p.action==Action::Dash) {
+                const Vec2 axis=dir(p.yaw);
+                const float along=std::clamp(dot(axis,delta),0.f,reach*(1-p.phase)*(1-p.phase));
+                if(length(delta-axis*along)<relayRadius)cost[i][n]=-1.f;
+            }
+        }
+    }
+    int target=-1;
+    float best=1.e6f;
+    for(int a=0;a<count;++a) {
+        const int i=seats[a];
+        if(count==1 || s.grid.relays) {
+            for(int n=0;n<2;++n)if(!(s.grid.relays&(1u<<n)) && cost[i][n]<best) {
+                best=cost[i][n];
+                target=i==slot ? n : -1;
+            }
+        } else for(int b=0;b<count;++b) {
+            const int j=seats[b];
+            if(i==j || cost[i][0]+cost[j][1]>=best)continue;
+            best=cost[i][0]+cost[j][1];
+            target=i==slot ? 0 : j==slot ? 1 : -1;
+        }
+    }
+    return target;
+}
+
+inline bool runRelay(const State& s,const Map& map,int slot,Input& in) {
+    const Enemy* guardian=nullptr;
+    for(int i=0;i<s.enemyCount;++i)
+        if(s.enemies[i].kind==EnemyKind::Boss && s.enemies[i].hp>0)guardian=&s.enemies[i];
+    if(!guardian)return false;
+    const int n=relayAssignment(s,map,slot);
+    if(n<0)return false;
+    const auto& p=s.players[slot];
+    const Vec2 node=relayPoint(map,n);
+    const Vec2 delta=node-p.pos;
+    const float gap=length(delta), reach=diverDashDistance(p.diver);
+    const Vec2 axis=normalized(delta);
+    // Once inside the ring, dash back towards the other flank. Leave
+    // space for input delay at the far edge and check the full landing.
+    if(p.action!=Action::Dash && p.dashCd<=0 && gap<=reach+relayRadius-.45f) {
+        const auto course=gap<relayRadius-.4f ? normalized(map.rooms.back().center-p.pos) : axis;
+        if(map.clearSegment(p.pos,p.pos+course*reach,.38f) && map.clearSegment(p.pos,node)) {
+            in.aim=yaw(course);
+            in.move=course;
+            in.dash=true;
+            return true;
+        }
+    }
+
+    // Walking straight across the Choir stalls against its body. Skirt
+    // the nearer flank while recharging, then cut straight through it.
+    Vec2 waypoint=map.pathWaypoint(p.pos,node);
+    const auto across=side(axis);
+    const auto body=guardian->pos-p.pos;
+    const float width=guardian->radius+.85f;
+    const float lateral=dot(body,across);
+    if(waypoint==node && dot(body,axis)>0 && dot(body,axis)<gap && std::abs(lateral)<width) {
+        const Vec2 flank=guardian->pos+across*(lateral>0 ? -width : width);
+        if(map.clearSegment(p.pos,flank,.38f))waypoint=flank;
+    }
+    in.move=approach(waypoint-p.pos);
+    in.aim=yaw(in.move);
+    evade(s,map,p,across,in,in.move);
+    if(in.dash && !map.clearSegment(p.pos,p.pos+in.move*reach,.38f)) {
+        in.move=approach(waypoint-p.pos);
+        in.dash=false;
+    }
+    return true;
+}
+
+// Draw the guardian's phase-break shot through a live relay. Once the
+// warning is painted on the floor its direction can no longer change.
+inline void bait(const State& s,const Map& map,int slot,Input& in) {
+    const auto& p=s.players[slot];
+    const Enemy* boss=nullptr;
+    for(int i=0;i<s.enemyCount;++i) {
+        const auto& e=s.enemies[i];
+        if(e.kind==EnemyKind::Boss && e.hp>0)boss=&e;
+    }
+    if(!boss || !map.clearSegment(p.pos,boss->pos))return;
+    const auto& b=*boss;
+    // Let a wounded team use the regular rescue and attack controls.
+    // A live shot still warrants a sidestep during the finishing blows.
+    int crew=0;
+    bool finish=b.hp<=b.maxHp*.10f;
+    for(const auto& q:s.players)if(q.active) {
+        ++crew;
+        if(q.hp<=q.maxHp*.4f)finish=true;
+    }
+    for(int i=0;i<s.hazardCount;++i) {
+        const auto& h=s.hazards[i];
+        if(h.phase>=1 || !isRelayBeam(h))continue;
+        const Vec2 span=h.to-h.pos, offset=p.pos-h.pos;
+        const float t=std::clamp(dot(span,offset)/std::max(.001f,lengthSq(span)),0.f,1.f);
+        const float gap=length(offset-span*t);
+        if(gap<1.8f) {
+            Vec2 exit=side(normalized(span));
+            if(dot(exit,offset)<0)exit=-exit;
+            if(!map.clearSegment(p.pos,p.pos+exit*2.f,.38f))exit=-exit;
+            in.move=exit;
+            in.dash=h.phase>.70f && gap<h.radius+.5f && p.dashCd<=0;
+            in.attack=in.cast=in.ultimate=false;
+        } else if(!finish && (b.stage==2 || relayThreatened(s,map,0) || relayThreatened(s,map,1))) {
+            // Don't finish the guardian before the shot makes contact.
+            in.move={};
+            in.attack=in.cast=in.ultimate=in.dash=false;
+        }
+        return;
+    }
+    if(finish || (b.stage==0 && b.hp>b.maxHp*.84f))return;
+    if(b.action==EnemyAction::Windup && in.dash)return;
+
+    // Put the diver with the shortest approach just inside the others.
+    // Check who the guardian would actually aim at before opening fire.
+    int runner=-1,nearest=-1;
+    Vec2 mark{},node{};
+    float best=1.e5f,close=13.5f;
+    for(int i=0;i<MaxPlayers;++i) {
+        const auto& q=s.players[i];
+        if(!q.active || !map.clearSegment(b.pos,q.pos,.05f))continue;
+        const float d=dist(q.pos,b.pos);
+        if(d<close){close=d;nearest=i;}
+        // A lone rifle can keep its distance without losing the aim.
+        const float offset=crew==1 && q.diver==Diver::Sable ? 4.5f : 1.f;
+        for(int n=0;n<2;++n) {
+            if(s.grid.relays&(1u<<n))continue;
+            const Vec2 ring=relayPoint(map,n);
+            const Vec2 spot=b.pos+normalized(ring-b.pos)*(b.radius+offset);
+            const float cost=dist(spot,q.pos);
+            if(cost>=best || dist(ring,b.pos)>14.8f || !map.clearSegment(b.pos,ring))continue;
+            best=cost;
+            mark=spot;
+            node=ring;
+            runner=i;
+        }
+    }
+    if(runner<0 || nearest<0)return;
+    const Vec2 axis=normalized(s.players[nearest].pos-b.pos);
+    const Vec2 ray=node-b.pos;
+    const bool lined=length(ray-axis*std::max(0.f,dot(axis,ray)))<.75f;
+    // A missed shot gets another chance after the second break. Keep
+    // tapping the recovery openings so a bad angle cannot stall combat.
+    const bool nearBreak=b.hp<=b.maxHp*((2-b.stage)/3.f+.13f);
+    if(b.stage==2 || (nearBreak && !lined)) {
+        in.cast=in.ultimate=false;
+        if(!guardianVulnerable(s,b) || b.phase<.65f)in.attack=false;
+    }
+    const Vec2 away=normalized(p.pos-b.pos);
+    in.dash=false;
+    if(slot==runner) {
+        const Vec2 goal=normalized(mark-b.pos);
+        const float turn=dot(side(away),goal);
+        if(dot(away,goal)<.45f) {
+            // Circle the body. On a long approach, close at the same time.
+            in.move=side(away)*(turn<0 ? -1.f : 1.f);
+            if(dist(p.pos,b.pos)>7.f)in.move=capped(in.move-away);
+        } else in.move=capped((mark-p.pos)*.75f);
+    } else if(dist(p.pos,b.pos)<b.radius+2.15f)in.move=away;
+    evade(s,map,p,side(away),in);
+}
+
+inline Input operate(const State& s,const Map& map,int slot,std::uint8_t siteMask) {
     const Player& p=s.players[slot];
     Input in{};
     const bool rifle=p.diver==Diver::Sable;
@@ -185,14 +426,13 @@ inline Input operate(const State& s,const Map& map,int slot) {
         in.choice=0;
         return in;
     }
-    if(s.phase==RunPhase::Travel) {
-        in=travel(map,p,s.room);
-        in.interact=s.tick%12==0;
-        return in;
-    }
+    if(s.phase==RunPhase::Travel)return travel(s,map,slot,siteMask);
     if(s.phase!=RunPhase::Combat)return in;
+    if(blackoutLive(s) && s.grid.relays!=3 && !beamCircuit(s) && runRelay(s,map,slot,in))return in;
     in.interact=s.tick%12==0;
-    const Vec2 centre=map.rooms[s.room].center;
+    // Another seat may have started the raid, regardless of our route.
+    const bool raid=s.grid.raid && s.room>0;
+    const Room& arena=raid ? map.sites[s.room-1] : map.rooms[s.room];
 
     // Nearby melee takes precedence. Interrupt a shooter lining up a burst
     // or a beam when it is almost as close. Use a route for hidden enemies.
@@ -216,8 +456,9 @@ inline Input operate(const State& s,const Map& map,int slot) {
     }
     const bool skywire=rifle && p.castingUltimate && !p.altUltimate();
     if(target<0) {
-        if(hidden>=0) {
-            in.move=approach(map.pathWaypoint(p.pos,s.enemies[hidden].pos)-p.pos);
+        if(hidden>=0 || (raid && dist(p.pos,arena.center)>arena.radius)) {
+            const Vec2 goal=hidden>=0 ? s.enemies[hidden].pos : arena.center;
+            in.move=approach(map.pathWaypoint(p.pos,goal)-p.pos);
             in.aim=skywire ? p.yaw : yaw(in.move);
         } else in.aim=p.yaw;
         evade(s,map,p,side(dir(p.yaw)),in);
@@ -255,8 +496,8 @@ inline Input operate(const State& s,const Map& map,int slot) {
         const bool closeIn=gap>standoff+2.4f || (sparse && !map.clearSegment(p.pos,foe.pos,.38f));
         if(closeIn)in.move=approach(map.pathWaypoint(p.pos,foe.pos)-p.pos);
         else {
-            const Vec2 leash=centre-p.pos;
-            const float pull=std::clamp((length(leash)-map.rooms[s.room].radius*.72f)*.45f,0.f,.9f);
+            const Vec2 leash=arena.center-p.pos;
+            const float pull=std::clamp((length(leash)-arena.radius*.72f)*.45f,0.f,.9f);
             const float radial=std::clamp((gap-standoff)*.42f,-.94f,.82f);
             // Brace on the finisher when chasing a straggler with stale aim.
             const bool brace=p.combo==1 || (p.combo==2 && p.phase<.4f);
@@ -342,11 +583,14 @@ inline Input operate(const State& s,const Map& map,int slot) {
 
 // Playable captures, protocol smoke runs and regressions all use ordinary
 // inputs from visible state. The session owns any post-victory transition.
-inline Input autopilot(const State& s,const Map& map,int slot) {
+// Bits 0..3 request the detours on the roads to rooms 1..4 respectively.
+inline Input autopilot(const State& s,const Map& map,int slot,std::uint8_t siteMask=0) {
     if(slot<0 || slot>=MaxPlayers || s.room<0 || s.room>=RoomCount)return {};
     const Player& p=s.players[slot];
     if(!p.active || p.hp<=0)return {};
-    return pilot_detail::operate(s,map,slot);
+    auto in=pilot_detail::operate(s,map,slot,siteMask);
+    if(blackoutLive(s) && beamCircuit(s) && s.grid.relays!=3)pilot_detail::bait(s,map,slot,in);
+    return in;
 }
 
 } // namespace ml

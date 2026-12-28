@@ -315,6 +315,134 @@ void checkRescueSuits(bool alternate) {
     }
 }
 
+void checkLocalPaint(bool alternate) {
+    Geo g;
+    g.reserve(48000);
+    for (Diver diver : {Diver::Vesper,Diver::Rook,Diver::Sable}) {
+        Player p{};
+        p.active=true;
+        p.diver=diver;
+        p.reach=diverReach(diver);
+        p.alternate=alternate;
+        p.element=Element::Fire;
+        p.yaw=2.1f;
+        const auto check=[&](int slot,bool marked) {
+            constexpr float time=.77f;
+            const auto rig=heroSkeleton(p,time);
+            g.clear();
+            sameBlade(rig.blade,drawHero(g,p,time,slot));
+            int ivory=0,ink=0,shoulder=0;
+            for (const auto& v : g.vertices) {
+                if (v.surface!=uint8_t(Surface::Unlit)) continue;
+                CHECK(marked && v.emission>0 && v.emission<.89f);
+                // Only the crown and shoulder shells carry the paint. A
+                // bright tool, pressure gauge or scarf cannot pass for it.
+                if (distance(v.pos,rig.head)<.34f) { // includes the point of Sable's hood
+                    if (v.color.g>165) ++ivory;
+                    if (v.color.g<50) ++ink;
+                } else {
+                    CHECK(std::min(distance(v.pos,rig.shoulder[0]),distance(v.pos,rig.shoulder[1]))<.45f);
+                    if (v.color.g>165) ++shoulder;
+                }
+            }
+            if (marked) CHECK(ivory>=30 && ink>=30 && shoulder>=12);
+        };
+        for (int slot=0;slot<4;slot++) check(slot,slot==0);
+        p.active=false;
+        check(0,false);
+        p.active=true;
+        p.showcase=true;
+        check(0,false);
+        p.showcase=false;
+        p.action=Action::Attack;
+        p.phase=diverAttackPhase(diver,0);
+        check(0,true);
+        p.hp=0;
+        check(0,false);
+        p.action=Action::Down;
+        p.hp=1;
+        check(0,false);
+    }
+}
+
+// Sample the outline in each moving weapon frame. A livery swap or an
+// extra lamp inside the stock housing cannot satisfy these checks.
+void checkWeaponArt(bool alternate) {
+    Geo g;
+    g.reserve(48000);
+    for (Diver d : {Diver::Vesper,Diver::Rook,Diver::Sable}) {
+        Player p{};
+        p.active=true;
+        p.diver=d;
+        p.reach=diverReach(d);
+        p.alternate=alternate;
+        p.charge=2;
+        p.shield=21;
+        p.pos={103,86};
+        const auto primary=diverMod(d,false),secondary=diverMod(d,true);
+        struct Variant { Mutation mod; bool fused; };
+        const Variant tools[]{{Mutation::None,false},{primary,false},{primary,true},
+                              {secondary,false},{secondary,true}};
+        for (Action action : {Action::Idle,Action::Attack,Action::Cast,Action::Dash}) {
+            p.action=action;
+            p.combo=d==Diver::Rook?1:2;
+            p.phase=action==Action::Attack?diverAttackPhase(d,p.combo):diverCastPhase(d);
+            p.yaw=action==Action::Dash?-2.67f:.41f;
+            p.mutation=Mutation::None;
+            p.fused=false;
+            const auto b=heroBlade(p,.42f);
+            const V axis=Vector3Normalize(d==Diver::Rook?b.leftHand-b.rightHand:b.tip-b.base);
+            const V lateral=Vector3CrossProduct(axis,b.edge);
+            const V head=b.tip-b.edge*Vector3DotProduct(b.tip-b.base,b.edge);
+            size_t original=0;
+            for (auto [mod,fused] : tools) {
+                p.mutation=mod;
+                p.fused=fused;
+                g.clear();
+                sameBlade(b,drawHero(g,p,.42f,action==Action::Dash?2:0));
+                CHECK(g.vertices.size()<=(d==Diver::Rook?48000u:39000u));
+                if (p.fused) CHECK(g.vertices.size()>original);
+                else original=g.vertices.size();
+                int first=0,second=0;
+                for (const auto& v : g.vertices) {
+                    CHECK(finite(v.pos) && v.pos.y>=-.0001f && near(Vector3Length(v.normal),1));
+                    CHECK(std::isfinite(v.emission) && v.emission>=0);
+                    const V delta=v.pos-(d==Diver::Rook?head:b.base);
+                    const float reach=Vector3DotProduct(delta,axis);
+                    const float edge=Vector3DotProduct(delta,b.edge);
+                    const float side=std::abs(Vector3DotProduct(delta,lateral));
+                    if (d==Diver::Rook) {
+                        if (std::abs(reach)<.54f && side<.39f)
+                            CHECK(Vector3DotProduct(v.pos-b.tip,b.edge)<.00025f);
+                    } else CHECK(Vector3DotProduct(v.pos-b.tip,axis)<.0001f);
+                    if (action!=Action::Idle) continue;
+                    if (d==Diver::Vesper) {
+                        // Outboard scissor jaw or the low point of the beak.
+                        if (reach>.84f && reach<.97f && edge<(alternate?-.65f:-.4f)) ++first;
+                        if (reach>1.24f && reach<1.31f && edge<-.72f) ++second;
+                    } else if (d==Diver::Rook) {
+                        // Open horizontal bore or the lip of the furnace cup.
+                        if (reach>.41f && edge<-.28f && side<.23f) {
+                            CHECK(std::hypot(edge+.493f,side)>.11f);
+                            ++first;
+                        }
+                        if (edge<-.71f && std::abs(reach)<.4f && side>.25f && side<.4f) ++second;
+                    } else {
+                        // Bowed return path or swept rear corner of the vane.
+                        const float mount=alternate?.283f:.15f;
+                        if (reach>.92f && side>mount+.245f) ++first;
+                        if (reach>.5f && reach<.7f && side>mount+.35f) ++second;
+                    }
+                }
+                if (action==Action::Idle) {
+                    CHECK((first>0)==(mod==primary));
+                    CHECK((second>0)==(mod==secondary));
+                }
+            }
+        }
+    }
+}
+
 void checkMesh(bool alternate) {
     Geo g;
     g.reserve(39000);
@@ -388,8 +516,10 @@ int main() {
     checkCutter();
     for (bool alternate : {false,true}) {
         checkRescueSuits(alternate);
+        checkLocalPaint(alternate);
+        checkWeaponArt(alternate);
         checkMesh(alternate);
     }
-    std::puts("Hero rig, contact timing, foot planting, grip, weapon telemetry and mesh checks passed.");
+    std::puts("Hero rig, contact timing, foot planting, local paint and six weapon modifications passed.");
     return 0;
 }

@@ -4,13 +4,20 @@
 #include "divers.hpp"
 #include "themes.hpp"
 #include "difficulty.hpp"
+#include "grid.hpp"
+#include "overdrive.hpp"
 #include <algorithm>
 #include <memory>
+#include <limits>
 #include <type_traits>
 // Public simulation contract. Metres, radians (+X toward +Z), seconds.
 namespace ml {
 inline constexpr int MaxPlayers=4, MaxEnemies=128, MaxHazards=96, MaxPickups=32, MaxEvents=192;
 inline constexpr float TickDt=1.0f/60.0f;
+inline constexpr std::uint32_t guestReservationTicks=60u*60u; // simulation cap in addition to the ticket deadline
+// Optional admission receipt. Distinguishes delayed earnings from a clear
+// the party earned while this seat was away. Never part of a world snapshot.
+struct MissedClears { bool current{}, previous{}; };
 using Party = std::array<Diver,MaxPlayers>;
 // Three four-bit planes. The first is the weapon kit, the others swap
 // mobility and ultimate relative to that kit without changing the weapon.
@@ -33,13 +40,19 @@ enum class EventKind : uint8_t { Swing, Dash, Cast, Hit, Kill, Hurt, Chain, Igni
 // separately, so these presentation cues can be safely dropped or replayed.
 enum class Reaction : uint8_t { Cadence, Bastion, LockOn, Detonator, Slipmine,
     Lifeline, FluxShield, Feedback, GravityWell, Execute, Purge, Echo,
-    Snare, Siphon, Static, Rupture, Block, Backfire };
+    Snare, Siphon, Static, Rupture, Block, Backfire,
+    Wire, Mortar, Graft, Lens, Hunter, Vortex, RaidStart, DriveWon, Overload, Unhook, Brace, Sidestep, Sever, Blackout,
+    Scissor, Guillotine, Scrap, Foundry, Recall, Ricochet,
+    SparkRun, Fireburst, GravityRift, Assist, StreetStart, StreetWon, StreetLost, Tyrant, Market, Link, Drone, Count };
+static_assert(unsigned(Reaction::Count)<=64);
 enum class RunPhase : uint8_t { Combat, Choice, Travel, Victory, Defeat };
+inline constexpr std::int8_t redrawChoice=6; // one new hand per district, per diver
 struct Input {
     Vec2 move{}; float aim{}; // yaw
     bool attack{}, cast{}, dash{}, interact{}, cycle{};
     int8_t element{-1}, choice{-1}; // choices 3..5 accept the corresponding risk
-    bool ultimate{}, proceed{};
+    bool ultimate{}, proceed{}, callRoute{}; // one crew signal, never a terminal hold
+    std::uint8_t deal{}; // accompanies the choice or the victory confirm
 };
 // Visual source for a short handoff between interrupted poses. Only Impact
 // populates this on a displayed copy. The simulation and network ignore it.
@@ -58,7 +71,8 @@ struct Player {
     Action action{Action::Idle}; int combo{};
     float phase{}, duration{}, chain{}; // phase 0..1, duration seconds, chain grace seconds
     float dashCd{}, castCd{}, invuln{}, hurt{}, revive{};
-    bool choosing{}; std::array<Boon,3> choices{};
+    bool choosing{}, redrawn{}; std::array<Boon,3> choices{};
+    Boon retired{Boon::Count}; // next expiry on a full rack, or the card removed for this hand, even after redraw
     int level{1}, kills{}; float reach{3.3f}; uint32_t boons{}; // acquired boon bitmask
     PoseSource from{};
     Diver diver{Diver::Vesper};
@@ -75,8 +89,19 @@ struct Player {
     float trait{}, shield{}, tempo{};    // Mechanic progress, barrier, combo window.
     std::uint32_t focus{};             // Marked enemy, never an array index.
     std::uint8_t procMask{};           // Per-district passive state.
+    Mutation mutation{};
+    std::uint8_t reactor{}, scrap{};
+    bool pact{}, fused{};
+    std::uint8_t linkTicks{};
+    Vec2 pin{};
+    std::uint16_t pinTicks{};
     bool showcase{}; // Local menu pose only. Never enters packets or the simulation.
 };
+constexpr bool installed(const Player& p,Mutation m){
+    return p.mutation==m || (p.fused && p.mutation!=Mutation::None &&
+                            (diverMod(p.diver,false)==m || diverMod(p.diver,true)==m));
+}
+
 struct Enemy {
     uint32_t id{};
     EnemyKind kind{}; EnemyAction action{};
@@ -92,6 +117,7 @@ struct Hazard {
     Vec2 pos{}, to{}, vel{};
     float radius{}, phase{}, duration{};
     bool hostile{true};
+    bool relayShot{}; // Only the dedicated guardian tell can light a tower.
 };
 struct Pickup {
     uint32_t id{}; PickupKind kind{};
@@ -122,6 +148,15 @@ struct State {
     BossForm bossForm{};
     int waveTotal{2}, reinforcements{};
     BanditCall call{};
+    GridState grid{};
+    std::uint8_t bots{}; // active AI seats, always simulated on the authority
+    StreetState street{};
+    FocusOrder focusOrder{};
+    // Hunter escapes, the one-based elective vault road, and the run's
+    // collection of street trophies. Carried by the host across crossings.
+    std::uint8_t grudge{}, vaultRoad{}, trophies{};
+    Tyrant tyrant{};
+    bool siege{};
     int room{}, wave{}, remaining{}, kills{};
     Vec2 objective{}; // next reachable waypoint
     std::array<Player,MaxPlayers> players{};
@@ -132,6 +167,144 @@ struct State {
     std::array<Event,MaxEvents> events{}; // THIS tick only. Counts indicate active prefix.
 };
 static_assert(std::is_trivially_copyable_v<State>);
+
+inline constexpr float droneRange=12.f;
+inline bool droneActive(const State& s,int slot) {
+    if(s.phase!=RunPhase::Combat || !s.remaining || unsigned(slot)>=MaxPlayers ||
+       (s.bots&(1u<<slot)) || !s.players[slot].active || s.players[slot].action!=Action::Down)return false;
+    for(const auto& p:s.players)if(p.active && p.hp>0 && p.action!=Action::Down)return true;
+    return false;
+}
+inline int droneAim(const State& s,const Map& map,Vec2 origin,float aim) {
+    if (!std::isfinite(aim)) return -1;
+    const Vec2 axis=dir(aim);
+    int best=-1;
+    float score=std::numeric_limits<float>::max();
+    for (int i=0;i<s.enemyCount;++i) {
+        const auto& e=s.enemies[i];
+        if (e.hp<=0 || e.action==EnemyAction::Dead) continue;
+        const Vec2 delta=e.pos-origin;
+        const float along=dot(delta,axis);
+        if (along<=0 || lengthSq(delta)>droneRange*droneRange) continue;
+        const float side=std::abs(delta.x*axis.z-delta.z*axis.x);
+        const float miss=std::max(0.f,side-e.radius)/along;
+        if (miss>.32f) continue;
+        // Favour a body under the reticle, with a small bias for nearer
+        // threats. Stable IDs keep ties independent of compaction order.
+        const float rank=miss+.0075f*along;
+        if (rank>score || (rank==score && best>=0 && e.id>=s.enemies[best].id)) continue;
+        if (!map.clearSegment(origin,e.pos)) continue;
+        best=i;
+        score=rank;
+    }
+    return best;
+}
+
+constexpr Drive routeDrive(const State& s,int road){return siteDrive(s.seed,road,s.grid.legacy);}
+constexpr bool hasDrive(const State& s,Drive d){return (installedDrives(s.grid,s.seed)&driveBit(d))!=0;}
+constexpr bool siteOpen(const State& s){
+    return s.phase==RunPhase::Travel && s.room>=1 && s.room<RoomCount && !(s.grid.taken & (1u<<(s.room-1)));
+}
+constexpr bool bossFight(const State& s){return s.room==RoomCount-1 && !s.grid.raid;}
+// A phase break can cancel the attack. Only a completed strike opens
+// this window, using the same action and health visible to guests.
+inline constexpr int guardianRecoveryBonus=50; // percent
+inline constexpr bool guardianVulnerable(const State& s,const Enemy& e){
+    return s.phase==RunPhase::Combat && bossFight(s) && s.depth>=3 &&
+           s.difficulty!=Difficulty::Story && e.kind==EnemyKind::Boss &&
+           e.hp>0 && e.action==EnemyAction::Recover;
+}
+
+// A full circuit visits all four districts. The last detour opts the
+// team into a shielded guardian with two physical breakers at its flanks.
+constexpr bool circuitEnd(const State& s){return s.depth>0 && s.depth%4u==0;}
+// Can be previewed before taking the last road. Only a live Blackout
+// switches the actual relays from dash contact to the guardian's beam.
+inline constexpr bool beamCircuit(const State& s){
+    return s.difficulty!=Difficulty::Story && s.depth>0 && s.depth%8u==0;
+}
+constexpr bool blackoutContract(const State& s){
+    return circuitEnd(s) && bossFight(s) && (s.grid.taken & 8u);
+}
+constexpr bool blackoutLive(const State& s){
+    return blackoutContract(s) && s.phase==RunPhase::Combat && s.remaining>0;
+}
+constexpr bool blackoutWon(const State& s){
+    return blackoutContract(s) && s.grid.relays==3 && s.phase==RunPhase::Victory;
+}
+inline constexpr float relayRadius=1.36f;
+inline Vec2 relayPoint(const Map& map,int index){
+    const auto& room=map.rooms.back();
+    const auto delta=room.center-map.rooms[RoomCount-2].center;
+    const auto axis=lengthSq(delta)>.01f?normalized(delta):Vec2{1,0};
+    const auto perpendicular=Vec2{-axis.z,axis.x};
+    return room.center+perpendicular*((index==0?-1.f:1.f)*std::min(4.75f,room.radius*.52f));
+}
+// These dimensions are exact on the snapshot grid, distinct from the
+// drone, roaming bosses and ordinary breaker lines. The host additionally
+// verifies the identity and owner of the specific shot at impact.
+inline constexpr float relayBeamRadius=.8125f;
+inline constexpr bool isRelayBeam(const Hazard& h){
+    return h.relayShot && h.hostile && h.kind==HazardKind::Beam && h.element==Element::Arc &&
+           h.radius==relayBeamRadius && h.duration==1.f;
+}
+inline bool relayBeamHits(const Hazard& h,const Map& map,int index){
+    if(unsigned(index)>=2 || !isRelayBeam(h))return false;
+    const Vec2 node=relayPoint(map,index), span=h.to-h.pos;
+    const float size=lengthSq(span);
+    if(size<1.e-6f)return false;
+    const float t=std::clamp(dot(node-h.pos,span)/size,0.f,1.f);
+    constexpr float reach=relayBeamRadius+.20f;
+    return lengthSq(node-(h.pos+span*t))<=reach*reach && map.clearSegment(h.pos,node);
+}
+inline bool relayThreatened(const State& s,const Map& map,int index){
+    if(unsigned(index)>=2 || !beamCircuit(s) || !blackoutLive(s) || (s.grid.relays&(1u<<index)))return false;
+    for(int i=0;i<s.hazardCount;++i)
+        if(s.hazards[i].phase<1.f && relayBeamHits(s.hazards[i],map,index))return true;
+    return false;
+}
+constexpr float guardianDamageScale(const State& s){
+    return !blackoutContract(s)||s.grid.relays==3?1.f:s.grid.relays?.75f:.50f;
+}
+
+// Display and simulation share one interaction test. A diver running
+// through the station to reach a cache has to brake to operate the panel.
+enum class Interaction : std::uint8_t { None, Rescue, Terminal, Cache };
+inline Interaction interactionTarget(const State& s,const Map& map,int slot){
+    if(slot<0 || slot>=MaxPlayers)return Interaction::None;
+    const auto& p=s.players[slot];
+    if(!p.active || p.hp<=0 || p.action==Action::Down)return Interaction::None;
+    for(const auto& q:s.players)if(q.active && q.action==Action::Down &&
+        lengthSq(p.pos-q.pos)<2.5f*2.5f && map.clearSegment(p.pos,q.pos))
+        return Interaction::Rescue;
+    bool terminal=false;
+    float range=0;
+    if(siteOpen(s) && p.action!=Action::Dash && lengthSq(p.vel)<=terminalSpeed*terminalSpeed){
+        const auto& site=map.sites[s.room-1];
+        range=lengthSq(site.center-p.pos);
+        terminal=site.radius>=4.f && range<=terminalReach*terminalReach && map.clearSegment(p.pos,site.center);
+    }
+    for(int j=0;j<s.pickupCount;++j) {
+        const auto& item=s.pickups[j];
+        if(item.kind!=PickupKind::Cache)continue;
+        const float d=lengthSq(p.pos-item.pos);
+        if(d<=2.35f*2.35f && (!terminal || d<range) && map.clearSegment(p.pos,item.pos))
+            return Interaction::Cache;
+    }
+    return terminal?Interaction::Terminal:Interaction::None;
+}
+constexpr int terminalHoldTicks(const State& s) {
+    int count=0;
+    for(int i=0;i<MaxPlayers;++i)if(s.players[i].active && !(s.bots&(1u<<i)))++count;
+    return count>1?crewHoldTicks:raidHoldTicks;
+}
+constexpr bool tracing(const State& s) {
+    if(s.phase!=RunPhase::Combat || !heatInterval(s.difficulty))return false;
+    for(int i=0;i<MaxPlayers;++i)
+        if(!(s.bots&(1u<<i)) && s.players[i].active && s.players[i].action==Action::Down)return false;
+    return true;
+}
+constexpr int heatLevel(const State& s){return heatLevel(s.grid,s.difficulty);}
 
 // A dash can pass through the Choir. Ordinary footwork slides along its
 // carapace. Limit the correction per step so a dash that finishes inside
@@ -159,13 +332,20 @@ public:
     Sim(const Sim&)=delete; Sim& operator=(const Sim&)=delete;
     // Host only. Set a resume bit only when transport matches a returning
     // guest to their vacated seat. Unmarked arrivals always start fresh.
-    void setRoster(uint8_t mask, uint8_t resumeMask=0, Party party={}, PartyKits alternates=0);
+    // On departure identify transport losses separately from clean exits.
+    void setRoster(uint8_t mask, uint8_t resumeMask=0, Party party={}, PartyKits alternates=0,
+                   uint8_t dropped=0);
     // A dedicated server has no local diver. Slot zero may leave like any
     // other, and no simulation ticks elapse while the roster is empty.
-    void setRemoteRoster(uint8_t mask, uint8_t resumeMask=0, Party party={}, PartyKits alternates=0);
+    void setRemoteRoster(uint8_t mask, uint8_t resumeMask=0, Party party={}, PartyKits alternates=0,
+                         uint8_t dropped=0);
     // Only runs at a victory boundary. Storage is borrowed until the next
     // crossing or destruction. It can reuse the current map allocation.
     bool nextDistrict(Map& storage);
+    // When hiring a single ally, allow either complementary role. Veteran
+    // helpers keep their current health and loadout on every roster refresh.
+    void setBots(int count,bool otherCompanion=false);
+    bool enterArcology(Map& storage);
     // Host-observed link measurements only. Never populated from player input.
     struct DodgeStats { std::uint32_t held{}, saved{}; };
     void setLinkRtt(int slot,int milliseconds);

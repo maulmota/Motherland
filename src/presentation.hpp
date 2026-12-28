@@ -41,7 +41,7 @@ public:
         auto padAim=screenVector(axis(GAMEPAD_AXIS_RIGHT_X),axis(GAMEPAD_AXIS_RIGHT_Y),camera);
         const bool strike=down(GAMEPAD_BUTTON_RIGHT_FACE_LEFT)||axis(GAMEPAD_AXIS_RIGHT_TRIGGER)>.10f;
         const bool power=axis(GAMEPAD_AXIS_LEFT_TRIGGER)>.10f;
-        const bool padEdge=press(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)||press(GAMEPAD_BUTTON_RIGHT_FACE_UP)||
+        const bool padEdge=press(GAMEPAD_BUTTON_LEFT_THUMB)||press(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)||press(GAMEPAD_BUTTON_RIGHT_FACE_UP)||
             press(GAMEPAD_BUTTON_RIGHT_TRIGGER_1)||press(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)||
             press(GAMEPAD_BUTTON_LEFT_TRIGGER_1)||press(GAMEPAD_BUTTON_LEFT_FACE_LEFT)||
             press(GAMEPAD_BUTTON_LEFT_FACE_UP)||press(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)||press(GAMEPAD_BUTTON_LEFT_FACE_DOWN);
@@ -67,6 +67,7 @@ public:
         next.cast|=IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)||press(GAMEPAD_BUTTON_RIGHT_FACE_UP)||(power&&!trigger);
         next.interact|=IsKeyDown(KEY_E)||down(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         next.dash|=IsKeyPressed(KEY_SPACE)||press(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)||press(GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
+        next.callRoute|=IsKeyPressed(KEY_G)||press(GAMEPAD_BUTTON_LEFT_THUMB);
         next.ultimate|=IsKeyPressed(KEY_R)||press(GAMEPAD_BUTTON_LEFT_FACE_DOWN);
         next.cycle|=IsKeyPressed(KEY_Q)||press(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
         constexpr int buttons[]={GAMEPAD_BUTTON_LEFT_FACE_LEFT,GAMEPAD_BUTTON_LEFT_FACE_UP,GAMEPAD_BUTTON_LEFT_FACE_RIGHT};
@@ -75,7 +76,7 @@ public:
     }
     Input take(){
         const auto input=next;
-        next.cast=next.dash=next.cycle=next.ultimate=next.proceed=false;
+        next.cast=next.dash=next.cycle=next.ultimate=next.proceed=next.callRoute=false;
         next.choice=-1;next.element=-1;
         return input;
     }
@@ -319,7 +320,7 @@ struct PartySpacing {
             if(lengthSq(correction)<1e-7f){offset[i]={};continue;}
             // Avoid pulling the rendered boots through a solid boss or
             // through a corner. Give up the offset before moving the map.
-            if(s.room==RoomCount-1)for(int n=0;n<s.enemyCount;n++){
+            if(bossFight(s))for(int n=0;n<s.enemyCount;n++){
                 const auto& e=s.enemies[n];
                 if(e.kind!=EnemyKind::Boss || e.hp<=0)continue;
                 auto out=p.pos-e.pos;
@@ -362,7 +363,7 @@ struct CrowdFrame {
     void clear(){*this={};}
     void update(Camera3D& camera,const State& s,int slot,float dt,bool motion){
         if(!motion || slot<0 || slot>=MaxPlayers || !s.players[slot].active ||
-           s.room==RoomCount-1 || s.phase==RunPhase::Defeat){clear();return;}
+           bossFight(s) || s.phase==RunPhase::Defeat){clear();return;}
         const auto& self=s.players[slot];
         const float height=camera.fovy;
         const Vec2 down=normalized({camera.position.x-camera.target.x,camera.position.z-camera.target.z});
@@ -405,7 +406,7 @@ struct DuelFrame {
     float wide{},lift{},headroom{};
     void clear(){ *this={}; }
     void update(Camera3D& camera,const State& s,const Map& map,int slot,float dt,bool motion){
-        if(!motion || slot<0 || slot>=MaxPlayers || s.room!=RoomCount-1){clear();return;}
+        if(!motion || slot<0 || slot>=MaxPlayers || !bossFight(s)){clear();return;}
         const auto& p=s.players[slot];
         Vec2 target=map.rooms.back().center;
         bool present=s.phase==RunPhase::Travel,alive=false;
@@ -478,7 +479,7 @@ struct Finale {
     bool hidden()const{return clearing && victory<Hold;}
     void update(State& s,float dt) {
         const bool won=s.phase==RunPhase::Victory;
-        clearing=won || (s.phase==RunPhase::Combat && s.room==RoomCount-1 &&
+        clearing=won || (s.phase==RunPhase::Combat && bossFight(s) &&
                          s.remaining==0 && s.wave>0 && s.tick>0);
         if(!clearing){clear();return;}
         // The body leaves authoritative state after 380 ms. Continue rendering

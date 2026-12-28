@@ -149,19 +149,23 @@ void bufferedFrames() {
 
     // A slow display can feed three simulation ticks. Holds persist until the
     // last tick while edges and a queued UI choice are each consumed once.
-    frame.keys={KEY_W,KEY_E}; frame.taps={KEY_Q,KEY_SPACE,KEY_TWO};
+    frame.keys={KEY_W,KEY_E}; frame.taps={KEY_Q,KEY_SPACE,KEY_TWO,KEY_G};
     frame.mouseDown={MOUSE_BUTTON_LEFT}; frame.clicks={MOUSE_BUTTON_RIGHT};
     r.controls.choose(2); r.poll();
     for (int i=0;i<3;i++) {
         const auto x=r.controls.take();
         CHECK(near(x.move,north) && x.attack && x.interact);
         CHECK(x.dash==(i==0) && x.cast==(i==0) && x.cycle==(i==0));
+        CHECK(x.callRoute==(i==0));
         CHECK(x.choice==(i==0?2:-1) && x.element==(i==0?1:-1));
     }
     r.controls.finishFrame();
-    frame.keys={KEY_SPACE,KEY_Q}; frame.mouseDown={MOUSE_BUTTON_RIGHT};
+    frame.keys={KEY_SPACE,KEY_Q,KEY_G}; frame.mouseDown={MOUSE_BUTTON_RIGHT};
     frame.taps.clear(); frame.clicks.clear();
-    CHECK(quiet(r.tick()));
+    {auto held=r.tick();CHECK(quiet(held) && !held.callRoute);}
+    frame={};frame.connected=true;frame.buttonTaps={GAMEPAD_BUTTON_LEFT_THUMB};
+    {auto ping=r.tick();CHECK(ping.callRoute && !ping.interact && r.controls.usingPad());}
+    frame.buttonTaps.clear();CHECK(!r.tick().callRoute);
     for (int i=0;i<3;i++) {
         frame={}; frame.taps={KEY_ONE+i}; CHECK(r.tick().element==i);
         frame.taps={KEY_KP_1+i}; CHECK(r.tick().element==i);

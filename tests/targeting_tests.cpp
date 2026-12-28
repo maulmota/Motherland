@@ -34,6 +34,32 @@ State scene(Diver diver){
 }
 bool near(Vec2 a,Vec2 b) { return dist(a,b)<.001f; }
 
+void supportDrone(){
+    auto map=range();
+    for(auto hero:{Diver::Vesper,Diver::Rook,Diver::Sable}){
+        auto s=scene(hero);
+        s.players[0].action=Action::Down;s.players[0].hp=0;
+        target(s,{8,.1f});target(s,{-3,0});
+        assert(!visible(s,0));
+        auto& ally=s.players[1];
+        ally.active=true;ally.hp=100;s.bots=2;
+        assert(visible(s,0));
+        const auto g=guide(s,map,0,0,0,{});
+        assert(g.count==1 && g.marked==1 && g.contacts[0]==0);
+        assert(near(g.lanes[0].to,s.enemies[0].pos) && g.reach==droneRange);
+        auto blocked=map;wall(blocked,41);
+        const auto lane=guide(s,blocked,0,0,0,{});
+        assert(lane.count==1 && lane.lanes[0].wall && !lane.marked);
+        s.bots=1;
+        assert(!visible(s,0));
+        s.bots=0;
+        ally.hp=0;
+        assert(!visible(s,0));
+        ally.hp=100;s.phase=RunPhase::Travel;
+        assert(!visible(s,0));
+    }
+}
+
 void projection(){
     const auto map=range();
     auto s=scene(Diver::Sable);
@@ -321,6 +347,6 @@ void lifecycle(){
 } // namespace
 
 int main(){
-    projection();coverAndBodies();melee();sight();releases();overdrive();corrections();lifecycle();
+    supportDrone();projection();coverAndBodies();melee();sight();releases();overdrive();corrections();lifecycle();
     std::puts("Targeting camera, cover, weapons, releases, powers and feedback passed.");
 }

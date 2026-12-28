@@ -1,14 +1,17 @@
 #include "ui.hpp"
 #include "preview.hpp"
 #include "career.hpp"
+#include "expedition_records.hpp"
 #include "expedition.hpp"
 #include "modifiers.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <initializer_list>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -53,6 +56,26 @@ int roomOf(const State& state) { return std::clamp(state.room,0,RoomCount-1); }
 int roster(const State& state) {
     return static_cast<int>(std::count_if(state.players.begin(),state.players.end(),[](const Player& p){ return p.active; }));
 }
+bool aiSeat(const State& s,int i) {
+    return unsigned(i)<MaxPlayers && s.players[i].active && (s.bots&(1u<<i));
+}
+int aiCount(const State& s) {
+    int n=0;
+    for(int i=0;i<MaxPlayers;++i)if(aiSeat(s,i))++n;
+    return n;
+}
+// The connection and vote counts follow human seats. The health list and
+// expedition records still include the entire active fighting party.
+int humanCount(const State& s) { return roster(s)-aiCount(s); }
+bool aiRescuer(const State& s) {
+    for(int i=0;i<MaxPlayers;++i)if(aiSeat(s,i) && s.players[i].hp>0 && s.players[i].action!=Action::Down)return true;
+    return false;
+}
+bool showAllyBar(const State& s,int i) {
+    const auto& p=s.players[i];
+    return !aiSeat(s,i) || p.hp<=0 || p.hp<p.maxHp;
+}
+std::string seatLabel(int i,bool ai) { return format(ai?"AI%d":"P%d",i+1); }
 bool has(const Player& p, Boon b) { return (p.boons & (1u<<static_cast<int>(b))) != 0; }
 
 // The wordmark, equipment and imprints are drawn once into a supersampled
@@ -297,12 +320,14 @@ Rectangle area(Mark id) {
     return {static_cast<float>(n%10*198+20),static_cast<float>(n/10*198+234),stamp,stamp};
 }
 void paintKitMarks();
+void paintDriveMarks();
 RenderTexture2D makeAtlas() {
-    auto a=LoadRenderTexture(2048,1152);
+    auto a=LoadRenderTexture(2048,1280);
     BeginTextureMode(a);
     ClearBackground({255,255,255,0});
     wordmark();
     paintKitMarks();
+    paintDriveMarks();
     for(int i=0;i<static_cast<int>(Mark::Count);++i) {
         auto id=static_cast<Mark>(i);
         Rectangle r=area(id);
@@ -442,6 +467,15 @@ struct Canvas {
         stampRegion({6,6,2016,208},x,y,width,width*208/2016,c);
     }
     void key(std::string_view t,float cx,float y,Color c=ivory) const {
+        // Match the D-pad above the circuit keys. Text "DOWN" also reads
+        // like a teammate in need of rescue during an ultimate link.
+        if(t=="DOWN") {
+            box(cx-16,y-15,32,30,tint(ink,.88f));
+            box(cx-12,y-4,24,8,tint(silver,.56f));
+            box(cx-4,y-12,8,24,tint(silver,.56f));
+            box(cx-5,y+4,10,9,c);
+            return;
+        }
         float width=std::max(25.f,measure(t,19,.8f,true)+13);
         float x=cx-width/2;
         box(x,y-12,width,24,tint(ink,.78f));
@@ -455,6 +489,15 @@ struct Canvas {
         fadeV(0,h-147,w,147,tint(ink,0),tint(ink,.9f));
     }
 };
+
+// AI seats keep their crew colour, but swap the human diamond for a
+// hollow visor. Its square eyes stay at least 2 px wide at 960x540.
+void aiVisor(const Canvas& c,float x,float y,Color tone) {
+    c.shard(x-11,y-8,23,16,4,tone);
+    c.shard(x-8,y-5,16,10,2,ink);
+    c.box(x-6,y-2,4,4,tone);
+    c.box(x+1,y-2,4,4,tone);
+}
 
 enum class View { Title, Gallery, Host, Join, Play, Pause, Connecting, Choice, Waiting, Victory, Defeat };
 View viewOf(UiScreen screen,const UiFrame& f) {
@@ -477,7 +520,7 @@ View viewOf(UiScreen screen,const UiFrame& f) {
 }
 
 enum class Item { None, Solo, Host, Join, Quit, Seed, HostPort, HostKey, Address, Port, JoinKey, Create,
-                  Connect, PasteInvite, Back, Resume, Retry, Menu, Copy, Boon0, Boon1, Boon2, Sound, Screen, Proceed, Launch };
+                  Connect, PasteInvite, Back, Resume, Retry, Menu, Copy, Boon0, Boon1, Boon2, Sound, Screen, Proceed, Assault, Launch, Rejoin, Returning };
 bool field(Item id) { return id>=Item::Seed && id<=Item::JoinKey; }
 bool portField(Item id) { return id==Item::Port || id==Item::HostPort; }
 bool numeric(Item id) { return id==Item::Seed || portField(id); }
@@ -509,6 +552,7 @@ struct GalleryLayout {
     Rectangle diver(int i)const {return {x+74,y+217+126*i,333,114};}
     Rectangle kit()const {return {x+1042,y+306,484,220};}
     Rectangle level(int i)const {return {x+1042+122*i,y+587,118,55};}
+    Rectangle crew(int i)const {return {x+1234+74*i,y+688,70,46};}
     Rectangle district()const {return {x+422,y+767,319,69};}
     Rectangle seed()const {return {x+750,y+767,278,69};}
     Rectangle cycle(int side)const {return {x+360+side*24,y+130,45,46};}
@@ -520,6 +564,10 @@ struct GalleryLayout {
         return {x+318,y+137,744,541};
     }
 };
+float tradeShift(const UiFrame& f) {
+    const auto* p=player(f);
+    return p && p->mutation!=Mutation::None && f.world.room==3?134.f:0.f;
+}
 Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mode=Item::Solo) {
     Rows rows;
     float x=c.left,y=c.mid;
@@ -571,7 +619,29 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
             if(hostOrSolo && f.host && !f.invite.empty()) rows.add(Item::Copy,x,y+133,603,94);
             break;
         case View::Victory:
-            if(hostOrSolo || (f.dedicated && !f.serverClosed))
+            // Blackout is a complete run. Let solo divers walk away with
+            // their record. In co-op never preselect dissolving the party.
+            if((blackoutWon(f.world) || f.world.siege) && !f.serverClosed && !f.rejoining) {
+                const char* next=f.world.siege?"CONTINUE":"PUSH DEEPER";
+                if(hostOrSolo && !f.multiplayer) {
+                    btn(Item::Menu,89,"WALK OUT",Mark::Home);
+                    btn(Item::Proceed,154,next,Mark::Play);
+                    if(!f.world.siege)btn(Item::Retry,219,"NEW RUN",Mark::Again);
+                }else{
+                    if(f.host || f.dedicated)btn(Item::Proceed,89,next,Mark::Play);
+                    btn(Item::Menu,89+65.f*rows.n,f.host?"END PARTY":"WALK OUT",Mark::Home);
+                }
+                // Keep the usual actions and their focus order. Only a seat
+                // that may continue can opt into the additional fight.
+                if(!f.world.siege && rows.find(Item::Proceed)>=0)
+                    rows.add(Item::Assault,x,y+103+65.f*rows.n,537,57,"ASSAULT MOTHERLAND",Mark::Seal);
+                break;
+            }
+            if(f.rejoining)
+                btn(Item::Returning,89,"REJOINING...",Mark::Host);
+            else if(f.serverClosed && f.canRejoin)
+                btn(Item::Rejoin,89,"REJOIN PARTY",Mark::Again);
+            else if(hostOrSolo || (f.dedicated && !f.serverClosed))
                 btn(Item::Proceed,89,"PUSH DEEPER",Mark::Play);
             if(hostOrSolo)btn(Item::Retry,154,"NEW RUN",Mark::Again);
             btn(Item::Menu,89+65.f*rows.n,"MAIN MENU",Mark::Home);
@@ -581,7 +651,7 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
             btn(Item::Menu,hostOrSolo?156.f:91.f,"MAIN MENU",Mark::Home);
             break;
         case View::Choice:
-            for(int i=0;i<3;++i) rows.add(choice(i),c.w*.5f+(i-1)*438-207,y-250,414,454);
+            for(int i=0;i<3;++i) rows.add(choice(i),c.w*.5f+tradeShift(f)+(i-1)*438-207,y-277,414,454);
             break;
         default: break;
     }
@@ -596,7 +666,7 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
 
 struct Controls {
     int dx=0,dy=0;
-    bool ok{},cancel{},pause{},click{},moved{},tab{},gamepad{},x{},y{};
+    bool ok{},cancel{},pause{},click{},moved{},tab{},gamepad{},x{},y{},lb{},rb{};
 };
 struct Navigation {
     bool usePad{};
@@ -612,6 +682,8 @@ struct Navigation {
         k.tab=IsKeyPressed(KEY_TAB);
         k.x=button(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
         k.y=button(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        k.lb=button(GAMEPAD_BUTTON_LEFT_TRIGGER_1);
+        k.rb=button(GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
         bool a=button(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), b=button(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         bool start=button(GAMEPAD_BUTTON_MIDDLE_RIGHT);
         k.ok=a || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
@@ -628,7 +700,8 @@ struct Navigation {
             if(down(GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) d=1;
             if(down(GAMEPAD_BUTTON_LEFT_FACE_UP)) d=-2;
             if(down(GAMEPAD_BUTTON_LEFT_FACE_DOWN)) d=2;
-            if(a||b||k.x||k.y||start||d||GetGamepadButtonPressed()>0||
+            if(a||b||k.x||k.y||k.lb||k.rb||start||d||GetGamepadButtonPressed()>0||
+               GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_TRIGGER)>.10f||
                std::abs(GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_X))>.35f||
                std::abs(GetGamepadAxisMovement(0,GAMEPAD_AXIS_RIGHT_Y))>.35f) usePad=true;
         } else usePad=false;
@@ -644,8 +717,10 @@ struct Navigation {
         if(dy) k.dy=dy;
         if(k.click || k.moved || dx || dy || k.tab || IsKeyPressed(KEY_ESCAPE) ||
            IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_A) ||
-           IsKeyPressed(KEY_S) || IsKeyPressed(KEY_D) || IsKeyPressed(KEY_SPACE) ||
-           IsKeyPressed(KEY_T) || IsKeyPressed(KEY_LEFT_BRACKET) || IsKeyPressed(KEY_RIGHT_BRACKET) ||
+           IsKeyPressed(KEY_S) || IsKeyPressed(KEY_D) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_SPACE) ||
+           IsKeyPressed(KEY_T) || IsKeyPressed(KEY_R) || IsKeyPressed(KEY_F) || IsKeyPressed(KEY_E) ||
+           IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_G) ||
+           IsKeyPressed(KEY_LEFT_BRACKET) || IsKeyPressed(KEY_RIGHT_BRACKET) ||
            IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_FOUR)) usePad=false;
         k.gamepad=usePad;
         return k;
@@ -706,12 +781,12 @@ bool inLobby(const UiFrame& f) {
            p && p->active && !waitingForHost(f);
 }
 bool pausedAlone(const UiFrame& f) {
-    return !f.multiplayer || (f.host && roster(f.world)<=1);
+    return !f.multiplayer || (f.host && humanCount(f.world)<=1);
 }
 std::string_view pauseHint(const UiFrame& f) {
     if(inLobby(f)) {
         if(f.dedicated) {
-            if(roster(f.world)<f.startParty) return "Waiting for the rest of the party.";
+            if(humanCount(f.world)<f.startParty) return "Waiting for the rest of the party.";
             return localDiver(f)==Diver::Sable?"Any player can move or shoot to begin.":"Any player can move or strike to begin.";
         }
         return f.host?"Resume and move to begin.":"Waiting for the host to move.";
@@ -720,7 +795,7 @@ std::string_view pauseHint(const UiFrame& f) {
     return pausedAlone(f)?"Paused until you resume or a guest joins.":"Online play continues while this menu is open.";
 }
 std::string partyHint(const UiFrame& f) {
-    const int here=roster(f.world);
+    const int here=humanCount(f.world);
     const int wanted=std::clamp(f.startParty,1,MaxPlayers);
     if(here<wanted) return format("%d of %d required players connected",here,wanted);
     return here==1?"Ready for your first move.":"Any player can start.";
@@ -918,30 +993,47 @@ struct Editor {
     }
 };
 
+#include "grid_ui.inl"
+
 // The map derives its orientation from the active camera. A cached 112 x 112
 // footprint and a handful of route segments keep the overlay inexpensive.
 struct Survey {
     Texture2D texture{};
     uint32_t seed{};
+    float angle{};
+    Vec2 center{},extent{};
     ~Survey() { if(texture.id) UnloadTexture(texture); }
-    void rebuild(const Map& m) {
-        if(texture.id && seed==m.seed) return;
+    void rebuild(const Map& m,float bearing) {
+        if(texture.id && seed==m.seed && std::abs(angle-bearing)<.0001f) return;
         if(texture.id) UnloadTexture(texture);
+        angle=bearing;
+        const float cs=std::cos(angle),sn=std::sin(angle);
+        Vec2 low{256,256},high{-256,-256};
         auto image=GenImageColor(MapSize,MapSize,BLANK);
         for(int z=0;z<MapSize;z++) for(int x=0;x<MapSize;x++) {
             if(!isFloor(m.tile(x,z))) continue;
             bool edge=!isFloor(m.tile(x+1,z)) || !isFloor(m.tile(x-1,z)) ||
                       !isFloor(m.tile(x,z+1)) || !isFloor(m.tile(x,z-1));
             ImageDrawPixel(&image,x,z,edge?Color{127,152,154,235}:Color{49,71,77,217});
+            if(!edge)continue;
+            const float u=x+.5f-MapSize*.5f,v=z+.5f-MapSize*.5f;
+            const Vec2 point{u*cs-v*sn,u*sn+v*cs};
+            low={std::min(low.x,point.x),std::min(low.z,point.z)};
+            high={std::max(high.x,point.x),std::max(high.z,point.z)};
         }
+        center=(low+high)*.5f;
+        extent=high-low+Vec2{2,2};
         texture=LoadTextureFromImage(image);
         UnloadImage(image);
         seed=m.seed;
     }
-    void draw(const Canvas& c,const UiFrame& f,float x,float y,float width) {
-        rebuild(f.map);
-        float angle=std::atan2(f.camera.position.x-f.camera.target.x,f.camera.position.z-f.camera.target.z);
-        float cs=std::cos(angle),sn=std::sin(angle),k=width/MapSize;
+    void draw(const Canvas& c,const UiFrame& f,float x,float y,float height) {
+        rebuild(f.map,std::atan2(f.camera.position.x-f.camera.target.x,f.camera.position.z-f.camera.target.z));
+        // Fit the rotated floor (not the transparent texture corners) to keep
+        // outer branches clear of the survey heading and the reward list.
+        const float k=std::min(562/std::max(1.f,extent.x),height/std::max(1.f,extent.z));
+        const float cs=std::cos(angle),sn=std::sin(angle),width=k*MapSize;
+        x-=center.x*k; y-=center.z*k;
         auto project=[=](Vec2 p){
             Vec2 a=p-Vec2{MapSize*.5f,MapSize*.5f};
             return Vector2{x+k*(a.x*cs-a.z*sn),y+k*(a.x*sn+a.z*cs)};
@@ -950,10 +1042,18 @@ struct Survey {
                        c.xy(width/2,width/2),angle*RAD2DEG,WHITE);
         int room=roomOf(f.world);
         for(int i=0;i<RoomCount-1;i++) {
+            if(f.map.sites[i].radius<=0)continue;
+            const auto site=gridUi::status(f.world,i);
+            const bool live=site==gridUi::Site::Open || site==gridUi::Site::Raid;
+            const auto a=project(f.map.sites[i].center);
+            for(int j:{i,i+1})gridUi::dashed(c,project(f.map.rooms[j].center),a,
+                tint(gridUi::siteInk(site),live?.97f:.58f),live);
+        }
+        for(int i=0;i<RoomCount-1;i++) {
             auto a=project(f.map.rooms[i].center);
             auto link=[&](Vec2 p) {
                 auto b=project(p);
-                c.line(a.x,a.y,b.x,b.y,2.5f,i<room?amber:tint(ivory,.4f));
+                c.line(a.x,a.y,b.x,b.y,3,i==room-1?amber:i<room?tint(aqua,.6f):tint(ivory,.45f));
                 a=b;
             };
             for(auto p:f.map.roads[i]) link(p);
@@ -970,18 +1070,29 @@ struct Survey {
             auto a=project(f.world.pickups[i].pos);
             c.icon(Mark::Cache,a.x,a.y,18,amber);
         }
+        for(int i=0;i<RoomCount-1;++i) if(f.map.sites[i].radius>0)
+            gridUi::terminal(c,project(f.map.sites[i].center),i,gridUi::status(f.world,i),overdriveUi::vault(f.world,i));
         for(int i=0;i<f.world.enemyCount;i++) if(f.world.enemies[i].hp>0) {
             auto a=project(f.world.enemies[i].pos);
             c.diamond(a.x,a.y,6,life);
         }
+        overdriveUi::surveyTargets(c,f.world,project);
         // Draw the local marker last when the party spawns in one cluster.
         for(int offset=1;offset<=MaxPlayers;++offset) {
             int i=(std::max(f.localSlot,0)+offset)%MaxPlayers;
             if(!f.world.players[i].active) continue;
             auto a=project(f.world.players[i].pos);
-            c.diamond(a.x,a.y,14,ink);
-            c.diamond(a.x,a.y,9,diverMark(f.localSlot,i));
-            if(i==f.localSlot) DrawRing(c.xy(a.x,a.y),(11+4*pulse())*c.s,(13+4*pulse())*c.s,0,360,28,ivory);
+            if(aiSeat(f.world,i)) {
+                c.shard(a.x-13,a.y-10,27,20,5,ink);
+                aiVisor(c,a.x,a.y,diverMark(f.localSlot,i));
+            } else {
+                c.diamond(a.x,a.y,14,ink);
+                c.diamond(a.x,a.y,9,diverMark(f.localSlot,i));
+            }
+            if(i==f.localSlot) {
+                const float r=11+(f.motion?4*pulse():2.f);
+                DrawRing(c.xy(a.x,a.y),r*c.s,(r+2)*c.s,0,360,28,ivory);
+            }
         }
     }
 };
@@ -1048,12 +1159,10 @@ struct Backdrop {
 #include "kit_marks.inl"
 #include "loadouts.inl"
 
-#include "gallery.inl"
-
 void title(const Canvas& c) {
     float x=c.left,y=c.mid;
     c.icon(Mark::Seal,x+26,y-231,57,amber);
-    c.tag("OVERRUN   /   0.4.1",x+72,y-230,23,ivory,4);
+    c.tag("OVERDRIVE   /   0.6.1",x+72,y-230,23,ivory,4);
     c.logo(x+2,y-170,801,tint(ink,.6f));
     c.logo(x,y-174,801,ivory);
 }
@@ -1077,9 +1186,14 @@ void button(const Canvas& c,const Row& row,bool hot) {
         c.line(arrow,y-7,arrow+7,y,2.5f,ink);
         c.line(arrow,y+7,arrow+7,y,2.5f,ink);
     }
-    Color fg=hot?ink:ivory;
-    c.icon(row.mark,x+31,y,29,hot?ink:silver);
-    c.text(row.caption,x+66,y,31,fg,1.5f);
+    const bool assault=row.id==Item::Assault;
+    if(assault && !hot) {
+        c.shard(r.x,r.y,r.width-22,r.height,24,tint(amber,.13f));
+        c.box(r.x,r.y,4,r.height,amber);
+    }
+    Color fg=hot?ink:assault?amber:ivory;
+    c.icon(row.mark,x+31,y,29,hot?ink:assault?amber:silver);
+    c.text(row.caption,x+66,y,31,fg,1.5f,0,false,assault?r.width-157:0);
 }
 void fieldRow(const Canvas& c,const Row& row,bool hot,SessionForm& form,const Editor& editor,View v) {
     auto r=row.r;
@@ -1140,9 +1254,33 @@ void clipboardControl(const Canvas& c,const Row& row,bool hot,const UiFrame& f) 
 void details(const Canvas& c,const UiFrame& f) {
     float x=c.left,y=c.mid;
     int room=roomOf(f.world);
+    c.tag("RUN SEED    "+std::to_string(f.world.runSeed)+"   /   DISTRICT "+std::to_string(f.world.depth)+"   /   "+capitals(difficultyName(f.world.difficulty)),x,y-190,20,silver,1,0,666);
     c.tag(format("%02d   /   %02d",room+1,RoomCount),x,y-148,21,amber,1.5f);
-    c.text(sectorName(themeFor(f.world.seed),room),x+145,y-148,31,ivory);
-    c.tag("RUN SEED    "+std::to_string(f.world.runSeed)+"   /   DISTRICT "+std::to_string(f.world.depth)+"   /   "+capitals(difficultyName(f.world.difficulty)),x,c.h-55,20,silver,1,0,720);
+    c.text(overdriveUi::sectorTitle(f.world,room),x+145,y-148,31,ivory);
+}
+
+void siegeEnding(const Canvas& c,const State& s) {
+    const auto story=siegeEpilogue(s.trophies);
+    const int count=std::popcount(unsigned(s.trophies)&63u);
+    const Color signal=count==6?amber:count>=3?aqua:silver;
+    const float x=c.w-731,top=c.mid-380,w=644;
+    c.shard(x-32,top,w+78,297,16,tint(ink,.93f));
+    c.fadeH(x-32,top,w+36,297,tint(signal,.11f),tint(signal,0));
+    c.box(x-32,top,4,297,signal);
+    c.icon(Mark::Host,x+16,top+45,36,signal);
+    c.tag("CREW EPILOGUE",x+48,top+45,22,signal,2);
+    c.text(story.title,x,top+110,60,ivory,1,0,false,w);
+    c.text(story.line,x,top+173,25,ivory,.1f,0,false,w);
+    c.line(x,top+212,x+w,top+212,1,tint(signal,.4f));
+    overdriveUi::trophies(c,s,x+w*.5f,top+251,580);
+}
+
+const char* siegeChoices(const UiFrame& f) {
+    if(f.host)return "Continue together or end the party for everyone.";
+    if(f.dedicated)return "Anyone can continue. Walk Out leaves the party.";
+    if(f.multiplayer)return "Walk Out to leave or stay with the host.";
+    if(f.simulated)return "Continue to carry your build into the next district.";
+    return "Leave with your Renown or carry your build onward.";
 }
 
 void results(const Canvas& c,const UiFrame& f,View view) {
@@ -1152,31 +1290,68 @@ void results(const Canvas& c,const UiFrame& f,View view) {
     const auto* p=player(f);
     const auto& stats=profileFor(f);
     const auto theme=themeFor(s.seed);
+    const bool siege=won && s.siege;
+    const bool finish=siege || blackoutWon(s);
+    const auto total=f.records && !f.simulated?f.records->runTicks():0u;
     const bool live=won && !f.serverClosed;
     const bool waiting=live && f.multiplayer && !f.host && !f.dedicated;
     const auto caption="DISTRICT "+std::to_string(s.depth)+"   /   "+capitals(themeName(theme))+"   /   "+capitals(difficultyName(s.difficulty));
     float x=c.left,y=c.mid;
     c.fadeH(0,0,973,c.h,tint(ink,.69f),tint(ink,0));
-    menuHeading(c,caption,won?"DISTRICT CLEAR":capitals(diverName(d))+" FELL",y-348,won?aqua:life);
-    c.tag("KILLS",x,y-187,20,silver);
-    c.tag("TIME",x+155,y-187,20,silver);
+    if(siege) {
+        menuHeading(c,caption,"MOTHERLAND FELL",y-348,amber);
+        siegeEnding(c,s);
+    }else if(finish){
+        const auto circuit=format("CIRCUIT %02u   /   D%u   /   ",s.depth/4,s.depth)+capitals(difficultyName(s.difficulty));
+        menuHeading(c,circuit,"BLACKOUT",y-348,gridUi::relay);
+        for(int i=0;i<2;++i) {
+            const float off=x+369+float(i)*22;
+            c.line(off,y-245,off+24,y-305,9,i?amber:gridUi::relay);
+        }
+    }else menuHeading(c,caption,won?"DISTRICT CLEAR":capitals(diverName(d))+" FELL",y-348,won?aqua:life);
+    c.tag(s.depth>1?format("D%u KILLS",s.depth):"KILLS",x,y-187,20,silver,.6f,0,138);
+    c.tag(total?"RUN TIME":format("D%u TIME",s.depth),x+155,y-187,20,silver,.6f,0,171);
     c.tag("RUN RENOWN",x+345,y-187,20,amber);
     c.text(std::to_string(s.kills),x,y-146,39,ivory);
-    c.text(clockTime(s.tick),x+155,y-146,39,ivory);
+    c.text(clockTime(total?total:s.grid.ticks),x+155,y-146,39,ivory,0,0,false,165);
     c.text("+"+std::to_string(p?p->renown:0),x+345,y-146,39,amber,0,0,false,224);
     c.line(x,y-101,x+601,y-101,1,tint(silver,.31f));
+    if(won && !siege && blackoutContract(s))gridUi::blackoutResult(c,s,c.w-558,y-62);
     if(live) {
         const auto next=s.depth+1;
         const auto name=capitals(themeName(themeFor(districtSeed(s.runSeed,next))));
-        c.tag("NEXT   /   "+name,x,y-62,24,aqua,1.4f,0,594);
+        c.tag((finish && !siege?"NEXT CIRCUIT   /   ":"NEXT   /   ")+name,x,y-62,24,aqua,1.4f,0,594);
         c.tag(format("ENEMY HP %+d%%    ENEMY DAMAGE %+d%%",hpPercent(next,s.difficulty)-100,attackPercent(next,s.difficulty)-100),
               x,y-21,22,ivory,.3f,0,424);
         c.tag(format("RENOWN %+d%%",int(renownPercent(next,s.difficulty))-100),x+448,y-21,22,amber,.3f,0,199);
-        c.text("Keep this district's imprints. Older imprints expire.",x,y+19,23,silver,.2f,0,false,609);
-        c.text("Restore full health and clear Redline.",x,y+49,23,silver,.2f,0,false,609);
+        if(siege) {
+            c.text(format("Arcology Siege complete. +%u Renown earned.",arcologyReward),
+                   x,y+19,23,ivory,.2f,0,false,609);
+            c.text(siegeChoices(f),x,y+49,23,silver,.2f,0,false,609);
+        }else if(finish) {
+            c.text(f.simulated?"Circuit complete. Both relays are dark.":"Circuit complete. All earned Renown is yours.",
+                   x,y+19,23,ivory,.2f,0,false,609);
+            c.text(format(waiting?"The host can launch the siege for +%u Renown.":
+                          "Assault Motherland. Win the siege for +%u Renown.",arcologyReward),
+                   x,y+49,23,silver,.2f,0,false,609);
+        }else{
+            c.text(format("Carry up to %d imprints. Unlinked imprints expire first.",imprintCapacity),
+                   x,y+19,23,silver,.2f,0,false,609);
+            c.text("Restore full health. Reset Trace and Redline.",x,y+49,23,silver,.2f,0,false,609);
+        }
+        const auto carry=gridUi::lastDrive(s);
+        if(carry!=Drive::None) {
+            const float left=c.w-558;
+            c.fadeH(left-24,y+4,517,86,tint(ink,.83f),tint(ink,.15f));
+            gridUi::mark(c,carry,left+20,y+45,44,gridUi::jade);
+            c.tag("NEXT DISTRICT   /   TEAM DRIVE",left+58,y+29,20,gridUi::jade,.6f);
+            c.text(capitals(driveSpec(carry).name),left+58,y+60,30,ivory,.8f);
+        }
     } else {
-        c.tag(capitals(sectorName(theme,roomOf(s)))+"    /    SECTOR "+std::to_string(roomOf(s)+1),x,y-62,23,won?aqua:life,1.4f);
-        c.text(f.serverClosed?"The host closed this session.":f.dedicated?"Join another server to begin a new expedition.":
+        c.tag(capitals(overdriveUi::sectorTitle(s,roomOf(s)))+"    /    SECTOR "+std::to_string(roomOf(s)+1),x,y-62,23,won?aqua:life,1.4f);
+        c.text(f.rejoining?"Reconnecting to your party...":
+              f.canRejoin?"Signal lost. Rejoin to keep playing.":
+              f.serverClosed?"This session has ended.":f.dedicated?"Join another server to begin a new expedition.":
               f.multiplayer && !f.host?"Waiting for the host to start a new run.":"Your diver keeps all earned Renown.",
               x,y-12,25,silver,0,0,false,610);
     }
@@ -1213,24 +1388,74 @@ void results(const Canvas& c,const UiFrame& f,View view) {
 }
 
 #include "imprints.inl"
+#include "gallery.inl"
+#include "circuit_ui.inl"
 
-void beacon(const Canvas& c,Vector2 p,Color color,bool small=false,int slot=-1) {
+constexpr float partyRow=28;
+#include "focus_ui.inl"
+
+// A split crew can leave three diver arrows at exactly the same bearing.
+// Keep the road fixed, then slide each seat along its own screen edge.
+struct Bearings {
+    // Three remote seats plus the two relays in a Blackout fight.
+    std::array<Vector2,MaxPlayers+1> occupied{};
+    int count{};
+    bool focusRow{};
+    Vector2 place(Vector2 home,float w,float h) {
+        if(count>=int(occupied.size()))return home;
+        const bool side=home.x<88 || home.x>w-88;
+        for(int i:{0,1,-1,2,-2,3,-3,4,-4,5,-5,6,-6}) {
+            auto a=home;
+            if(side)a.y+=i*37;
+            else a.x+=i*61;
+            if(a.x<60 || a.x>w-60 || a.y<205 || a.y>h-205)continue;
+            if(focusRow && a.x>w-383 && a.y<251)continue;
+            bool clear=true;
+            for(int j=0;j<count;++j)
+                if(std::abs(a.x-occupied[j].x)<59 && std::abs(a.y-occupied[j].y)<35)clear=false;
+            if(clear){occupied[count++]=a;return a;}
+        }
+        return home;
+    }
+};
+float beaconTop(const State& s) {
+    // A street objective and a radio call can share the top edge. Keep the
+    // entire radio icon (42 px above its anchor) clear of the second band.
+    return overdriveUi::onStreet(s) && s.call.phase!=CallPhase::Quiet?205.f:143.f;
+}
+void beacon(const Canvas& c,const State& s,Vector2 p,Color color,bool small=false,int slot=-1,Bearings* crew=nullptr,bool relay=false) {
     // Clamp in normalized screen coordinates so chevrons respect the HUD margins.
     float dx=p.x-c.w*.5f,dy=p.y-c.mid;
-    float margin=slot>=0?212.f:143.f;
+    float margin=crew || dy>0?222.f:beaconTop(s);
     float f=std::max(std::abs(dx)/(c.w*.5f-76),std::abs(dy)/(c.mid-margin));
     if(f<1) return;
     float radius=std::sqrt(dx*dx+dy*dy);
     float ux=dx/radius,uy=dy/radius;
     float x=c.w*.5f+dx/f+ux*pulse(5)*6,y=c.mid+dy/f+uy*pulse(5)*6;
+    if(crew) {
+        const auto at=crew->place({x,y},c.w,c.h);
+        x=at.x;y=at.y;
+    }
     float size=small?11.f:17.f;
     auto wing=[&](float sign,Color fg,float thickness) {
         c.line(x,y,x-size*(ux+sign*uy*.66f),y-size*(uy-sign*ux*.66f),thickness,fg);
     };
     wing(1,ink,7); wing(-1,ink,7);
     wing(1,color,3.5f); wing(-1,color,3.5f);
-    if(slot>=0) c.tag(format("P%d",slot+1),x-ux*34,y-uy*34,19,ivory,.6f,.5f);
-    else if(!small) c.diamond(x-ux*26,y-uy*26,8,color);
+    if(slot>=0) {
+        const bool ai=aiSeat(s,slot);
+        const float cx=x-ux*36,cy=y-uy*36;
+        if(ai) {
+            c.box(cx-30,cy-11,60,22,tint(ink,.91f));
+            aiVisor(c,cx-17,cy,color);
+        }else c.box(cx-15,cy-11,30,22,tint(ink,.85f));
+        c.tag(seatLabel(slot,ai),cx+(ai?11:0),cy,19,ivory,.6f,.5f,33);
+    }
+    else if(relay) {
+        const auto center=c.xy(x-ux*32,y-uy*32);
+        DrawCircleV(center,13*c.s,tint(ink,.93f));
+        DrawRing(center,7*c.s,10*c.s,0,360,24,color);
+    } else if(!small) c.diamond(x-ux*26,y-uy*26,8,color);
 }
 void bar(const Canvas& c,float x,float y,float width,float height,float amt,Color color,float trail=0) {
     c.box(x-2,y-2,width+4,height+4,tint(ink,.86f));
@@ -1252,13 +1477,18 @@ struct AllyPlate {
 // coordinates, so camera motion does not introduce any tracking lag.
 struct AllyLayout {
     std::array<Vector2,MaxPlayers> offset{};
-    void place(std::array<AllyPlate,MaxPlayers>& plates,float width,float height,bool boss,bool charge=false) {
-        std::array<Rectangle,2*MaxPlayers+4> blocked{};
+    void place(std::array<AllyPlate,MaxPlayers>& plates,float width,float height,bool boss,bool charge=false,
+               bool offer=false,Rectangle prompt={},Rectangle teamHint={}) {
+        std::array<Rectangle,2*MaxPlayers+7> blocked{};
         int count=0;
+        if(prompt.width>0)blocked[count++]=prompt;
+        if(teamHint.width>0)blocked[count++]=teamHint;
         blocked[count++]={0,0,328,131};
-        blocked[count++]={width-352,0,352,205};
+        blocked[count++]={width-352,0,352,240};
+        blocked[count++]={width-509,0,157,73};
         if(charge) blocked[count++]={width-365,height-214,365,42};
-        if(boss) blocked[count++]={width*.5f-282,0,564,94};
+        if(offer)blocked[count++]={width*.5f-282,0,564,120};
+        else if(boss)blocked[count++]={width*.5f-350,0,700,165};
         for(auto& t:plates) if(t.active) {
             float r=std::clamp((t.head.y-t.home.y)*.42f,10.f,30.f);
             blocked[count++]={t.head.x-r,t.head.y-r,2*r,2*r};
@@ -1308,7 +1538,36 @@ struct AllyLayout {
     }
 };
 
-void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool survey) {
+std::string guardianOpening(const State& s,const Enemy& e) {
+    return guardianVulnerable(s,e)?format("OPEN +%d%%",guardianRecoveryBonus):std::string{};
+}
+
+void guardianBar(Canvas c,const State& s,const Enemy& e) {
+    const float x=c.w*.5f;
+    const auto name=overdriveUi::bossTitle(s);
+    const auto opening=guardianOpening(s,e);
+    if(opening.empty()) {
+        c.text(name,x,44,33,ivory,3.8f,.5f,false,505);
+    } else {
+        // Keep the health and break marks stationary. The opening occupies
+        // only the name row, leaving the Blackout objective below it clear.
+        c.text(name,x-93,44,32,ivory,1.7f,.5f,false,320);
+        c.shard(x+80,24,177,39,12,amber);
+        c.shadowText=false;
+        c.tag(opening,x+164,44,27,ink,.8f,.5f,150);
+    }
+    bar(c,x-253,71,506,9,fraction(e.hp,e.maxHp),life);
+    c.diamond(x-264,75,10,life);
+    c.diamond(x+264,75,10,life);
+    for(int stage=1;stage<3;stage++) c.box(x-253+stage*(506.f/3)-1,70,3,11,ink);
+}
+
+Rectangle teamPrompt(const Canvas& c,const Player& p,int link) {
+    if(p.hp<=0)return overdriveUi::rescueArea(c);
+    if(link>=0)return {c.w-430,c.h-275,394,49};
+    return {};
+}
+void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool survey,float holdEstimate,int link) {
     const auto& s=f.world;
     auto p=player(f);
     if(!p || f.camera.fovy<=0) return;
@@ -1317,9 +1576,22 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         return Vector2{a.x/c.s,a.y/c.s};
     };
     auto visible=[&](Vector2 a){return a.x>18 && a.y>70 && a.x<c.w-18 && a.y<c.h-97;};
+    const auto hint=gridUi::interaction(f);
+    Bearings bearings;
+    bearings.focusRow=!survey && focusUi::available(f);
+    Rectangle prompt{};
     if(!survey && s.phase==RunPhase::Travel) {
         auto point=project(s.objective,.42f);
-        if(!visible(point)) beacon(c,point,amber);
+        beacon(c,s,point,amber,false,-1,&bearings);
+        gridUi::guide(c,f,hint);
+        if(siteOpen(s) && (hint.showHold() || hint.stop))
+            prompt=gridUi::panelHint(c,s,hint,project(f.map.sites[s.room-1].center,.1f),pad,holdEstimate);
+    }
+    if(!survey && blackoutLive(s)) {
+        gridUi::blackoutPrompt(c,s,f.map);
+        for(int i=0;i<2;++i)if(!(s.grid.relays&(1u<<i)))
+            beacon(c,s,project(relayPoint(f.map,i),.1f),
+                   relayThreatened(s,f.map,i)?ivory:gridUi::relay,false,-1,&bearings,true);
     }
     bool bossBar=false;
     for(int i=0;i<s.enemyCount;i++) {
@@ -1328,20 +1600,18 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         bool boss=e.kind==EnemyKind::Boss;
         if(boss) {
             bossBar=true;
-            float x=c.w*.5f;
-            c.text(bossName(themeFor(s.seed),s.bossForm),x,44,33,ivory,3.8f,.5f,false,505);
-            bar(c,x-253,71,506,9,fraction(e.hp,e.maxHp),life);
-            c.diamond(x-264,75,10,life);
-            c.diamond(x+264,75,10,life);
-            for(int stage=1;stage<3;stage++) c.box(x-253+stage*(506.f/3)-1,70,3,11,ink);
+            guardianBar(c,s,e);
         }
         bool elite=e.kind==EnemyKind::Elite;
         const bool radio=s.call.marks(e.id);
         const float height=healthBarY(e.kind);
         auto obj=project(e.pos,height);
+        if(radio && (obj.y<beaconTop(s) || obj.y>c.h-222 || obj.x<76 || obj.x>c.w-76)) {
+            beacon(c,s,obj,amber);
+            continue;
+        }
         if(!visible(obj)) {
-            if(radio)beacon(c,project(e.pos,.5f),amber,false);
-            else if(boss || elite || s.remaining<=3) beacon(c,project(e.pos,.5f),boss||elite?orange:life,true);
+            if(boss || elite || s.remaining<=3) beacon(c,s,project(e.pos,.5f),boss||elite?orange:life,true);
             continue;
         }
         if(radio){
@@ -1357,7 +1627,10 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         bar(c,obj.x-w/2,obj.y,w,elite?6.f:4.f,fraction(e.hp,e.maxHp),color);
         if(elite) c.diamond(obj.x-w/2-9,obj.y+3,7,amber);
     }
-    bool prompt=false;
+    // The survey shows every diver on the map. A second set of world
+    // labels here would run through the Trace clock and the inventory.
+    if(survey)return;
+    if(bearings.focusRow)prompt=focusUi::draw(c,f,pad,project);
     std::array<AllyPlate,MaxPlayers> plates{};
     for(int i=0;i<MaxPlayers;++i) if(s.players[i].active) {
         auto& other=s.players[i];
@@ -1367,11 +1640,12 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         t.home=project(other.pos,down?1.4f:2.39f);
         t.head=project(other.pos,down?.73f:1.87f);
         if(i==f.localSlot) continue;
+        t.revive=(hint.rescues&(1u<<i))!=0;
         t.visible=visible(t.home);
-        if(!t.visible) {beacon(c,t.home,down?life:diverMark(f.localSlot,i),false,i); continue;}
-        t.revive=down && dist(other.pos,p->pos)<2.5f && p->hp>0 && f.map.clearSegment(p->pos,other.pos);
+        if(!t.visible)beacon(c,s,t.home,down?life:diverMark(f.localSlot,i),false,i,&bearings);
     }
-    allies.place(plates,c.w,c.h,bossBar,*kit(p->diver).resource!=0);
+    allies.place(plates,c.w,c.h,bossBar || overdriveUi::centerBusy(s),*kit(p->diver).resource!=0,
+                 s.phase==RunPhase::Travel,prompt,teamPrompt(c,*p,link));
     // Leaders go underneath all nameplates. Isolated labels keep the original silhouette.
     for(int i=0;i<MaxPlayers;++i) if(plates[i].visible) {
         auto& t=plates[i];
@@ -1387,29 +1661,34 @@ void worldBars(const Canvas& c,const UiFrame& f,bool pad,AllyLayout& allies,bool
         bool down=other.hp<=0;
         auto obj=plates[i].at;
         Color coat=diverMark(f.localSlot,i);
-        bar(c,obj.x-34,obj.y,68,5,down?fraction(other.revive,1):fraction(other.hp,other.maxHp),down?amber:aqua);
-        c.box(obj.x-23,obj.y-27,46,21,tint(ink,.68f));
-        c.diamond(obj.x-15,obj.y-16,7,coat);
-        c.tag(format("P%d",i+1),obj.x+7,obj.y-16,19,ivory,.6f,.5f);
+        const bool ai=aiSeat(s,i);
+        if(showAllyBar(s,i))
+            bar(c,obj.x-34,obj.y,68,5,down?fraction(other.revive,1):fraction(other.hp,other.maxHp),down?amber:aqua);
+        if(ai) {
+            c.shard(obj.x-35,obj.y-27,70,22,6,tint(ink,.91f));
+            aiVisor(c,obj.x-20,obj.y-16,coat);
+        }else{
+            c.box(obj.x-23,obj.y-27,46,21,tint(ink,.68f));
+            c.diamond(obj.x-15,obj.y-16,7,coat);
+        }
+        c.tag(seatLabel(i,ai),obj.x+(ai?10:7),obj.y-16,19,ivory,.6f,.5f,33);
         if(plates[i].revive) {
-            prompt=true;
             c.box(obj.x-61,obj.y+13,122,22,tint(ink,.82f));
             c.tag(pad?"B   REVIVE":"E   REVIVE",obj.x,obj.y+24,21,amber,1.2f,.5f);
         }
     }
-    if(!prompt && p->hp>0) for(int i=0;i<s.pickupCount;i++) {
-        auto& item=s.pickups[i];
-        if(item.kind!=PickupKind::Cache || dist(item.pos,p->pos)>2.35f || !f.map.clearSegment(p->pos,item.pos)) continue;
+    if(hint.cache>=0) {
+        const auto& item=s.pickups[hint.cache];
         auto where=project(item.pos,1.45f);
         c.box(where.x-93,where.y-17,186,34,tint(ink,.88f));
         c.tag(pad?"B   OPEN CACHE":"E   OPEN CACHE",where.x,where.y,21,amber,.7f,.5f);
-        break;
     }
+    gridUi::offer(c,s,hint);
+    if(f.multiplayer && siteOpen(s) && humanCount(s)>1)gridUi::calls(c,f,pad);
 }
 
-constexpr float partyRow=28;
 Rectangle partyBackdrop(const UiFrame& f,float width) {
-    if(!f.multiplayer) return {};
+    if(!f.multiplayer && !aiCount(f.world)) return {};
     auto me=player(f);
     int rows=roster(f.world)-(me && me->active?1:0);
     // Keep the edge steady across ping changes and expand for the timeout icon.
@@ -1417,24 +1696,51 @@ Rectangle partyBackdrop(const UiFrame& f,float width) {
     return {width-left,76,left-34,rows?36+partyRow*rows:32.f};
 }
 
-void mission(const Canvas& c,const UiFrame& f,bool pad,const ImprintAtlas* atlas=nullptr,bool survey=false) {
+// The last defender falls before the clear resolves. Show the deployment
+// gap and the clear as distinct states, including on the road to the boss.
+std::string combatObjective(const State& s) {
+    const int room=roomOf(s);
+    const int count=s.remaining+s.reinforcements;
+    if(s.grid.raid && room>0) {
+        const auto prize=driveSpec(routeDrive(s,room-1)).name;
+        if(s.remaining<=0)return s.reinforcements>0?"More guards inbound":format("Extracting %s",prize);
+        return format("Kill %d to steal %s",count,prize);
+    }
+    if(blackoutLive(s))return gridUi::severed(s)==2?"Blackout   2/2   /   Shield down":
+        format("Blackout   %d/2   /   Boss shield %d%%",gridUi::severed(s),int((1-guardianDamageScale(s))*100));
+    if(count<=0) {
+        if(s.wave<=0)return "Clear the sector";
+        return s.wave<s.waveTotal?"Next wave incoming":"Securing sector";
+    }
+    if(s.remaining<=0)return format("Wave %d / %d    %d inbound",std::max(1,s.wave),s.waveTotal,s.reinforcements);
+    auto label=format("Wave %d / %d    %d left",std::max(1,s.wave),s.waveTotal,count);
+    if(s.reinforcements>0)label+=format("   (%d inbound)",s.reinforcements);
+    return label;
+}
+
+void mission(const Canvas& c,const UiFrame& f,bool pad,const ImprintAtlas* atlas,bool survey,int link) {
     auto& s=f.world;
     float x=46;
     int room=roomOf(s);
-    c.tag(format("%02d",room+1),x,52,26,amber,1);
+    const bool raid=s.grid.raid && room>0;
+    const bool blackout=gridUi::blackoutRoad(s,room-1);
+    const auto goal=blackoutLive(s) || (blackout && raid)?gridUi::relay:raid?gridUi::copper:amber;
+    c.tag(raid?format("%c",'A'+room-1):format("%02d",room+1),x,52,26,goal,1);
     c.line(x+38,41,x+32,63,2,dim);
-    c.text(sectorName(themeFor(s.seed),room),x+52,52,34,ivory,.7f);
+    const auto raidName=s.vaultRoad==room?"Vault raid":blackout?"Blackout raid":"Blacksite raid";
+    c.text(raid?raidName:overdriveUi::sectorTitle(s,room),x+52,52,34,ivory,.7f);
     c.tag("D"+std::to_string(s.depth)+"  /  "+capitals(themeName(themeFor(s.seed)))+"  /  "+capitals(difficultyName(s.difficulty)),x,21,18,silver,.55f,0,388);
-    for(int i=0;i<RoomCount;i++) c.shard(x+49*i,77,45,4,3,i<room?aqua:i==room?amber:tint(dim,.42f));
+    for(int i=0;i<RoomCount;i++) c.shard(x+49*i,77,45,4,3,i<room?aqua:i==room?goal:tint(dim,.42f));
     std::string objective;
-    if(s.phase==RunPhase::Travel) objective="Follow the gold signal";
-    else if(s.phase==RunPhase::Choice) objective="Sector cleared";
-    else if(s.remaining>0 || s.reinforcements>0) {
-        objective=format("Wave %d / %d    %d left",std::max(1,s.wave),s.waveTotal,s.remaining+s.reinforcements);
-        if(s.reinforcements>0)objective+=format("   (%d inbound)",s.reinforcements);
+    if(s.phase==RunPhase::Travel && s.grid.rallyTicks) {
+        if(s.grid.rallyTicks==1 && s.grid.hold)objective="Gate ready. Finish the hold!";
+        else objective=format("Fight in %.1fs   /   Gather to start now",((s.grid.rallyTicks+5)/6)*.1f);
     }
-    else objective="Clear the sector";
-    if(!f.multiplayer || s.tick) c.text(objective,x,107,24,silver,.4f,0,false,395);
+    else if(s.phase==RunPhase::Travel)
+        objective=siteOpen(s)?(blackout?"Gold road skips Blackout":"Gold road skips the raid"):"Follow the gold signal";
+    else if(s.phase==RunPhase::Choice) objective="Sector cleared";
+    else objective=combatObjective(s);
+    if(!f.multiplayer || s.tick) c.text(objective,x,107,24,raid || blackoutLive(s) || s.phase==RunPhase::Travel?goal:silver,.4f,0,false,395);
     if(auto self=player(f);self && self->risk>=0) {
         imprint::symbol(c,imprint::downsides[std::clamp(self->risk,0,contractCount-1)],x+14,144,26,imprint::red,atlas);
         c.text(imprint::compactRiskText(self->risk),x+36,144,22,ivory,.1f,0,false,202);
@@ -1442,22 +1748,33 @@ void mission(const Canvas& c,const UiFrame& f,bool pad,const ImprintAtlas* atlas
         c.tag("+50%",x+284,144,21,imprint::gold,.3f,0,67);
     }
     if(survey)return;
+    gridUi::clock(c,s,c.w-497,45,inLobby(f)||waitingForHost(f)||s.phase==RunPhase::Choice);
     c.key(pad?"VIEW":"TAB",c.w-125,50,silver);
     c.tag("MAP",c.w-48,50,21,silver,1.2f,1);
-    if(f.multiplayer) {
+    const int bots=aiCount(s);
+    if(f.multiplayer || bots) {
         if(waitingForHost(f)) {
             float age=std::min(99.9f,f.snapshotAge);
             c.icon(Mark::Host,c.w-315,92,22,tint(amber,.62f+.38f*pulse()));
             c.tag(format("WAITING FOR %s   %.1f s",f.dedicated?"SERVER":"HOST",age),c.w-48,92,20,amber,.4f,1,247);
         } else {
-            auto info=format("%s   %d/4    %d ms",f.dedicated?"DEDICATED":f.host?"HOST":"CO-OP",roster(s),f.ping);
-            c.tag(info,c.w-48,92,20,aqua,.6f,1);
+            const auto* role=f.dedicated?"DEDICATED":f.host?"HOST":"CO-OP";
+            const auto info=!f.multiplayer?format("SOLO   +   %d AI",bots):
+                bots?format("%s   %dP + %d AI   %d ms",role,humanCount(s),bots,f.ping):
+                     format("%s   %d/4    %d ms",role,humanCount(s),f.ping);
+            c.tag(info,c.w-48,92,20,aqua,.6f,1,260);
         }
         float dy=127;
         for(int i=0;i<MaxPlayers;++i) if(i!=f.localSlot && s.players[i].active) {
             auto& mate=s.players[i];
-            c.icon(kit(mate.diver).weapon,c.w-295,dy,23,diverMark(f.localSlot,i));
-            c.tag(format("P%d",i+1),c.w-274,dy,20,silver);
+            const bool ai=aiSeat(s,i);
+            if(i==link) {
+                c.fadeH(c.w-340,dy-12,181,24,tint(amber,.22f),tint(amber,0));
+                c.icon(Mark::Power,c.w-323,dy,22,amber);
+            }
+            if(ai)aiVisor(c,c.w-295,dy,diverMark(f.localSlot,i));
+            else c.icon(kit(mate.diver).weapon,c.w-295,dy,23,diverMark(f.localSlot,i));
+            c.tag(seatLabel(i,ai),c.w-274,dy,20,i==link?amber:silver,.5f,0,36);
             c.text(capitals(diverName(mate.diver)),c.w-233,dy,19,ivory,.6f,0,false,74);
             bar(c,c.w-151,dy-3,103,6,fraction(mate.hp,mate.maxHp),mate.hp>0?aqua:life);
             if(mate.hp<=0) c.icon(Mark::Heart,c.w-115,dy,24,life);
@@ -1507,12 +1824,15 @@ void loadout(const Canvas& c,const UiFrame& f,const Player& p,bool pad,float tra
     bar(c,x,y+26,291,8,fraction(p.energy,p.maxEnergy),aqua);
     for(float k=cost;cost>0 && k<p.maxEnergy && k<1000;k+=cost) c.box(x+291*k/p.maxEnergy,y+26,2,8,ink);
     c.tag(format("%.0f",p.energy),x+360,y+30,21,aqua,.5f,1);
-    if(p.hp<=0) {
-        c.text("DOWNED",c.w*.5f,c.mid+133,45,life,2,.5f);
-        c.tag("WAIT FOR A REVIVE",c.w*.5f,c.mid+172,22,ivory,1,.5f);
-        bar(c,c.w*.5f-119,c.mid+194,238,8,fraction(p.revive,1),amber);
-    }
     if(survey)return;
+    if(p.hp<=0) {
+        const float top=overdriveUi::rescueArea(c).y;
+        c.shard(c.w*.5f-116,top+3,232,43,10,tint(ink,.86f));
+        c.text("DOWNED",c.w*.5f,top+26,45,life,2,.5f);
+        overdriveUi::downedPrompt(c,f,pad);
+        bar(c,c.w*.5f-119,top+87,238,8,fraction(p.revive,1),amber);
+        return;
+    }
     // Element selector and actions, separated by a single baseline.
     float start=c.w-685;
     c.tag(elemName[element],start+89,y-62,23,color,1.1f,.5f);
@@ -1573,7 +1893,7 @@ void loadout(const Canvas& c,const UiFrame& f,const Player& p,bool pad,float tra
     if(inLobby(f)) {
         float mid=(408+start)*.5f;
         if(f.dedicated) {
-            if(roster(f.world)<f.startParty){
+            if(humanCount(f.world)<f.startParty){
                 c.text("Waiting for the party",mid,y-15,30,ivory,0,.5f);
             } else {
                 c.key(pad?"LS":"WASD",mid-147,y-15,amber);
@@ -1598,7 +1918,8 @@ void loadout(const Canvas& c,const UiFrame& f,const Player& p,bool pad,float tra
 
 #include "combat_status.inl"
 
-void hud(Canvas c,const UiFrame& f,bool pad,float trail,AllyLayout& allies,const ImprintAtlas* atlas=nullptr,bool survey=false) {
+void hud(Canvas c,const UiFrame& f,bool pad,float trail,AllyLayout& allies,const ImprintAtlas* atlas=nullptr,
+         bool survey=false,float holdEstimate=0,const gridUi::DriveLights& lights={}) {
     auto p=player(f);
     if(!p) return;
     c.shadowText=true;
@@ -1617,6 +1938,7 @@ void hud(Canvas c,const UiFrame& f,bool pad,float trail,AllyLayout& allies,const
     DrawRectangleGradientEx({0,0,490*c.s,209*c.s},tint(ink,.9f),air,air,air);
     DrawRectangleGradientEx({(c.w-476)*c.s,0,476*c.s,236*c.s},air,air,air,tint(ink,.72f));
     DrawRectangleGradientEx({0,(c.h-284)*c.s,608*c.s,284*c.s},air,tint(ink,.93f),air,air);
+    c.fadeH(0,c.h-163,493,138,tint(ink,.75f),air);
     DrawRectangleGradientEx({(c.w-874)*c.s,(c.h-336)*c.s,874*c.s,336*c.s},air,air,tint(ink,.96f),air);
     if(p->hurt>0 || (p->hp>0 && p->hp<p->maxHp*.25f)) {
         float amount=p->hurt>0?.27f:.07f+.13f*pulse(5);
@@ -1632,21 +1954,31 @@ void hud(Canvas c,const UiFrame& f,bool pad,float trail,AllyLayout& allies,const
         c.fadeH(party.x,party.y,feather,party.height,air,shade);
         c.fadeH(party.x+feather,party.y,party.width-feather,party.height,shade,tint(ink,.74f));
     }
-    worldBars(c,f,pad,allies,survey);
-    mission(c,f,pad,atlas,survey);
+    const int link=survey?-1:overdriveUi::linkSeat(f);
+    worldBars(c,f,pad,allies,survey,holdEstimate,link);
+    mission(c,f,pad,atlas,survey,link);
     loadout(c,f,*p,pad,trail,survey);
-    drawCombatStatus(c,f,survey);
+    drawCombatStatus(c,f,survey,pad,link);
+    if(!survey && !inLobby(f))gridUi::installed(c,f,lights);
 }
 
 void surveyPanel(const Canvas& c,const UiFrame& f,Survey& survey,bool pad,bool pause) {
-    float x=pause?c.w*.69f:c.w-370, y=pause?c.mid-32:c.mid-26;
+    const auto& s=f.world;
+    const float x=pause?c.w*.69f:c.w-352, y=pause?c.mid-32:c.mid;
     if(!pause) {
-        c.fadeH(c.w-805,0,424,c.h,tint(ink,0),tint(ink,.85f));
-        c.fadeH(c.w-381,0,381,c.h,tint(ink,.85f),tint(ink,.96f));
+        c.fadeH(x-481,0,181,c.h,tint(ink,0),tint(ink,.86f));
+        c.fadeH(x-300,0,652,c.h,tint(ink,.86f),tint(ink,.97f));
+        c.fadeH(0,164,650,78,tint(ink,.92f),tint(ink,0));
+        gridUi::clock(c,s,46,186,inLobby(f)||waitingForHost(f)||s.phase==RunPhase::Choice);
+        c.text(heatInterval(s.difficulty)?"Trace rises while all players stand in combat. Later fights get harder.":
+               "Story keeps Trace off, even when you clear a blacksite.",
+               46,222,23,ivory,0,0,false,566);
     }
-    c.tag("DISTRICT "+std::to_string(f.world.depth)+"   /   "+capitals(themeName(themeFor(f.world.seed))),x,y-316,21,amber,2,.5f,591);
-    survey.draw(c,f,x,pause?y-30:y,444);
+    c.tag("DISTRICT "+std::to_string(s.depth)+"   /   "+capitals(themeName(themeFor(s.seed))),
+          x,y-(pause?316:407),21,amber,2,.5f,591);
+    survey.draw(c,f,x,y-(pause?68:207),pause?409.f:329.f);
     if(pause) {
+        gridUi::legend(c,s,x,y+181);
         auto info=kit(localDiver(f));
         struct Binding { const char* key; const char* label; };
         Binding controls[]{
@@ -1658,16 +1990,22 @@ void surveyPanel(const Canvas& c,const UiFrame& f,Survey& survey,bool pad,bool p
         c.line(x-310,y+212,x+310,y+212,1,tint(silver,.42f));
         for(int i=0;i<12;i++) {
             float col=x-308+(i%3)*224,row=y+248+(i/3)*38;
-            c.tag(controls[i].key,col,row,20,amber,.5f);
+            if(pad && i==7)c.key(controls[i].key,col+14,row,amber);
+            else c.tag(controls[i].key,col,row,20,amber,.5f);
             c.tag(controls[i].label,col+67,row,20,ivory,.4f);
         }
     } else {
-        c.tag(format("SECTOR   %02d / 05",roomOf(f.world)+1),x,y+278,20,ivory,2,.5f);
+        gridUi::legend(c,s,x,y-10);
+        c.line(x-289,y+16,x+289,y+16,1,tint(silver,.36f));
+        gridUi::table(c,f,x,y+45,pad);
+        c.text("Two slots. Only the last drive stolen here carries over.",x,y+329,22,gridUi::jade,0,.5f,false,584);
+        if(blackoutLive(s))c.text(gridUi::blackoutGoal(s),x,y+358,22,gridUi::relay,0,.5f,false,584);
+        else overdriveUi::trophies(c,s,x,y+358);
         const auto d=localDiver(f);
         const auto& stats=profileFor(f);
-        drawInsignia(c,d,stats.rank(d),x-173,y+326,26);
-        c.tag("RANK "+std::to_string(stats.rank(d))+"   /   "+capitals(stats.title(d)),x-150,y+326,20,amber,1,0,333);
-        c.tag(std::to_string(stats.earned(d))+" / "+std::to_string(stats.nextGoal(d))+" RENOWN",x,y+359,19,ivory,.7f,.5f,473);
+        drawInsignia(c,d,stats.rank(d),x-274,y+394,26);
+        c.tag("RANK "+std::to_string(stats.rank(d))+"  /  "+capitals(stats.title(d)),x-245,y+394,20,amber,.4f,0,290);
+        c.tag(std::to_string(stats.earned(d))+" / "+std::to_string(stats.nextGoal(d))+" RENOWN",x+289,y+394,19,ivory,.7f,1,225);
     }
 }
 
@@ -1678,13 +2016,31 @@ struct Ui::Impl {
     Art art;
     ImprintAtlas imprintAtlas{art};
     LoadoutPanel loadouts;
-    bool redline{};
+    // A redraw leaves the picker open. Tie input and risk to the actual
+    // hand instead of a local timeout, including across a pause or a slow host.
+    struct Draft {
+        std::uint32_t seed,depth;
+        int room,slot;
+        std::array<Boon,3> cards;
+        bool redrawn;
+        bool operator==(const Draft&)const=default;
+    };
+    static Draft draft(const UiFrame& f) {
+        const auto& s=f.world;
+        const auto& p=s.players[f.localSlot]; // Choice requires a valid local player
+        return {s.seed,s.depth,s.room,f.localSlot,p.choices,p.redrawn};
+    }
+    std::optional<Draft> hand;
+    std::uint8_t deal{};
+    bool redline{},redrawing{};
     std::array<float,3> cardLift{};
     double armedAt{-1};
     Gallery gallery;
     Backdrop backdrop;
     Survey map;
     AllyLayout allies;
+    gridUi::GuestHold guestHold;
+    gridUi::DriveLights driveLights;
     Navigation navigation;
     SessionForm form;
     Editor editor;
@@ -1702,12 +2058,19 @@ struct Ui::Impl {
         message=std::string(text.substr(0,256));
         messageUntil=GetTime()+4.4;
     }
+    void resetCards() {
+        redline=false;cardLift={};armedAt=-1;
+        focus=0;hover=-1;
+    }
     void switchView(View next,int row=0) {
         previous=next;
         entered=GetTime();
         chosenUntil=0;
-        redline=false;cardLift={};armedAt=-1;
+        if(next!=View::Choice && next!=View::Pause){hand.reset();redrawing=false;deal=0;}
+        guestHold={};
+        resetCards();
         loadouts.open=false;
+        gallery.collection.open=false;
         focus=row;
         hover=-1;
         editor={};
@@ -1808,6 +2171,15 @@ struct Ui::Impl {
         }
         auto k=navigation.poll();
         double now=GetTime();
+        if(v==View::Choice && hand!=draft(f)) {
+            // A redraw changes the cards, not the separate weapon selection.
+            if(!hand || hand->seed!=f.world.seed || hand->depth!=f.world.depth ||
+               hand->room!=f.world.room || hand->slot!=f.localSlot)deal=0;
+            hand=draft(f);
+            redrawing=false;
+            resetCards();
+            entered=now;
+        }
         if(gate && !heldActivation()) gate=false;
         if(auto p=player(f)) {
             float hp=fraction(p->hp,p->maxHp);
@@ -1816,6 +2188,8 @@ struct Ui::Impl {
         auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode);
         if(edit(k,c,rows)) return out;
         if(v==View::Gallery) {
+            const bool collectionKey=k.x || (IsKeyPressed(KEY_C) && !controlHeld());
+            if(!loadouts.open && gallery.collection.update(c,k,collectionKey))return out;
             if(loadouts.update(c,f,selectedDiver,k))return out;
             if(gallery.update(c,k,form.seed,selectedDiver)) {
                 out.diver=selectedDiver;
@@ -1840,6 +2214,8 @@ struct Ui::Impl {
         }
         if(v==View::Play || v==View::Waiting) {
             showSurvey=IsKeyDown(KEY_TAB) || (IsGamepadAvailable(0) && IsGamepadButtonDown(0,GAMEPAD_BUTTON_MIDDLE_LEFT));
+            const bool held=IsKeyDown(KEY_E) || (IsGamepadAvailable(0) && IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_RIGHT));
+            guestHold.update(f,!gate && held,GetFrameTime());
             return out;
         }
         if(v==View::Pause && (k.cancel || k.pause)) { go(screen,UiScreen::Playing,f); return out; }
@@ -1849,7 +2225,7 @@ struct Ui::Impl {
             else if(v==View::Title) focus=3; // Quit always takes an explicit confirmation.
             return out;
         }
-        if(!rows.nav) return out;
+        if(!rows.nav || (v==View::Choice && redrawing)) return out;
         int m=rows.hit(c.mouse());
         if(k.moved || k.click) {
             hover=m;
@@ -1870,10 +2246,18 @@ struct Ui::Impl {
         // until the click that dismissed the menu has been released.
         if((v==View::Choice || result(v) || (v==View::Join && !joinError.empty())) &&
            (now-entered<.24 || now<chosenUntil)) return out;
+        if(v==View::Choice && imprintRedraw(c,f,k)) {
+            out.action=UiAction::Choose;
+            out.choice=redrawChoice;
+            resetCards();
+            redrawing=true;
+            return out;
+        }
         if(v==View::Choice && imprintToggle(c,f,k)){
             redline=!redline;armedAt=now;
             return out;
         }
+        if(v==View::Choice && dealUi::update(c,f,k,deal))return out;
         if(selected<0 || selected>=rows.n) return out;
         if(selected<rows.nav) focus=selected;
         auto item=rows.list[selected].id;
@@ -1901,11 +2285,25 @@ struct Ui::Impl {
             case Item::Create: case Item::Connect:
                 out.theme=item==Item::Connect?-1:gallery.opener;
                 if(auto error=form.submit(item,out);!error.empty()) notify(error);
+                else if(item!=Item::Connect) {
+                    out.bots=gallery.bots;
+                    out.otherCompanion=out.bots==1 && gallery.otherCompanion;
+                }
                 break;
             case Item::Quit: out.action=UiAction::Quit; break;
             case Item::Back: back(screen,f); break;
             case Item::Resume: go(screen,UiScreen::Playing,f); break;
-            case Item::Proceed: out.action=UiAction::Proceed;chosenUntil=now+.45;gate=true;break;
+            case Item::Assault: case Item::Proceed:
+                // A dedicated crossing is a one-shot command. Keep it local
+                // until the server can accept the siege continuation.
+                if(f.dedicated && f.world.siege && now-entered<.5)return out;
+                if(f.multiplayer && blackoutWon(f.world) && now-entered<4.0) {
+                    notify("Give your crew a moment to see the result.");
+                    return out;
+                }
+                out.deal=item==Item::Assault?1:0;
+                out.action=UiAction::Proceed;chosenUntil=now+.45;gate=true;break;
+            case Item::Rejoin: out.action=UiAction::Rejoin;chosenUntil=now+.45;gate=true;break;
             case Item::Retry:
                 out.action=UiAction::Restart;
                 if(auto p=player(f)) out.diver=p->diver;
@@ -1921,6 +2319,7 @@ struct Ui::Impl {
             case Item::Boon0: case Item::Boon1: case Item::Boon2:
                 out.action=UiAction::Choose;
                 out.choice=choiceOf(item)+(redline && player(f) && player(f)->risk<0?3:0);
+                out.deal=deal;
                 chosenUntil=now+.32;
                 gate=true;
                 break;
@@ -1936,6 +2335,9 @@ struct Ui::Impl {
         auto v=viewOf(screen,f);
         auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode);
         bool pad=navigation.usePad;
+        const bool sameHand=v==View::Choice && previous==v && hand==draft(f);
+        const bool armed=sameHand && redline;
+        const bool pending=sameHand && redrawing;
         float x=c.left,y=c.mid;
         bool host=v==View::Host;
         switch(v) {
@@ -1946,6 +2348,10 @@ struct Ui::Impl {
             case View::Gallery:
                 previewLive=true;
                 if(loadouts.open){loadouts.draw(c,f,selectedDiver,pad,backdrop);return;}
+                if(gallery.collection.open){
+                    gallery.collection.draw(c,f,selectedDiver,loadouts.alternate(f,selectedDiver),pad,backdrop,imprintAtlas);
+                    return;
+                }
                 gallery.draw(c,f,selectedDiver,loadouts,backdrop,pad,editor.id!=Item::None,form.seed);
                 break;
             case View::Host: case View::Join:
@@ -1967,7 +2373,11 @@ struct Ui::Impl {
                 c.shade(true);
                 menuHeading(c,f.dedicated?"DEDICATED SERVER":capitals(themeName(themeFor(f.world.seed))),lobby?"CO-OP LOBBY":pausedAlone(f)?"PAUSED":"RUN MENU",y-317);
                 details(c,f);
-                if(lobby) c.tag(format("%d / %d CONNECTED",roster(f.world),MaxPlayers),x+368,y-148,21,aqua,1);
+                if(lobby) {
+                    const int bots=aiCount(f.world),humans=humanCount(f.world);
+                    c.tag(bots?format("%d CONNECTED + %d AI",humans,bots):format("%d / %d CONNECTED",humans,MaxPlayers),
+                          x+368,y-148,21,aqua,1,0,295);
+                }
                 if(lobby && !f.host) {
                     c.icon(Mark::Host,x+16,y+106,32,aqua);
                     c.text(pauseHint(f),x+48,y+106,29,ivory);
@@ -1987,9 +2397,9 @@ struct Ui::Impl {
                 if(!f.multiplayer) {
                     auto current=player(f);
                     if(current && current->boons) {
-                        c.tag("INSTALLED IMPRINTS",x,y+168,21,amber,1.4f);
+                        c.tag(imprint::installedCount(*current),x,y+168,21,amber,1.4f);
                         int slot=0;
-                        for(int i=0;i<boonCount && slot<8;++i) {
+                        for(int i=0;i<boonCount && slot<imprintCapacity;++i) {
                             auto b=static_cast<Boon>(i);
                             if(!has(*current,b)) continue;
                             float left=x+slot%2*225,top=y+207+slot/2*40;
@@ -2006,6 +2416,8 @@ struct Ui::Impl {
                                     x,y+214,505,24,ivory);
                     }
                 }
+                if(const auto* current=player(f); current && !lobby)
+                    imprint::expiryNotice(c,*current,x,y+385,redrawing);
                 surveyPanel(c,f,map,pad,true);
                 break;
             }
@@ -2015,23 +2427,24 @@ struct Ui::Impl {
                 c.text(f.status,x,y-8,26,ivory,.4f,0,false,565);
                 break;
             case View::Play: case View::Waiting:
-                hud(c,f,pad,trail,allies,&imprintAtlas,showSurvey);
+                hud(c,f,pad,trail,allies,&imprintAtlas,showSurvey,guestHold.estimate,driveLights);
                 if(showSurvey) {
                     surveyPanel(c,f,map,pad,false);
                     installedImprints(c,f,imprintAtlas);
                 }
-                if(v==View::Waiting) {
+                if(v==View::Waiting && humanCount(f.world)>1) {
                     c.box(c.w*.5f-239,y+155,478,49,tint(ink,.84f));
                     c.tag("WAITING FOR YOUR CREW",c.w*.5f,y+180,22,amber,1.6f,.5f);
                 }
                 break;
             case View::Choice:
-                imprintScreen(c,f,pad,redline && previous==v,&imprintAtlas,previous==v?focus:0,
-                              f.motion?float((GetTime()-armedAt)/.26):1.f);
+                imprintScreen(c,f,pad,armed,&imprintAtlas,sameHand?focus:0,
+                              f.motion?float((GetTime()-armedAt)/.26):1.f,pending,sameHand?deal:0);
                 break;
             case View::Victory: case View::Defeat:
                 c.shade(v==View::Defeat);
                 results(c,f,v);
+                if(v==View::Victory && !f.world.siege && blackoutWon(f.world))circuitLedger(c,f,imprintAtlas);
                 break;
         }
         for(int i=0;i<rows.n;++i) {
@@ -2044,15 +2457,27 @@ struct Ui::Impl {
                 auto& offset=cardLift[choiceOf(r.id)];
                 const float step=std::clamp(GetFrameTime(),0.f,.05f)/.13f;
                 offset=f.motion ? std::clamp(offset+(hot?step:-step),0.f,1.f) : 0.f;
-                boonChoice(c,f,r,hot,pad,redline && previous==v,&imprintAtlas,offset*offset*(3.f-2.f*offset));
+                boonChoice(c,f,r,hot && !pending,pad,armed,&imprintAtlas,offset*offset*(3.f-2.f*offset),pending);
             }
             else if(r.id==Item::Copy || r.id==Item::PasteInvite) clipboardControl(c,r,hot,f);
+            else if((r.id==Item::Proceed || r.id==Item::Assault) && f.multiplayer && blackoutWon(f.world) && GetTime()-entered<4.) {
+                const float t=std::clamp(float((GetTime()-entered)*.25),0.f,1.f);
+                const auto& box=r.r;
+                const float left=box.x+15, cy=box.y+.5f*box.height;
+                const float span=box.width-51;
+                c.tag(r.id==Item::Assault?"ASSAULT AVAILABLE IN":"CREW READY IN",left,cy,23,hot?amber:silver,.5f);
+                c.tag(format("%d",std::max(1,int(std::ceil(4.f*(1-t))))),left+span-24,cy,24,ivory);
+                c.box(left,cy+21,span,3,tint(silver,.35f));
+                c.box(left,cy+21,t*span,3,hot?amber:gridUi::relay);
+            }
             else button(c,r,hot);
         }
         if(editor.panel) editor.drawPanel(c);
         if(GetTime()<messageUntil && !message.empty()) {
             float width=std::min(c.w*.76f,c.measure(message,25,.5f)+69);
             float yy=(v==View::Play || v==View::Waiting)?c.h-201:55;
+            if((v==View::Play || v==View::Waiting) && !showSurvey && player(f) && player(f)->hp<=0)
+                yy=overdriveUi::rescueArea(c).y-34;
             c.box((c.w-width)*.5f,yy-26,width,52,tint(ink,.95f));
             c.box((c.w-width)*.5f,yy-26,4,52,amber);
             c.text(message,c.w*.5f,yy,25,ivory,.5f,.5f,false,width-34);
@@ -2071,6 +2496,7 @@ void Ui::setPresets(unsigned bits){impl->loadouts.equipped=bits&32767u;}
 unsigned Ui::presets() const{return impl->loadouts.equipped;}
 Diver Ui::diver() const { return impl->selectedDiver; }
 UiCommand Ui::update(const UiFrame& f) { return impl->update(screen,f); }
+void Ui::events(const State& s) { impl->driveLights.events(s); }
 void Ui::draw(const UiFrame& f) {
     if(!IsWindowReady()) return;
     if(impl->art.clarity.id) BeginShaderMode(impl->art.clarity);
@@ -2087,6 +2513,7 @@ void Ui::startPlay() {
     impl->switchView(View::Play);
     impl->trail=0;
     impl->allies={};
+    impl->driveLights={};
     impl->gate=impl->heldActivation();
 }
 void Ui::toTitle() {

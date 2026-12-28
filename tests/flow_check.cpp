@@ -17,8 +17,16 @@ static void event(unsigned type,int a,int b=0) {
     PlayAutomationEvent({0,type,{a,b,0,0}});
 }
 
+static void keyboardFrame(Session& session,bool focused=true) {
+    // GLFW polls even while the test window is hidden. Ignore input from a
+    // physical pad after each poll. Event 10 only clears raylib's ready bit
+    // in this process. The player's controller and the OS are untouched.
+    event(10,0);
+    session.frameStep(TickDt,focused);
+}
+
 static void exercise(Session& s, Options& opts){
-    auto frame=[&](){s.frameStep(TickDt,true);};
+    auto frame=[&](){keyboardFrame(s);};
     auto frames=[&](int n){while(n-->0)frame();};
     auto snap=[&](){opts.shots.insert(s.frame);frame();};
     auto tap=[&](int k){event(2,k);frame();event(1,k);frame();};
@@ -134,7 +142,7 @@ static void exercise(Session& s, Options& opts){
           remote.players[1].maxHp==78.f,"mixed identities in the lobby snapshot");
     Input early{};early.move={1,0};early.attack=true;
     visitor.submit(early);
-    for(int i=0;i<12;i++){s.frameStep(TickDt,false);visitor.poll();}
+    for(int i=0;i<12;i++){keyboardFrame(s,false);visitor.poll();}
     check(s.ui.screen==UiScreen::Pause&&s.authority.tick==0&&!s.started,
           "a guest cannot start the fight while the host is away");
     tap(KEY_ESCAPE);frames(3);
@@ -221,6 +229,19 @@ static void exercise(Session& s, Options& opts){
 }
 
 #include "profile_flow.inl"
+#include "recovery_flow.inl"
+#include "crew_flow.inl"
+
+static bool crewFlowRequested(){
+#ifdef _MSC_VER
+    char flag[8]{};
+    std::size_t size=0;
+    return getenv_s(&size,flag,sizeof(flag),"ML_CREW_FLOW")==0 && std::string_view(flag)=="1";
+#else
+    const auto* flag=std::getenv("ML_CREW_FLOW");
+    return flag && std::string_view(flag)=="1";
+#endif
+}
 
 int main(int argc,char** argv){
     try {
@@ -228,13 +249,15 @@ int main(int argc,char** argv){
         if(options.out.empty()||options.hidden||options.fixed||!options.silent)
             throw std::runtime_error("Use --mute --out <empty directory> --log <test file>");
         options.loopback=true;
-        trace.open(options.log);
+        sessionLog.open(options.log);
         SetTraceLogCallback(logOutput);
         SetConfigFlags(FLAG_WINDOW_HIDDEN|FLAG_WINDOW_UNFOCUSED|FLAG_WINDOW_ALWAYS_RUN|FLAG_WINDOW_RESIZABLE);
         InitWindow(1280,720,"Motherland test");
         SetExitKey(KEY_NULL);
         if(!IsWindowReady())throw std::runtime_error("Hidden desktop context unavailable");
-        if(options.menu)profileFlow(options);
+        if(crewFlowRequested())crewFlow(options);
+        else if(recoveryFlowRequested())recoveryFlow(options);
+        else if(options.menu)profileFlow(options);
         else {
             auto s=std::make_unique<Session>(options,false);
             s->rng.seed(26122026);

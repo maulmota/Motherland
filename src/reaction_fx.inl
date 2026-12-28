@@ -373,22 +373,29 @@ void gravityWell(Canvas& c,P foot,float t,float gain) {
     c.light(core,Blight.rim,3.37f,1.18f*gain);
 }
 
+#include "drive_fx.inl"
+#include "mastery_fx.inl"
+#include "relay_fx.inl"
+
 // Store only the data needed to reconstruct this release at any age.
 // Reactions share neither camera impulses nor the ordinary fragment pool.
 struct ReactionFx {
     Reaction kind{};
     Element element{};
     int owner{-1};
-    U key{};
+    U key{},id{};
     P origin{},center{};
-    float age{},life{},angle{},radius{.98f},height{1.f};
+    // Accumulate fractional presentation frames without extending a release.
+    double age{},life{};
+    float angle{},radius{.98f},height{1.f};
 
-    bool active() const { return age<life; }
+    // Account for float dt rounding too (60 x 20 ms is just under 1.2).
+    bool active() const { return age+1.e-7<life; }
     bool passive() const { return kind<=Reaction::LockOn; }
-    bool hostile() const { return kind>=Reaction::Snare; }
+    bool hostile() const { return kind>=Reaction::Snare && kind<=Reaction::Backfire; }
 
     void begin(const Event& e,const Player& p,const BladePose& blade,const Enemy* target,U seed,float seconds) {
-        element=e.element; owner=e.slot; key=seed;
+        element=e.element; owner=e.slot; key=seed; id=e.id;
         origin=lift(e.from); center=lift(e.to);
         angle=p.yaw;
         if (target) {
@@ -419,29 +426,67 @@ struct ReactionFx {
                 if (lengthSq(p.vel)>1.f) angle=yaw(p.vel);
                 life=.27f;
                 break;
+            case Reaction::Sever: life=.43; break;
+            case Reaction::Blackout: life=.62; break;
+            case Reaction::Mortar: life=.41; break;
+            case Reaction::Graft: life=.53; break;
+            case Reaction::Lens: life=.28; break;
+            case Reaction::Hunter: life=.36; break;
+            case Reaction::Vortex: life=.49; break;
+            case Reaction::RaidStart: life=.58; break;
+            case Reaction::DriveWon: life=.92; break;
+            case Reaction::Overload: life=.61; break;
+            case Reaction::Brace: life=.39; break;
+            case Reaction::Sidestep: life=.28; break;
+            case Reaction::Unhook:
             case Reaction::Block:
                 if (target && target->kind==EnemyKind::Warden) {
                     angle=target->yaw;
                     origin=monsterMuzzle(*target,seconds);
+                    // Recover may already have moved the guard on a guest.
+                    if (kind==Reaction::Unhook) origin+=lift(e.to-target->pos,0.f);
                 } else {
                     angle=yaw(e.from-e.to);
                     origin=center+radial(angle)*.76f+Up*.93f;
                 }
-                life=.22f;
+                life=kind==Reaction::Unhook ? .36 : .22;
                 break;
             default: life=.34f; break;
         }
     }
 
+    float strength() const {
+        if (!active()) return 0.f;
+        const float fadeAt=kind==Reaction::DriveWon ? .67f : kind>=Reaction::Wire ? .45f : .23f;
+        return 1.f-smooth((float(age/life)-fadeAt)/(1.f-fadeAt));
+    }
+
     void draw(Canvas& c,float share) const {
-        const float t=sat(age/life);
-        const float gain=share*(1.f-smooth((t-.23f)/.77f));
+        const float gain=share*strength();
         if (gain<.005f) return;
+        const float t=sat(float(age/life));
         const Palette col=energy(element);
         const P foot=center, chest=foot+Up*.86f;
         const Mat clear=plasma(col.wake,.91f,0);
         Random rnd{key};
         switch (kind) {
+            case Reaction::Unhook: mastery::unhook(c,origin,angle,t,gain,key); break;
+            case Reaction::Brace: mastery::brace(c,origin,center,angle,t,gain); break;
+            case Reaction::Sidestep: mastery::sidestep(c,{foot.x,height,foot.z},radius,t,gain); break;
+            case Reaction::Overload: mastery::overload(c,foot,id,t,gain); break;
+            case Reaction::Sever:
+            case Reaction::Blackout:
+                relay::cut(c,origin,center,kind==Reaction::Blackout,float(age),gain,id);
+                break;
+            case Reaction::Mortar: drive::mortar(c,origin,center,t,gain,key); break;
+            case Reaction::Graft: drive::graft(c,{origin.x,height,origin.z},center,t,gain); break;
+            case Reaction::Lens: drive::prism(c,origin,center,height,id!=0,t,gain); break;
+            case Reaction::Hunter: drive::hunt(c,origin,{center.x,height,center.z},t,gain); break;
+            case Reaction::Vortex: drive::vortex(c,origin,center,t,gain); break;
+            case Reaction::RaidStart:
+            case Reaction::DriveWon:
+                drive::transfer(c,origin,center,Drive(id),kind==Reaction::DriveWon,t,gain);
+                break;
             case Reaction::Cadence: cadence(c,foot,angle,t,col,gain); break;
             case Reaction::Bastion: bastion(c,foot,angle,t,gain,key); break;
             case Reaction::LockOn: lockOn(c,origin,{foot.x,height,foot.z},radius,t,gain); break;
@@ -584,6 +629,7 @@ struct ReactionFx {
                 c.light(face,Lane.rim,1.4f,.84f*gain);
                 break;
             }
+            default: break; // Other Trigger codes have no release in this pass.
         }
     }
 };

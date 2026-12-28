@@ -1,6 +1,7 @@
 #pragma once
 #include "divers.hpp"
 #include "difficulty.hpp"
+#include "overdrive.hpp"
 #include <raylib.h>
 #include <rlgl.h>
 #include <cstdint>
@@ -39,19 +40,22 @@ inline fs::path storage() {
     return fs::temp_directory_path()/"Motherland";
 }
 inline std::mutex logGuard;
-inline std::ofstream trace;
+inline std::ofstream sessionLog;
 inline int errors{};
 inline void logOutput(int level,const char* format,va_list args){
     char line[8192];
     std::vsnprintf(line,sizeof(line),format,args);
     std::lock_guard lock(logGuard);
     if(level>=LOG_ERROR)++errors;
-    if(trace){trace<<line<<'\n';if(level>=LOG_WARNING)trace.flush();}
+    if(sessionLog){sessionLog<<line<<'\n';if(level>=LOG_WARNING)sessionLog.flush();}
     if(level>=LOG_WARNING)std::fprintf(stderr,"%s\n",line);
 }
 struct Options {
     bool alternate{};
-    int districts{1},riskCard{-1};
+    int districts{1},riskCard{-1},bots{};
+    bool secondMod{},assault{},otherCompanion{};
+    std::uint8_t buy{};
+    std::uint8_t siteMask{};
     bool exitOnEnd{}, self{}, hidden{}, standalone{}, host{}, autopilot{}, clean{}, timing{}, low{}, silent{}, fixed{}, audioCheck{}, waitForGuest{}, loopback{}, menu{};
     std::string join, key;
     uint16_t port{42963};
@@ -77,8 +81,14 @@ struct Options {
             };
             if(a=="--selftest"){self=hidden=standalone=autopilot=fixed=true;frames=6;width=960;height=540;seed=24017;}
             else if(a=="--alternate")alternate=true;
+            else if(a=="--bots")bots=num(0,3);
+            else if(a=="--other-companion")otherCompanion=true;
+            else if(a=="--second-mod")secondMod=true;
+            else if(a=="--buy")buy=std::uint8_t(num(0,maxDeal));
+            else if(a=="--assault")assault=true;
             else if(a=="--districts")districts=num(1,1000);
             else if(a=="--redline")riskCard=num(1,3)-1;
+            else if(a=="--sites")siteMask=static_cast<std::uint8_t>(num(0,15));
             else if(a=="--difficulty"){
                 Difficulty tier{};
                 if(!parseDifficulty(value(),tier))throw std::runtime_error("Select --difficulty story, standard, onslaught or cataclysm");
@@ -147,6 +157,8 @@ struct Options {
         if(!shots.empty()&&out.empty())throw std::runtime_error("Use --out for requested screenshots");
         if(!out.empty())fs::create_directories(out);
         if((waitForGuest||loopback)&&!host)throw std::runtime_error("Select --host for host-only diagnostics");
+        if(otherCompanion && bots!=1)throw std::runtime_error("--other-companion requires --bots 1");
+        if(bots&&!join.empty())throw std::runtime_error("Only the host can add companions");
         if(host&&!join.empty())throw std::runtime_error("Select a single online role");
         if(!mix.empty()&&(!fixed||!hidden||audioCheck||frames<1))throw std::runtime_error("Offline audio needs a hidden fixed frame budget without --audio-test");
         if(stream=="-"&&(!fixed||!hidden))throw std::runtime_error("Piped frames require --fixed --hidden");
@@ -161,7 +173,7 @@ struct Options {
         }
         if(log.empty())log=storage()/(self?"Selftest.log":!join.empty()?"Guest.log":host?"Host.log":"Game.log");
         if(hidden||fixed)silent=true;
-        if((alternate||districts>1||riskCard>=0)&&!autopilot && !hidden)
+        if((alternate||districts>1||riskCard>=0||siteMask)&&!autopilot && !hidden)
             throw std::runtime_error("Test loadouts and district controls require a test session");
         if(hidden && !frames)throw std::runtime_error("Hidden games need a frame budget");
         if(fixed && (host||!join.empty()))throw std::runtime_error("Online play needs the real-time clock");

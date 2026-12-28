@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0091 NEW)
-project(Motherland VERSION 0.4.1 LANGUAGES C CXX)
+project(Motherland VERSION 0.6.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -60,7 +60,7 @@ if(MOTHERLAND_GEOMETRY_ONLY AND NOT MOTHERLAND_SERVER_ONLY)
     return()
 endif()
 
-add_library(ml_rules STATIC src/sim.cpp)
+add_library(ml_rules STATIC src/sim.cpp src/expedition_records.cpp)
 ml_target(ml_rules)
 target_link_libraries(ml_rules PUBLIC ml_world)
 
@@ -68,13 +68,21 @@ target_link_libraries(ml_rules PUBLIC ml_world)
 add_executable(motherland_pressure EXCLUDE_FROM_ALL tests/pressure.cpp)
 ml_target(motherland_pressure)
 target_link_libraries(motherland_pressure PRIVATE ml_rules)
+add_executable(motherland_routes EXCLUDE_FROM_ALL tests/route_study.cpp)
+ml_target(motherland_routes)
+target_link_libraries(motherland_routes PRIVATE ml_rules)
+add_executable(motherland_crew EXCLUDE_FROM_ALL tests/crew_study.cpp)
+ml_target(motherland_crew)
+target_link_libraries(motherland_crew PRIVATE ml_rules)
 add_library(ml_net STATIC src/net.cpp src/guest.cpp)
 ml_target(ml_net)
 # Wire compatibility follows game rules and layout, independent of platform, line endings and art edits.
 set(game_fingerprint "")
 foreach(input IN ITEMS map.cpp map.hpp themes.hpp game.hpp divers.hpp rail.hpp boons.hpp
         expedition.hpp locomotion.hpp sim.cpp enemy_specs.inl encounters.inl hunts.inl pursuit.inl skills.inl
-        difficulty.hpp modifiers.hpp reactions.inl net_frames.inl net.cpp net.hpp dedicated.hpp)
+        difficulty.hpp modifiers.hpp reactions.inl grid.hpp blacksite_rules.inl drives.inl mastery.inl boss_pressure.inl site_machines.inl
+        overdrive.hpp companions.hpp pilot.hpp crew.inl mutations.inl cascades.inl teamplay.inl street_rules.inl tyrants.inl
+        net_frames.inl net.cpp net.hpp dedicated.hpp)
     set(path "${CMAKE_CURRENT_SOURCE_DIR}/src/${input}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
     file(READ "${path}" contents)
@@ -99,13 +107,16 @@ endif()
 function(ml_test t)
     add_executable(${t}_tests tests/${t}_tests.cpp)
     ml_target(${t}_tests)
-    target_compile_options(${t}_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG>
+    # Use a forced header on MSVC so its release /DNDEBUG is never paired
+    # with a conflicting /U flag, even in an optimized CTest run.
+    target_compile_options(${t}_tests PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/tests/enable_asserts.hpp>"
         $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
     target_link_libraries(${t}_tests PRIVATE ml_rules ml_net ${ARGN})
     add_test(NAME ${t} COMMAND ${t}_tests)
 endfunction()
 if(BUILD_TESTING)
-    foreach(t IN ITEMS map sim net guest server pilot career outlaw skill expedition director hunt reaction)
+    foreach(t IN ITEMS map sim net guest server pilot career expedition_records outlaw skill expedition director hunt reaction drive site_pilot blacksite boss_pressure site_map mastery security site_machines draft blackout relay_pilot
+                       mutation cascade companion street tyrant deal crew focus teamplay)
         ml_test(${t})
     endforeach()
 endif()
@@ -162,7 +173,7 @@ if(BUILD_TESTING)
     if(WIN32)
         target_link_libraries(motherland_device PRIVATE iphlpapi)
     endif()
-    foreach(t IN ITEMS hero rook sable monster guardian fx geo district ui aftermath controls presentation targeting)
+    foreach(t IN ITEMS hero rook sable monster guardian fx geo district ui grid_ui site_art relays aftermath controls presentation targeting street_art tyrant_art overdrive_fx team_art)
         ml_test(${t} ml_draw)
     endforeach()
     ml_test(audio raylib)

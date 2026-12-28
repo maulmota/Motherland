@@ -6,9 +6,15 @@ The city was ordered to shut down. Years later, it’s still growing back.
 
 Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
 
-**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-0.4.1-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-0.4.1-macOS-arm64.zip)**
+**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.1/Motherland-0.6.1-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.1/Motherland-0.6.1-macOS-arm64.zip)**
 
-[38-second trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.4.1)
+[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.1)
+
+## Overdrive 0.6.1
+
+Two friends can bring two AI teammates, and a late arrival can take over a companion's seat. In combat, press **G** to mark a target for your crew. If a diver goes down, cover the rescue with their drone.
+
+Try seed **24009** for a convoy job. Break the carrier and grab its cargo within three seconds. Win a street job to power your reactor, then hunt four new tyrants on the way to the Arcology. [Start a co-op run](#bring-friends) · [Read the release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.1)
 
 ## Play your first run
 
@@ -17,9 +23,9 @@ Download the ZIP for your computer. The **Source code** links on the release pag
 | Platform | Start here |
 | --- | --- |
 | **Windows x64** | Extract the entire folder. Open **motherland.exe** with the **assets** folder beside it. You’ll need a graphics driver with OpenGL 3.3. The executable is unsigned. |
-| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.4.1/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
+| **Mac with Apple silicon** | On macOS 12 or later, extract the ZIP onto your Mac and open **Motherland.app**. The app has a local signature and has not been notarized. If macOS blocks the first launch, [check the download](https://github.com/maulmota/Motherland/releases/download/v0.6.1/SHA256SUMS.txt) and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. |
 
-Choose **Solo Run → Rook → Standard**. Enter **24022** for an expedition through Brineworks, or leave the seed empty for a surprise. Start with a hammer swing from close range. That builds a shield, and a broken shield knocks back the enemies around you.
+Choose **Solo Run → Rook → Standard**. Press **G** in the gallery to bring an AI ally or cycle through crew sizes. Use **F** to swap a single partner. Enter **24022** for an expedition through Brineworks, or leave the seed empty for a surprise. Start with a hammer swing from close range. That builds a shield, and a broken shield knocks back the enemies around you.
 
 > The game includes flashing lights and quick camera movement. **F3** reduces camera motion. **F2** switches to performance mode for crowded fights.
 
@@ -31,9 +37,10 @@ Choose **Solo Run → Rook → Standard**. Enter **24022** for an expedition thr
 | Chain attacks / use a power | Hold left click / right click | RT / LT |
 | Dash / unleash your ultimate | Space / R | A / D-pad down |
 | Switch circuit | Q or 1, 2, 3 | LB |
+| Mark an enemy or call a route | G | Left stick click |
 | Salvage or revive / check the map | E / hold Tab | B / hold View |
 
-[Full controls and field guide](docs/How-to-play.txt) · [Imprints and combinations](docs/Imprints.md)
+[Full controls and field guide](docs/How-to-play.txt) · [Overrun imprint guide](docs/Imprints.md)
 
 ## Pick a diver
 
@@ -45,9 +52,9 @@ Each diver keeps **Renown** from the sectors you clear, even after a wipe. A ful
 
 ## How far will you go?
 
-Four districts have sixteen route families and seven bosses between them. Choose an imprint after each of the first four fights. Pair **Slipmine** with **Ghost Blade** and a dash leaves a mine at each end. Toggle **Redline** to take one penalty for the rest of the district and earn 50% more Renown on later clears there.
+Take a side road for an optional raid, or push straight to the boss. Choose an imprint after each of the first four fights. Pair **Slipmine** with **Ghost Blade** and a dash leaves a mine at each end. Toggle **Redline** to take one penalty for the rest of the district and earn 50% more Renown on later clears there.
 
-After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into [another district](design/visuals/04-crossed.webp). You keep the four imprints you just earned and shed the older ones. Packs arrive closer together. At the limit, 116 enemies can fight at once.
+After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into [another district](design/visuals/04-crossed.webp). Carry up to eight personal imprints. In district four, follow the D raid, destroy both relays and beat the guardian to open the Arcology siege.
 
 | [![The Obelisk divides a deck with turning beams](design/visuals/04-obelisk.webp)](design/visuals/04-obelisk.webp) | [![The Harvester charges across the waterworks](design/visuals/04-harvester.webp)](design/visuals/04-harvester.webp) | [![The Glass Widow marks a line of poison pools](design/visuals/04-glass-widow.webp)](design/visuals/04-glass-widow.webp) |
 | --- | --- | --- |
@@ -55,7 +62,7 @@ After the boss, [**Push Deeper**](design/visuals/04-victory.webp) sends you into
 
 ## Bring friends
 
-Use matching **0.4.1** builds. One person chooses **Host Co-op**, picks a diver and difficulty, then starts the host. Open **Esc → Copy Invite** and send the invite privately. Each friend chooses **Join Co-op → pick a diver → Paste Invite → Connect**. Wait to move until everyone is ready.
+Use matching **0.6.1** builds. For two friends and two AI companions, set **AI Crew** to **2** in the host gallery. One person chooses **Host Co-op**, picks a diver and difficulty, then starts the host. Open **Esc → Copy Invite** and send the invite privately. Each friend chooses **Join Co-op → pick a diver → Paste Invite → Connect**. Wait to move until everyone is ready.
 
 The host needs to be reachable over IPv4 on UDP 42963 by default. The suggested address usually works on the same LAN. For friends elsewhere, use a shared private VPN and its reachable host address. Invites and reconnect tickets travel unencrypted. Play with people you trust. There’s no public matchmaking or relay. A [standalone private server](docs/Private-server.md) is available if nobody wants to keep a player host open.
 
@@ -65,7 +72,7 @@ The videos show the native game driven by automated playtest inputs. The two gam
 
 ## Behind the game
 
-[World and combat brief](design/Motherland.md) · [Illustrated design decisions](design/Decisions-0.4.md) · [Interactive book](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Design-Book.html) · [Earlier experiments](design/Decisions-0.3.md) · [Playtest results](docs/Playtesting.md) · [Credits and licenses](CREDITS.md)
+[World and combat brief](design/Motherland.md) · [Illustrated design decisions](design/Decisions-0.4.md) · [Interactive book](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Design-Book.html) · [Earlier experiments](design/Decisions-0.3.md) · [Overrun playtest results](docs/Playtesting.md) · [Credits and licenses](CREDITS.md)
 
 Motherland uses **C++20**, **raylib 5.5**, **OpenGL 3.3 / GLSL** and **ENet 1.3.18**. The simulation runs at 60 Hz. The game generates its 3D districts, character poses and weapon effects in code.
 

@@ -1,4 +1,5 @@
 #include "hunts.inl"
+#include "boss_pressure.inl"
 
     // One short spacing clock per seat and role. A pack can commit a
     // melee blow while a shooter aims. Neither rank queues an entire
@@ -182,6 +183,7 @@
 
     void release(int index) {
         Enemy& e = s.enemies[index];
+        if (isTyrant(e)) { releaseTyrant(e); return; }
         const Move move = attackMove(e,e.pattern);
         pose(e,EnemyAction::Strike,move.strike);
         if (roaming(e)) {
@@ -218,6 +220,7 @@
     bool readyToAttack(int index, int slot, float distance, bool visible) {
         Enemy& e = s.enemies[index];
         const Brain& ai = brain[index];
+        if (relayOrder.wait || relayOrder.shot) return false;
         if (!visible || ai.cooldown>0 || ai.ready>0 || s.hazardCount>=MaxHazards) return false;
         int variant = 0;
         switch (e.kind) {
@@ -246,6 +249,7 @@
             break;
         case EnemyKind::Boss: {
             if (distance>13.5f) return false;
+            if (isTyrant(e)) return startTyrant(index,slot);
             if (roaming(e)) {
                 // Leave space for a whole fan or two adjacent spoke sets.
                 if (s.hazardCount>MaxHazards-10) return false;
@@ -281,6 +285,7 @@
     }
 
     void chase(int index) {
+        if (chaseStreet(index)) return;
         Enemy& e = s.enemies[index];
         Brain& ai = brain[index];
         const int slot = targetFor(e);
@@ -403,7 +408,7 @@
                 if (!map.walkable(safe,e.radius) || !map.clearSegment(safe,goal)) continue;
                 e.pos = safe;
                 pose(e,EnemyAction::Idle,0.45f);
-                ai.ready = 0.9f;
+                ai.ready = std::max(ai.ready,0.9f); // Preserve any longer hold during a phase break.
                 ai.repath = 0;
                 event(EventKind::Spawn,Element::Corruption,e.pos,e.pos,float(e.kind),-1,e.id);
                 break;
@@ -421,12 +426,10 @@
         ai.ready = 0.39f;
         pose(e,EnemyAction::Stagger,0.39f);
         cancelTelegraph(e.id);
+        if (isTyrant(e)) endOffering(e.id);
         event(EventKind::Blast,Element::Corruption,e.pos,e.pos,4.3f,-1,e.id);
-        if (roaming(e)) {
-            summonHunt(e);
-            return;
-        }
-        for (int n=0; n<2+party; ++n) {
+        if (roaming(e)) summonHunt(e);
+        else for (int n=0; n<2+party; ++n) {
             auto kind=n==0 && e.stage==2 ? EnemyKind::Spitter : EnemyKind::Hound;
             const auto site=themeFor(s.seed);
             if(n==0 && site==Theme::Brine)kind=e.stage==1?EnemyKind::Raider:EnemyKind::Drone;
@@ -434,6 +437,7 @@
             if(n==0 && site==Theme::Graveyard)kind=e.stage==1?EnemyKind::Raider:EnemyKind::Breaker;
             spawn(kind,e.pos,7.0f,0.21f);
         }
+        tripBreakers(e);
     }
 
     void updateEnemy(int index) {
@@ -455,7 +459,11 @@
                 if (e.hp<=0) return;
             }
         }
-        if (e.kind==EnemyKind::Boss && e.stage<2 && e.hp<=e.maxHp*float(2-e.stage)/3.0f)
+        // A burst can cross two thresholds. Finish the first aimed line
+        // and its earned stun before taking the next aim. A kill still wins.
+        if (e.kind==EnemyKind::Boss && !s.grid.raid && e.stage<2 &&
+            !relayOrder.wait && !relayOrder.shot && !relayOrder.stun &&
+            e.hp<=e.maxHp*float(2-e.stage)/3.0f)
             metamorphose(index);
         ai.ready = countdown(ai.ready);
         ai.cooldown = countdown(ai.cooldown);
@@ -480,6 +488,9 @@
                 case EnemyAction::Recover:
                     ai.cooldown = e.kind==EnemyKind::Boss ? 0.45f-0.12f*float(e.stage) : dice.range(0.37f,0.72f);
                     if (roaming(e)) ai.cooldown = .70f-.025f*huntPace(e);
+                    // Deeper crowns spend less time circling between moves.
+                    // Their full warning and vulnerable recovery both remain.
+                    if (e.kind==EnemyKind::Boss && s.depth>1 && poweredArena()) ai.cooldown*=.25f;
                     if (e.kind==EnemyKind::Gunner || e.kind==EnemyKind::Drone || e.kind==EnemyKind::Hexer)
                         ai.cooldown += 0.65f;
                     pose(e,EnemyAction::Chase,0);

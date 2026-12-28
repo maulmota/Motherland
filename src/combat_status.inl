@@ -29,35 +29,44 @@ void statusGlyph(const Canvas& c,Affix a,float x,float y,float radius,Color hue)
     default:break;
     }
 }
-// Special objectives occupy the boss strip only in the outer sectors.
-void drawBanditCall(const Canvas& c,const BanditCall& call){
+// The radio and the street can have different live targets. Reserve two
+// independent rows so one deadline can never erase the other.
+void drawBanditCall(const Canvas& c,const BanditCall& call,bool street,bool survey){
     if(call.phase==CallPhase::Quiet)return;
     const bool live=call.phase==CallPhase::Calling;
     const bool jammed=call.phase==CallPhase::Jammed;
-    const float x=c.w*.5f;
-    const float wide=std::min(215.f,c.w*.19f);
+    auto r=overdriveUi::strip(c,survey);
+    if(!street && !survey) {r.x+=38;r.width-=76;}
+    if(street)r.y+=72;
+    const bool icon=r.width>416;
+    const float left=r.x+(icon?56:14),right=r.x+r.width-20;
     const Color glow=jammed?aqua:live && call.ticks>90?amber:orange;
-    c.shard(x-wide,21,wide*2,live?75.f:55.f,12,tint(ink,.82f));
-    c.icon(Mark::Host,x-wide+29,live?55.f:48.f,32,glow);
+    c.shard(r.x,r.y,r.width,live?67.f:47.f,11,tint(ink,.91f));
+    if(icon)c.icon(Mark::Host,r.x+29,r.y+(live?32:23),32,glow);
     if(live){
-        c.tag("KILL THE OPERATOR",x-wide+56,44,22,glow,1,0,wide*2-140);
-        c.tag(format("%.1fs",std::ceil(call.ticks/6.f)*.1f),x+wide-21,44,23,ivory,.5f,1,61);
+        c.tag("KILL THE OPERATOR",left,r.y+19,22,glow,.8f,0,right-left-72);
+        c.tag(format("%.1fs",std::ceil(call.ticks/6.f)*.1f),right,r.y+19,23,ivory,.5f,1,61);
         c.text(format("Stop %d reinforcements  /  +%d%% ultimate",call.strength,BanditCall::bonus),
-               x-wide+56,72,21,ivory,.1f,0,false,wide*2-74);
-        c.box(x-wide+12,93,wide*2-24,3,tint(silver,.2f));
-        c.box(x-wide+12,93,(wide*2-24)*float(call.ticks)/BanditCall::duration,3,glow);
+               left,r.y+46,22,ivory,.1f,0,false,right-left);
+        c.box(r.x+4,r.y+63,r.width-15,4,tint(silver,.2f));
+        c.box(r.x+4,r.y+63,(r.width-15)*fraction(float(call.ticks),BanditCall::duration),4,glow);
     }else{
         const auto message=jammed?format("JAMMED    +%d%% TEAM ULTIMATE",BanditCall::bonus):
             format("CALL SENT    +%d TO WAVE",call.strength);
-        c.tag(message,x-wide+56,48,22,glow,.6f,0,wide*2-72);
+        c.tag(message,left,r.y+23,22,glow,.6f,0,right-left);
     }
 }
-void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey) {
+void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey,bool pad,int link) {
     const Player* self=player(f);
-    if(!self || self->hp<=0 || survey)return;
+    if(!self)return;
     const Player& p=*self;
     const auto& s=f.world;
-    if(s.phase==RunPhase::Combat && s.room<RoomCount-1)drawBanditCall(c,s.call);
+    const bool street=overdriveUi::onStreet(s);
+    if(street)overdriveUi::street(c,f,p,survey,link>=0);
+    if(s.phase==RunPhase::Combat && s.room<RoomCount-1)drawBanditCall(c,s.call,street,survey);
+    if(self->hp<=0 || survey)return;
+    overdriveUi::tyrantCue(c,s);
+    overdriveUi::linkPrompt(c,f,pad,false,link);
     const bool guard=p.diver==Diver::Rook, marksman=p.diver==Diver::Sable;
     const Color tone=kit(p.diver).accent;
     const float base=c.h-167;
@@ -113,7 +122,11 @@ void drawCombatStatus(const Canvas& c,const UiFrame& f,bool survey) {
         if(!locked && (a==Affix::None || e.kind!=EnemyKind::Elite))continue;
         const Vector2 pos=GetWorldToScreen({e.pos.x,healthBarY(e.kind),e.pos.z},f.camera);
         const float x=pos.x/c.s,y=pos.y/c.s;
-        if(x<64 || x>c.w-64 || y<106 || y>c.h-120 || (x<458 && y<255) || (x>c.w-367 && y<151))continue;
+        if(x<64 || x>c.w-64 || y<106 || y>c.h-120 || (x<458 && y<255) || (x>c.w-377 && y<266))continue;
+        if(link>=0 && x>c.w-485 && y>c.h-273 && y<c.h-170)continue;
+        if(std::abs(x-c.w*.5f)<314 && y<(street && s.call.phase!=CallPhase::Quiet?218.f:
+            bossFight(s)?181.f:overdriveUi::centerBusy(s)?146.f:106.f))continue;
+        if(x>417 && x<954 && y>c.h-176)continue;
         bool badge=a!=Affix::None && e.kind==EnemyKind::Elite && used<int(shown.size());
         for(int j=0;j<used && badge;++j)
             if(std::abs(x-shown[j].x)<120.f && std::abs(y-shown[j].y)<37.f)badge=false;

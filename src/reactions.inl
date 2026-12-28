@@ -87,6 +87,7 @@
         Motor& m=motor[slot];
         const Enemy& e=s.enemies[i];
         ++m.contacts;
+        driveContact(slot,i);
         if(p.diver==Diver::Vesper) {
             if(m.contacts>1)p.trait=std::min(100.f,p.trait+25.f);
             p.tempo=2.25f;
@@ -95,7 +96,7 @@
                 p.shield=std::max(p.shield,std::min(32.f,p.shield+7.f));
                 p.trait=std::min(100.f,p.shield*(100.f/32.f));
             }
-        } else if(priority) {
+        } else if(priority && !masterySidestep(slot,i)) {
             p.trait=p.focus==e.id ? p.trait+25.f : 25.f;
             p.focus=e.id;p.tempo=2.15f;
             if(p.trait>=100.f) {
@@ -130,6 +131,7 @@
             if(p.diver==Diver::Rook)p.trait=std::min(100.f,p.shield*(100.f/32.f));
             trigger(slot,Reaction::FluxShield,p.pos,p.pos);
         }
+        drivePower(slot);
         if(!has(p,Boon::GravityWell))return;
         const Vec2 centre=map.move(p.pos,dir(p.yaw)*2.f,.2f);
         trigger(slot,Reaction::GravityWell,p.pos,centre);
@@ -156,6 +158,7 @@
     }
     void dashStart(int slot) {
         Player& p=s.players[slot];
+        driveDash(slot);
         if(has(p,Boon::Purge)) {
             int count=0;
             for(float& t:p.afflictions)if(t>0){++count;t=0;}
@@ -174,6 +177,7 @@
     }
     void onPerfect(int slot){
         Player& p=s.players[slot];
+        drivePerfect(slot);
         if(!has(p,Boon::Feedback))return;
         p.castCd=0;
         if(linked(p.boons,Boon::Feedback))p.dashCd=0;

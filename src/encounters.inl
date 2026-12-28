@@ -3,7 +3,11 @@
     enum class Crew { Outlaws, Crossfire, Kennel, Convoy, Salvage, Breach };
     struct Director {
         int room{}, wave{}, base{}, rosterSize{}, group{}, ticks{}, limit{}, failures{};
-        int elites{}, callerGroup{-1};
+        int elites{}, callerGroup{-1}, heat{};
+        // One short catch-up window after a genuine hit streak per wave.
+        bool respite{};
+        bool forfeit{}, escortSent{};
+        std::array<std::uint32_t,MaxPlayers> injury{};
         float angle{}, turn{};
         Crew crew{};
         Dice schedule{}, sites{}, traits{};
@@ -12,13 +16,13 @@
     // The open apron in each room is reachable even by a brute. Try the
     // intended formation first, then widen it. Never clamp an invalid point
     // through a wall, onto a player, or onto a live enemy.
-    bool entryPoint(Vec2& point, Vec2 focus, float scatter, float radius) {
-        const Room& room = map.rooms[s.room];
+    bool entryPoint(Vec2& point, Vec2 focus, float scatter, float radius, float& delay) {
+        const Room& room = battlefield();
         const float range = std::max(room.radius-radius,0.0f);
-        auto safe = [&](Vec2 pos) {
-            if (lengthSq(pos-room.center)>squared(range)) return false;
+        auto safe = [&](Vec2 pos,float reach,float gap) {
+            if (lengthSq(pos-room.center)>squared(reach)) return false;
             for (const Player& p:s.players)
-                if (p.active && lengthSq(p.pos-pos)<squared(3.7f+radius)) return false;
+                if (p.active && lengthSq(p.pos-pos)<squared(gap+radius)) return false;
             for (int i=0; i<s.enemyCount; ++i) {
                 const Enemy& e = s.enemies[i];
                 if (e.hp>0 && lengthSq(e.pos-pos)<squared(e.radius+radius+0.04f)) return false;
@@ -30,20 +34,46 @@
             const float distance = std::sqrt(director.sites.sample());
             const Vec2 pos = (i==0 || (i<16 && scatter>0)) ? focus+dir(a)*(scatter*distance)
                                   : room.center+dir(a)*(range*distance);
-            if (safe(pos)) { point=pos; return true; }
+            if (safe(pos,range,3.7f)) { point=pos; return true; }
         }
         // Spread-out divers can deny the entire inner apron. Sweep from
         // the outer perimeter inwards before deferring a blocked group.
-        constexpr int rings=11, spokes=48;
-        for (int ring=0; ring<rings; ++ring) {
-            const float distance = range*(1.0f-float(ring)/float(rings));
-            if (distance<=0) break;
-            for (int j=0; j<spokes; ++j) {
-                const Vec2 pos = room.center+dir(float(j)*(2*pi/float(spokes))+float(ring)*0.1f)*distance;
-                if (safe(pos)) { point=pos; return true; }
+        const auto sweep=[&](float gap) {
+            constexpr int rings=11, spokes=48;
+            // Small decks can have only one free diagonal. Bias the outer
+            // ring inward a millimetre so roundoff never discards it.
+            const float rim=s.grid.raid ? range-.001f : range;
+            for (int ring=0; ring<rings; ++ring) {
+                const float distance = rim*(1.0f-float(ring)/float(rings));
+                if (distance<=0) break;
+                for (int j=0; j<spokes; ++j) {
+                    const Vec2 pos = room.center+dir(float(j)*(2*pi/float(spokes))+float(ring)*0.1f)*distance;
+                    if (safe(pos,range,gap)) { point=pos; return true; }
+                }
+            }
+            return false;
+        };
+        if (sweep(3.7f)) return true;
+        if (!s.grid.raid || s.room<=0 || s.room>=RoomCount || range<=0) return false;
+
+        // A three-seat triangle can deny an elite the entire six-metre
+        // deck. Try both access roads at full separation before tightening
+        // the player exclusion on deck. Both backups get a longer tell.
+        delay+=.55f;
+        for (int end:{s.room-1,s.room}) {
+            const auto& other=map.rooms[end];
+            const Vec2 delta=other.center-room.center, along=normalized(delta);
+            const Vec2 side{-along.z,along.x};
+            const float limit=std::min(room.radius+5.f,length(delta)-.85f*other.radius)-radius;
+            for (float t=range+.5f;t<=limit;t+=.5f) for (float shift:{0.f,.45f,-.45f}) {
+                const Vec2 pos=room.center+along*t+side*shift;
+                if (safe(pos,limit,3.7f)) { point=pos; return true; }
             }
         }
-        return false;
+        if (sweep(2.2f)) return true;
+        if (!safe(room.center,range,2.2f)) return false;
+        point=room.center;
+        return true;
     }
 
     bool placeEnemy(EnemyKind kind, Vec2 focus, float scatter, float delay, bool small, bool waiting) {
@@ -51,7 +81,7 @@
         Body b = bodies[unsigned(kind)];
         if (small) b.radius = swarmRadius;
         Vec2 point{};
-        if (!entryPoint(point,focus,scatter,b.radius)) return false;
+        if (!entryPoint(point,focus,scatter,b.radius,delay)) return false;
         const int i = s.enemyCount++;
         Enemy& e = s.enemies[i];
         e = {};
@@ -61,7 +91,7 @@
         if (kind==EnemyKind::Elite) e.affix = Affix(1+director.traits.pick(4));
         e.radius = b.radius;
         e.pos = point;
-        e.hp = e.maxHp = small ? 22.0f : b.hp*scaling();
+        e.hp = e.maxHp = small ? 22.0f : kind==EnemyKind::Boss ? guardianLife() : b.hp*scaling();
         const int target = firstLiving();
         e.target = target>=0 ? s.players[target].pos : focus;
         e.yaw = yaw(e.target-e.pos);
@@ -87,13 +117,57 @@
     int directorTier() const { return validDifficulty(s.difficulty) ? int(s.difficulty) : 1; }
 
     int waveBudget(int players) const {
-        return std::min(248,director.base+director.base*(players-1)/4);
+        const int extra=std::max(0,players-1);
+        const int weight=2*extra-std::min(botCount(),extra);
+        return std::min(248,director.base+director.base*weight/8);
+    }
+
+    // Each stolen device belongs to a different faction. Learn who guards
+    // one by recognising its silhouette, before making a route commitment.
+    struct Detail { Crew crew; EnemyKind keeper, escort; };
+    Detail securityDetail() const {
+        using K=EnemyKind;
+        constexpr Detail detail[]{
+            {Crew::Convoy,    K::Warden, K::Breaker},
+            {Crew::Breach,    K::Hexer,  K::Brute},
+            {Crew::Outlaws,   K::Brute,  K::Gunner},
+            {Crew::Crossfire, K::Drone,  K::Gunner},
+            {Crew::Kennel,    K::Breaker,K::Spitter},
+            {Crew::Salvage,   K::Spitter,K::Drone}
+        };
+        static_assert(std::size(detail)==driveCount);
+        return detail[unsigned(routeDrive(s,s.room-1))];
+    }
+
+    bool returningGuards() const {
+        return s.room>0 && s.room<RoomCount && !s.grid.raid && s.wave==1 &&
+               (s.grid.taken & (1u<<(s.room-1)));
+    }
+
+    void reinforceBoss() {
+        if (s.room!=RoomCount-1 || director.escortSent || !returningGuards()) return;
+        for (int i=0;i<s.enemyCount;++i) {
+            const Enemy& boss=s.enemies[i];
+            if (boss.kind!=EnemyKind::Boss || boss.stage!=1 || boss.hp<=0 ||
+                boss.action==EnemyAction::Dead) continue;
+            // This runs after phase summons and hazard damage. Never leave
+            // a pending guard queue when the boss dies. Both guards wait
+            // through even the longer of the two breaker beams.
+            director.escortSent=true;
+            const auto center=map.rooms[s.room].center;
+            const auto gate=center+normalized(map.sites[s.room-1].center-center)*7.5f;
+            const auto detail=securityDetail();
+            if (placeEnemy(detail.keeper,gate,2.f,1.2f,false,false))
+                placeEnemy(detail.escort,gate,2.f,1.4f,false,false);
+            break;
+        }
     }
 
     Crew nextCrew() {
         auto& d = director;
         // The district favours a signature approach, but every faction can
         // appear elsewhere. Consecutive groups do not use the same tactic.
+        if(d.group==0 && (s.grid.raid || returningGuards()))return securityDetail().crew;
         constexpr Crew signature[]{Crew::Kennel,Crew::Salvage,Crew::Crossfire,Crew::Convoy};
         Crew next = d.schedule.pick(3)==0 ? signature[unsigned(themeFor(s.seed))]
                                           : Crew(d.schedule.pick(6));
@@ -112,6 +186,8 @@
         if((s.room-1+3-lead)%3>=tier)return;
         radio.cursor^=unsigned(s.room)*0x912a50d3u;
         if(s.wave==1+radio.pick(s.waveTotal))director.callerGroup=radio.pick(2);
+        // Keep the radio operator out of the returning security detail.
+        if(director.callerGroup==0 && returningGuards())director.callerGroup=1;
     }
 
     void deployCaller(Enemy& e) {
@@ -161,6 +237,10 @@
             constexpr K vanguard[]{K::Raider,K::Gunner,K::Warden,K::Raider};
             return {vanguard[index]};
         }
+        if (d.group==0 && index<2 && (s.grid.raid || returningGuards())) {
+            const auto detail=securityDetail();
+            return {index==0 ? detail.keeper : detail.escort};
+        }
         if (d.elites>0 && index==(gate && d.group==0 ? 4 : 0)) return {K::Elite};
         if (gate && d.group==1 && index==1) return {K::Hexer};
         if(d.group==d.callerGroup && index==2)
@@ -184,9 +264,11 @@
     }
     Vec2 rallyPoint(int index) const {
         const auto& d = director;
-        const Room& room = map.rooms[s.room];
+        const Room& room = battlefield();
         const float rim = std::min(7.5f,room.radius*0.67f);
         const float side = index%2 ? 1.0f : -1.0f;
+        if(!d.group && (index==3 || index==4) && plannedStreet()==StreetKind::Invasion)
+            return room.center+dir(d.angle)*(side*rim);
         // Keep the gate's bandits in the player's first camera frame.
         if (d.group==0 && s.room==0 && s.wave==1 && index<4) {
             const Vec2 forward = normalized(room.center-map.spawn);
@@ -217,7 +299,7 @@
         const int space = std::min(MaxEnemies-s.enemyCount,d.limit-s.remaining);
         // Wait for a real opening instead of spawning a lone specialist on
         // every kill. Dead actors still occupy array slots during their fade.
-        if (space<std::min(6,s.reinforcements)) { d.ticks=12; return; }
+        if (space<std::min(s.grid.raid?3:6,s.reinforcements)) { d.ticks=12; return; }
         const bool gate = d.group==0 && s.room==0 && s.wave==1;
         d.crew = gate ? Crew::Outlaws : nextCrew();
         if (d.group>0) d.angle += d.turn*d.schedule.range(1.0f,2.5f);
@@ -226,14 +308,15 @@
         // Fold a small tail into the group instead of stranding one enemy.
         const int desired = d.group==0 ? std::min(batch,s.reinforcements-4)
                                      : s.reinforcements-batch<4 ? s.reinforcements : batch;
-        const int count = std::min(space,desired);
+        const int count = std::min(space,s.grid.raid?std::min(s.reinforcements,6):desired);
         int sent = 0;
         for (int i=0; i<count; ++i) {
-            const Entry entry = arrival(i);
+            const Entry entry = streetEntry(i,arrival(i));
             const float scatter = gate && i<4 ? 0.65f : 2.45f;
             const float delay = 0.078f*float(i%6)+(i>5 ? 0.14f : 0.0f);
             if (!placeEnemy(entry.kind,rallyPoint(i),scatter,delay,entry.small,gate)) break;
-            if (entry.kind==EnemyKind::Elite) --d.elites;
+            armVault(i,s.enemies[s.enemyCount-1]);
+            if (entry.kind==EnemyKind::Elite && d.elites>0) --d.elites;
             if(d.group==d.callerGroup && i==2)deployCaller(s.enemies[s.enemyCount-1]);
             --s.reinforcements;
             ++sent;
@@ -241,7 +324,10 @@
         if (!sent) {
             // An impossible custom arena must never deadlock an empty wave.
             // In a crowded room wait for enemies to move or die instead.
-            if (s.remaining==0 && ++d.failures>=5) s.reinforcements=0;
+            if (s.remaining==0 && ++d.failures>=5) {
+                d.forfeit=s.grid.raid;
+                s.reinforcements=0;
+            }
             d.ticks=12;
             return;
         }
@@ -252,14 +338,29 @@
         const int depth = int(std::min(s.depth-1u,30u));
         d.ticks = std::max(48,192-36*directorTier()-6*depth-5*s.room+d.schedule.pick(73));
         if (d.crew==Crew::Kennel) d.ticks=std::max(48,d.ticks*3/4);
+        if (s.grid.raid)d.ticks=std::min(108,d.ticks);
+        d.ticks=std::max(48,d.ticks-d.heat*5);
     }
 
     bool reinforcementsPending() const {
         return s.reinforcements>0 && director.room==s.room && director.wave==s.wave;
     }
 
+    void breathe(int slot,float damage){
+        auto& d=director;
+        if(damage<=0 || d.respite || !reinforcementsPending() || s.call.phase==CallPhase::Calling)return;
+        const auto last=d.injury[slot];
+        d.injury[slot]=s.tick;
+        // A loss or two hits in the same second warrant an extra beat.
+        // Keep the original queue, admits and wave identity intact.
+        if(s.players[slot].hp>0 && (!last || s.tick-last>60))return;
+        d.ticks+=42;
+        d.respite=true;
+    }
+
     void updateDirector() {
         updateCall();
+        reinforceBoss();
         if (!reinforcementsPending()) return;
         auto& d = director;
         // The local seat is constructed before the host knows its roster.
@@ -268,15 +369,16 @@
         if (party>d.rosterSize) {
             s.reinforcements += waveBudget(party)-waveBudget(d.rosterSize);
             d.rosterSize=party;
-            d.limit=std::min(116,std::max(d.limit,waveBudget(party)));
+            d.limit=std::min(s.grid.raid?15:116,std::max(d.limit,waveBudget(party)));
         }
         // A fast kill earns an immediate new tell, never an empty wait.
         if (--d.ticks<=0 || (s.remaining==0 && !d.failures)) sendGroup();
     }
 
     void beginWave() {
+        s.grid.calls=0;
         s.phase = RunPhase::Combat;
-        s.objective = map.rooms[s.room].center;
+        s.objective = battlefield().center;
         ++s.wave;
         nextWave = 0;
         director = {};
@@ -285,12 +387,27 @@
         d.room=s.room;
         d.wave=s.wave;
         d.rosterSize=std::max(1,party);
-        const std::uint32_t waveKey = s.seed ^ (s.depth*0x27d4eb2du)
+        d.heat=heatLevel(s);
+        const std::uint32_t waveKey = s.seed ^ (s.grid.raid?0x7243a591u:0u) ^ (s.depth*0x27d4eb2du)
                                     ^ (std::uint32_t(4*s.room+s.wave)*0xd6e8feb9u);
         d.schedule = Dice{waveKey};
         d.sites = Dice{waveKey^0xaaf8c761u};
         d.traits = Dice{waveKey^0x79c22ab9u};
         s.reinforcements = 0;
+        if (s.grid.raid) {
+            // No further waves or radio debt. The last road still has a full
+            // security crew before the independent boss fight.
+            s.waveTotal=1;
+            d.base=7+2*directorTier()+s.room+d.heat+int(std::min(s.depth-1u,8u));
+            d.limit=std::min(15,waveBudget(d.rosterSize));
+            const auto along=map.rooms[s.room].center-s.objective;
+            d.angle=yaw(along)+d.schedule.range(-.55f,.55f);
+            d.turn=d.schedule.pick(2)?1.f:-1.f;
+            d.elites=directorTier()>0 && (s.room>=3 || d.heat>=2 || directorTier()>=2) ? 1:0;
+            s.reinforcements=waveBudget(d.rosterSize);
+            sendGroup();
+            return;
+        }
         if (s.room==RoomCount-1) {
             s.waveTotal = 1;
             spawn(EnemyKind::Boss,s.objective,0,0.38f);
@@ -309,6 +426,12 @@
         constexpr int gained[]{2,5,8,11};
         d.base = opening[tier]+(2+tier)*s.room+2*(s.wave-1)+gained[tier]*depth+d.schedule.pick(4);
         if (s.waveTotal==1) d.base += d.base*3/4;
+        // Add a fifth to the opening crew before heat and the normal party
+        // scaling. Story gets the returning detail at its original size.
+        if (tier && returningGuards()) d.base+=(d.base+2)/5;
+        // Fixed at the start of this wave. Heat increases body count and
+        // shifts the mix without speeding up already-telegraphed attacks.
+        if(s.room>0)d.base+=d.heat*traceWaveBonus(s.difficulty);
         d.limit = std::min(116,waveBudget(d.rosterSize));
         d.angle = d.schedule.range(-pi,pi);
         d.turn = d.schedule.pick(2) ? 1.0f : -1.0f;
@@ -316,7 +439,9 @@
         const bool champion = (last && s.room>=1) || (s.room>0 && tier>=2)
                            || (tier==3 && last) || depth>=2;
         d.elites = champion ? 1+std::min(3,(tier+depth+s.room/2)/6) : 0;
+        if(s.room>0 && last && d.heat>=eliteTrace)d.elites=std::min(d.elites+1,4);
         s.reinforcements = waveBudget(d.rosterSize);
         scheduleCall();
         sendGroup();
+        beginStreet();
     }
