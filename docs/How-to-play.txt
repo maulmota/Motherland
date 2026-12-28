@@ -1,4 +1,4 @@
-MOTHERLAND    /    OVERDRIVE    /    0.6.1
+MOTHERLAND    /    OVERDRIVE    /    0.6.2
 
 This playtest contains flashing lights and quick camera movement.
 On Windows x64, extract the whole folder and open motherland.exe.
@@ -249,20 +249,29 @@ diver, difficulty and crew size. A timed attempt starts in district one
 and needs the same crew size through district four with no AI allies.
 
 PLAY WITH FRIENDS
-Use matching Overdrive 0.6.1 builds for up to four players. Choose Host Co-op,
-pick a diver and difficulty, then choose Host Setup and Start Host.
-Press Esc and choose Copy Invite. Send it privately. If you see Copy Key,
-share your reachable address and port too. Guests choose Join Co-op, pick
-a diver, open Join Setup, then use Paste Invite and Connect. For a key
-alone, fill in the address, port and key fields.
-The host starts the action by moving or attacking. Opening the menu
-during a shared fight leaves it running. Leaving as host ends the run.
+Use matching Overdrive 0.6.2 desktop builds. Up to four people can play.
 
-Direct play uses a reachable IPv4 address and UDP port 42963 by default.
-The suggested address is usually local. Friends outside the LAN can use
-a shared VPN address. There is no matchmaking or automatic relay.
-Invite keys and return tickets are unencrypted. Use a fresh key and
-play with people you trust.
+Host: Choose Host Co-op, pick a diver and difficulty, then choose Host
+Setup and Start Host. Copy Invite appears in the lobby when ready.
+Send the whole line privately. Anyone with it can try to join.
+
+Friend: Choose Join Co-op and a diver. On Join Setup choose Paste Invite.
+You can also paste from the diver gallery with Ctrl+V or Command+V.
+The game connects automatically. No separate server, VPN or port
+forwarding is required. Keep the game open on the host computer.
+
+The host can resume and move or attack when everyone is ready. The run
+continues when a player opens the menu with friends still connected.
+Leaving as host ends the session and invalidates the invite.
+
+Internet play tries a direct peer connection and can use an encrypted
+relay when needed. The host runs the simulation in either case.
+The public test relay has limited capacity. If a connection fails, have
+the host check their connection and copy the current invite again.
+
+Manual / LAN keeps the direct UDP option for trusted networks and
+dedicated servers. This separate mode uses an address, port (default
+42963) and key. Its game traffic and invite keys are unencrypted.
 
 LOST CONNECTION
 Keep the game open. If your connection drops during play, the game tries
@@ -270,8 +279,8 @@ once to recover your original seat. At a dedicated server's victory screen,
 choose Rejoin Party if offered. Both use your last accepted invite and
 only try to restore your seat.
 
-If that fails, return through Join Co-op within 60 seconds using the same
-address, port and key. A free seat can follow the party through one
+If that fails, return through Join Co-op within 60 seconds and paste the
+same invite again. A free seat can follow the party through one
 district change after a lost connection. The 60-second timer carries on.
 A live reservation restores your diver, kit and upgrades. You do not
 earn rewards from fights you miss. A manual join can also start a fresh

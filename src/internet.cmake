@@ -1,0 +1,61 @@
+# The simulation and codec stay in C++. Cargo builds one static transport.
+option(MOTHERLAND_INTERNET "Enable encrypted peer invites in the desktop game" ON)
+if(NOT MOTHERLAND_INTERNET)
+    return()
+endif()
+set(bridge_root "${CMAKE_CURRENT_SOURCE_DIR}/src/internet")
+set(bridge_target_dir "${CMAKE_CURRENT_BINARY_DIR}/internet-target" CACHE PATH "Local Cargo build directory")
+find_program(ML_CARGO cargo HINTS "$ENV{LOCALAPPDATA}/Motherland/Build/tools/rust-1.101.0/bin"
+    "$ENV{HOME}/Library/Caches/Motherland/arm64/tools/rust-1.101.0-aarch64-apple-darwin/bin")
+if(NOT ML_CARGO)
+    message(FATAL_ERROR "Internet invites require Rust 1.91+ with Cargo. Use -DMOTHERLAND_INTERNET=OFF for an offline/LAN build.")
+endif()
+get_filename_component(cargo_bin "${ML_CARGO}" DIRECTORY)
+set(cargo_env "")
+set(cargo_triple "")
+set(cargo_subdir "")
+if(MSVC)
+    set(cargo_triple "--target" "x86_64-pc-windows-msvc")
+    set(cargo_subdir "x86_64-pc-windows-msvc/")
+    list(APPEND cargo_env "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=-Ctarget-feature=+crt-static")
+elseif(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+    set(cargo_triple "--target" "aarch64-apple-darwin")
+    set(cargo_subdir "aarch64-apple-darwin/")
+endif()
+if(EXISTS "${cargo_bin}/rustc${CMAKE_EXECUTABLE_SUFFIX}")
+    list(APPEND cargo_env "RUSTC=${cargo_bin}/rustc${CMAKE_EXECUTABLE_SUFFIX}")
+endif()
+set(bridge_lib "${bridge_target_dir}/${cargo_subdir}release/${CMAKE_STATIC_LIBRARY_PREFIX}motherland_internet${CMAKE_STATIC_LIBRARY_SUFFIX}")
+file(GLOB bridge_sources CONFIGURE_DEPENDS "${bridge_root}/*.rs")
+add_custom_command(OUTPUT "${bridge_lib}"
+    COMMAND "${CMAKE_COMMAND}" -E env ${cargo_env}
+        "${ML_CARGO}" build --release --locked --lib ${cargo_triple}
+        --manifest-path "${bridge_root}/Cargo.toml" --target-dir "${bridge_target_dir}"
+    WORKING_DIRECTORY "${bridge_root}"
+    DEPENDS ${bridge_sources} "${bridge_root}/Cargo.toml" "${bridge_root}/Cargo.lock"
+    COMMENT "Building the Motherland encrypted transport"
+    VERBATIM)
+add_custom_target(ml_internet_build DEPENDS "${bridge_lib}")
+add_library(ml_internet INTERFACE)
+add_dependencies(ml_internet ml_internet_build)
+target_compile_definitions(ml_internet INTERFACE ML_INTERNET=1)
+target_link_libraries(ml_internet INTERFACE "${bridge_lib}")
+if(WIN32)
+    target_link_libraries(ml_internet INTERFACE legacy_stdio_definitions bcrypt advapi32 kernel32 ntdll userenv ws2_32 dbghelp synchronization)
+elseif(APPLE)
+    target_link_libraries(ml_internet INTERFACE "-framework SystemConfiguration" "-framework CoreFoundation"
+        objc "-framework Foundation" "-framework Security" iconv)
+else()
+    target_link_libraries(ml_internet INTERFACE ${CMAKE_DL_LIBS} pthread m)
+endif()
+target_link_libraries(motherland PRIVATE ml_internet)
+if(BUILD_TESTING)
+    # Offline by default. --live and --relay opt in to external game traffic.
+    ml_test(internet ml_internet)
+    foreach(t IN ITEMS motherland_device motherland_flow)
+        target_link_libraries(${t} PRIVATE ml_internet)
+    endforeach()
+    foreach(t IN ITEMS motherland_look ui_tests)
+        target_compile_definitions(${t} PRIVATE ML_INTERNET=1)
+    endforeach()
+endif()

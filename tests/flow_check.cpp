@@ -115,7 +115,9 @@ static void exercise(Session& s, Options& opts){
     check(phase()==RunPhase::Travel,"travel after the draft");
     tap(KEY_ESCAPE);tap(KEY_DOWN);tap(KEY_DOWN);tap(KEY_ENTER);
     check(!s.active&&s.ui.screen==UiScreen::Title,"return to title");
-    tap(KEY_DOWN);tap(KEY_ENTER);tap(KEY_RIGHT);snap();tap(KEY_ENTER);tap(KEY_ENTER);
+    tap(KEY_DOWN);tap(KEY_ENTER);tap(KEY_RIGHT);snap();tap(KEY_ENTER);
+    if(internetAvailable()){tap(KEY_DOWN);tap(KEY_ENTER);}
+    tap(KEY_ENTER);
     check(s.authority.players[0].diver==Diver::Rook && s.authority.players[0].maxHp==145.f,
           "host form starts Rook at full armor");
     check(s.active&&s.net.hosting()&&s.net.roster()==1,"start isolated loopback host through UI");

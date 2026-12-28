@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "internet_invite.hpp"
 #include "preview.hpp"
 #include "career.hpp"
 #include "expedition_records.hpp"
@@ -520,15 +521,23 @@ View viewOf(UiScreen screen,const UiFrame& f) {
 }
 
 enum class Item { None, Solo, Host, Join, Quit, Seed, HostPort, HostKey, Address, Port, JoinKey, Create,
-                  Connect, PasteInvite, Back, Resume, Retry, Menu, Copy, Boon0, Boon1, Boon2, Sound, Screen, Proceed, Assault, Launch, Rejoin, Returning };
+                  Connect, PasteInvite, Back, Resume, Retry, Menu, Copy, Boon0, Boon1, Boon2, Sound, Screen, Proceed, Assault, Launch, Rejoin, Returning,
+                  Manual, Internet, Preparing, RetryInternet, RetryInvite };
 bool field(Item id) { return id>=Item::Seed && id<=Item::JoinKey; }
 bool portField(Item id) { return id==Item::Port || id==Item::HostPort; }
 bool numeric(Item id) { return id==Item::Seed || portField(id); }
 constexpr Item choice(int index) { return static_cast<Item>(static_cast<int>(Item::Boon0)+index); }
 int choiceOf(Item id) { return static_cast<int>(id)-static_cast<int>(Item::Boon0); }
 bool result(View v) { return v==View::Victory || v==View::Defeat; }
+// A failed bridge restart can drop its handle while the local host stays
+// alive. Never fall back to offering the loopback invite in that state.
+bool internetSession(const UiFrame& f) { return f.internet || f.internetFailed; }
+bool internetHost(const UiFrame& f) { return internetAvailable() && internetSession(f) && f.host && !f.dedicated; }
+bool inviteReady(const UiFrame& f) {
+    return internetHost(f) && !f.internetFailed && validInternetInvite(f.internetInvite);
+}
 
-struct Row { Item id{}; Rectangle r{}; const char* caption{}; Mark mark{}; };
+struct Row { Item id{}; Rectangle r{}; const char* caption{}; Mark mark{}; bool inviteButton{}; };
 struct Rows {
     std::array<Row,12> list{};
     int n{},nav{};
@@ -568,7 +577,7 @@ float tradeShift(const UiFrame& f) {
     const auto* p=player(f);
     return p && p->mutation!=Mutation::None && f.world.room==3?134.f:0.f;
 }
-Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mode=Item::Solo) {
+Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mode=Item::Solo,bool manual=false) {
     Rows rows;
     float x=c.left,y=c.mid;
     auto btn=[&](Item id,float dy,const char* label,Mark idMark){
@@ -576,6 +585,12 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
     };
     auto setting=[&](Item id,float dy,const char* label){
         rows.add(id,x,y+dy,541,65,label);
+    };
+    auto setupFooter=[&] {
+        if(internetAvailable()) {
+            rows.add(Item::Internet,x,y+185,293,57,"INTERNET",Mark::Host);
+            rows.add(Item::Back,x+311,y+185,230,57,"BACK",Mark::Again);
+        } else btn(Item::Back,185,"BACK",Mark::Again);
     };
     // Dedicated clients have no server controls, including the diver in slot zero.
     bool hostOrSolo=!f.dedicated && (!f.multiplayer || f.host);
@@ -597,26 +612,53 @@ Rows buildRows(const Canvas& c,View v,const UiFrame& f,bool retry=false,Item mod
             rows.add(Item::Back,g.x+74,g.y+767,234,69,"BACK",Mark::Again);
             break;
         }
-        case View::Host:
-            setting(Item::HostPort,-79,"UDP PORT");
-            setting(Item::HostKey,0,"INVITE KEY");
-            btn(Item::Create,120,"START HOST",Mark::Host);
-            btn(Item::Back,185,"BACK",Mark::Again);
-            break;
-        case View::Join:
-            setting(Item::Address,-158,"ADDRESS");
-            setting(Item::Port,-79,"UDP PORT");
-            setting(Item::JoinKey,0,"INVITE KEY");
-            rows.add(Item::Connect,x,y+120,293,57,retry?"RETRY":"CONNECT",retry?Mark::Again:Mark::Join);
-            rows.add(Item::PasteInvite,x+311,y+120,230,57,"PASTE INVITE");
-            btn(Item::Back,185,"BACK",Mark::Again);
+        case View::Host: case View::Join:
+            if(internetAvailable() && !manual) {
+                if(v==View::Host) rows.add(Item::Create,x,y-64,541,80,"START HOST",Mark::Host).inviteButton=true;
+                else {
+                    if(retry) rows.add(Item::RetryInvite,x,y-137,541,73,"RETRY JOIN",Mark::Again).inviteButton=true;
+                    rows.add(Item::PasteInvite,x,y+(retry?-54.f:-137.f),541,retry?73.f:80.f,"PASTE INVITE",Mark::Paste).inviteButton=true;
+                }
+                rows.add(Item::Manual,x,y+146,541,57,v==View::Host?"MANUAL / LAN HOST":"MANUAL / LAN OR SERVER",Mark::Edit);
+                btn(Item::Back,211,"BACK",Mark::Again);
+                break;
+            }
+            if(v==View::Host) {
+                setting(Item::HostPort,-79,"UDP PORT");
+                setting(Item::HostKey,0,"INVITE KEY");
+                btn(Item::Create,120,"START HOST",Mark::Host);
+            } else {
+                setting(Item::Address,-158,"ADDRESS");
+                setting(Item::Port,-79,"UDP PORT");
+                setting(Item::JoinKey,0,"INVITE KEY");
+                rows.add(Item::Connect,x,y+120,293,57,retry?"RETRY":"CONNECT",retry?Mark::Again:Mark::Join);
+                rows.add(Item::PasteInvite,x+311,y+120,230,57,"PASTE INVITE");
+            }
+            setupFooter();
             break;
         case View::Connecting: btn(Item::Menu,53,"CANCEL",Mark::Cross); break;
         case View::Pause:
+            if(internetHost(f)) {
+                // Reserve the same first row while the bridge starts. Becoming
+                // ready must never move Resume or steal the player's focus.
+                auto& action=rows.add(Item::Preparing,x,y-94,601,80,"PREPARING INVITE",Mark::Host);
+                action.inviteButton=true;
+                if(f.internetFailed && humanCount(f.world)>1) {
+                    action.caption="GUESTS CONNECTED";
+                } else if(f.internetFailed) {
+                    action.id=Item::RetryInternet; action.caption="RETRY INTERNET"; action.mark=Mark::Again;
+                } else if(inviteReady(f)) {
+                    action.id=Item::Copy; action.caption="COPY INVITE";
+                }
+                btn(Item::Resume,95,"RESUME",Mark::Play);
+                btn(Item::Retry,160,"NEW RUN",Mark::Again);
+                btn(Item::Menu,225,"MAIN MENU",Mark::Home);
+                break;
+            }
             btn(Item::Resume,-80,"RESUME",Mark::Play);
             if(hostOrSolo) btn(Item::Retry,-15,"NEW RUN",Mark::Again);
             btn(Item::Menu,hostOrSolo?50.f:-15.f,"MAIN MENU",Mark::Home);
-            if(hostOrSolo && f.host && !f.invite.empty()) rows.add(Item::Copy,x,y+133,603,94);
+            if(hostOrSolo && f.host && !internetSession(f) && !f.invite.empty()) rows.add(Item::Copy,x,y+133,603,94);
             break;
         case View::Victory:
             // Blackout is a complete run. Let solo divers walk away with
@@ -763,11 +805,31 @@ std::string_view readClipboard() {
     while(n<=512 && raw[n]) ++n;
     return n>512?std::string_view{}:trim({raw,n});
 }
+// Don't echo an invite even if it turns up in a transport error or a
+// partial clipboard paste into a manual address field.
+bool containsInviteToken(std::string_view text) {
+    if(text.find("ML1-")!=text.npos) return true;
+    size_t run=0;
+    for(char ch:text) {
+        if(keyCharacter(ch) || ch=='_') {
+            if(++run>=InternetTokenLength) return true;
+        } else run=0;
+    }
+    return false;
+}
+std::string_view internetNote(std::string_view text,std::string_view fallback) {
+    text=trim(text);
+    if(text.empty() || containsInviteToken(text) || text.find_first_of("\r\n")!=text.npos) return fallback;
+    if(text.starts_with("Invite key")) return "This invite is no longer valid.";
+    if(text.starts_with("Could not resolve") || text.find("UDP port")!=text.npos) return fallback;
+    return text;
+}
 bool hasAddress(const UiFrame& f) {
-    return f.port && validAddress(f.localAddress) && f.localAddress!="0.0.0.0" &&
+    return !internetSession(f) && f.port && validAddress(f.localAddress) && f.localAddress!="0.0.0.0" &&
            !f.localAddress.starts_with("127.");
 }
 std::string invitation(const UiFrame& f) {
+    if(internetSession(f)) return inviteReady(f)?cleanInternetInvite(f.internetInvite):std::string{};
     if(!hasAddress(f)) return std::string(f.invite);
     return "Motherland "+std::string(f.localAddress)+":"+std::to_string(f.port)+" "+std::string(f.invite);
 }
@@ -829,8 +891,8 @@ struct SessionForm {
             default:return "Random";
         }
     }
-    // A pasted invitation is data, never a command. Accept exactly one complete
-    // plain-text invitation and leave the previous form intact on every failure.
+    // A direct invitation fills the form for review before connecting.
+    // Leave the previous form intact on every failure.
     bool fillInvite(std::string_view source) {
         auto text=trim(source);
         constexpr std::string_view prefix="Motherland ";
@@ -853,14 +915,15 @@ struct SessionForm {
         return true;
     }
     // The result is only dispatched after every relevant field is valid.
-    std::string_view submit(Item id,UiCommand& out) const {
+    std::string_view submit(Item id,UiCommand& out,bool internet=false) const {
         bool host=id==Item::Create, join=id==Item::Connect;
         uint32_t n{};
         if(!join && !seed.empty()) {
             if(!parseNumber(seed,n)) return "Seed must be between 0 and 4294967295.";
             out.seed=n;
         }
-        if(host || join) {
+        if(host && internet) out.internet=true;
+        else if(host || join) {
             if(join && !validAddress(address)) return "Enter a host name or IPv4 address without a port.";
             const auto& udp=host?hostPort:port;
             if(!udp.empty()) {
@@ -1162,7 +1225,7 @@ struct Backdrop {
 void title(const Canvas& c) {
     float x=c.left,y=c.mid;
     c.icon(Mark::Seal,x+26,y-231,57,amber);
-    c.tag("OVERDRIVE   /   0.6.1",x+72,y-230,23,ivory,4);
+    c.tag("OVERDRIVE   /   0.6.2",x+72,y-230,23,ivory,4);
     c.logo(x+2,y-170,801,tint(ink,.6f));
     c.logo(x,y-174,801,ivory);
 }
@@ -1225,6 +1288,34 @@ void settings(const Canvas& c,const Row& row,bool hot,bool pad) {
     c.tag(row.caption,x+(audio?25:35),y,20,fg,1.3f);
 }
 
+void inviteAction(const Canvas& c,const Row& row,bool hot,bool pad,bool copied,bool motion) {
+    const auto r=row.r;
+    const float y=r.y+r.height*.5f;
+    const bool preparing=row.id==Item::Preparing;
+    const Color accent=copied || preparing?aqua:amber;
+    const bool filled=hot && !preparing;
+    c.shard(r.x,r.y,r.width-9,r.height,23,filled?accent:tint(ink,.88f));
+    if(!filled) {
+        c.fadeH(r.x,r.y,r.width-32,r.height,tint(accent,hot?.18f:.11f),tint(accent,0));
+        c.box(r.x,r.y,4,r.height,accent);
+    }
+    c.line(r.x+r.width-25,r.y+r.height,r.x+r.width-2,r.y,4,tint(accent,hot?.9f:.48f));
+    c.icon(copied?Mark::Check:row.mark,r.x+39,y,36,filled?ink:accent);
+    c.text(copied?"INVITE COPIED":row.caption,r.x+78,y,36,filled?ink:ivory,1,0,false,r.width-214);
+    if(preparing) {
+        for(int i=0;i<3;++i) {
+            const float light=motion?.35f+.65f*(.5f+.5f*std::sin(float(GetTime())*4-i*1.4f)):1.f;
+            c.diamond(r.x+r.width-103+18*i,y,8,tint(aqua,light));
+        }
+    } else if(hot || (!pad && row.id==Item::PasteInvite)) {
+#ifdef __APPLE__
+        constexpr auto paste="CMD+V";
+#else
+        constexpr auto paste="CTRL+V";
+#endif
+        c.key(pad?"A":row.id==Item::PasteInvite?paste:"ENTER",r.x+r.width-83,y,ivory);
+    }
+}
 void clipboardControl(const Canvas& c,const Row& row,bool hot,const UiFrame& f) {
     bool copying=row.id==Item::Copy, full=hasAddress(f);
     auto r=row.r;
@@ -2044,6 +2135,9 @@ struct Ui::Impl {
     Navigation navigation;
     SessionForm form;
     Editor editor;
+    bool manual{};
+    double copiedUntil{};
+    std::string retryInvite;
     View previous{View::Title};
     int focus{},hover{-1};
     bool gate{},showSurvey{},previewLive{};
@@ -2064,6 +2158,9 @@ struct Ui::Impl {
     }
     void switchView(View next,int row=0) {
         previous=next;
+        manual=false;
+        copiedUntil=0;
+        if(next==View::Gallery || next==View::Host) retryInvite.clear();
         entered=GetTime();
         chosenUntil=0;
         if(next!=View::Choice && next!=View::Pause){hand.reset();redrawing=false;deal=0;}
@@ -2081,10 +2178,16 @@ struct Ui::Impl {
     void joinFailure(std::string_view error) {
         // Session switches directly from Title to Join on a disconnect. Enter
         // that view now so the next update cannot erase the failure notice.
+        gallery.mode=Item::Join;
+        if(!retryInvite.empty()) {
+            switchView(View::Join);
+            joinError.assign(internetNote(error,"Could not reach the host.").substr(0,160));
+            return;
+        }
         UiCommand candidate;
         bool complete=form.submit(Item::Connect,candidate).empty();
-        gallery.mode=Item::Join;
         switchView(View::Join,complete?3:0);
+        manual=true;
         joinError.assign(error.substr(0,160));
     }
     void go(UiScreen& screen,UiScreen next,const UiFrame& frame,int row=0) {
@@ -2101,15 +2204,30 @@ struct Ui::Impl {
         return IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT) ||
             (IsGamepadAvailable(0) && IsGamepadButtonDown(0,GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
     }
-    void pasteInvite(std::string_view text,const Rows& rows) {
-        if(!form.fillInvite(text)) {
-            notify("Paste the full invite, including the address, port and key.");
+    void joinInternet(UiCommand& out) {
+        out.action=UiAction::Join;
+        out.internet=true;
+        out.internetInvite=retryInvite;
+    }
+    void pasteInvite(std::string_view text,UiCommand& out) {
+        if(validInternetInvite(text)) {
+            if(!internetAvailable()) {
+                notify("This build only supports LAN and direct connections.");
+                return;
+            }
+            retryInvite=cleanInternetInvite(text);
+            switchView(View::Join);
+            joinInternet(out);
             return;
         }
-        editor.finish(form,false);
-        joinError.clear();
-        focus=rows.find(Item::Connect);
-        hover=-1;
+        if(!form.fillInvite(text)) {
+            notify(internetAvailable()?"Copy the entire Motherland invite and paste it again.":
+                                       "Paste the full invite, including the address, port and key.");
+            return;
+        }
+        retryInvite.clear();
+        switchView(View::Join,3); // Connect, even when pasted on the internet screen.
+        manual=true;
         notify("Invite filled. Check the address and UDP port, then select Connect.");
     }
     // While editing, M is a letter and gamepad X deletes a character. Swallow
@@ -2147,11 +2265,7 @@ struct Ui::Impl {
         }
         if(controlHeld()) {
             if(IsKeyPressed(KEY_A)) editor.select=true;
-            if(IsKeyPressed(KEY_V)) {
-                auto text=readClipboard();
-                if(editor.id==Item::Address && text.starts_with("Motherland ")) pasteInvite(text,rows);
-                else if(!editor.paste(text)) notify("Paste a valid value for this field.");
-            }
+            if(IsKeyPressed(KEY_V) && !editor.paste()) notify("Paste a valid value for this field.");
             if(IsKeyPressed(KEY_C) && editor.select) SetClipboardText(editor.draft.c_str());
         } else editor.read();
         return true;
@@ -2167,8 +2281,12 @@ struct Ui::Impl {
         auto v=viewOf(screen,f);
         if(v!=previous) {
             if(v==View::Join || v==View::Host)gallery.mode=v==View::Join?Item::Join:Item::Host;
-            switchView(v,v==View::Host?2:0);
+            switchView(v,v==View::Host && !internetAvailable()?2:0);
         }
+        // A disconnect passes through toTitle() and notify() between frames.
+        // Discard the guest token when the player actually visits the title.
+        if(v==View::Title) retryInvite.clear();
+        if(copiedUntil && !inviteReady(f)) copiedUntil=0;
         auto k=navigation.poll();
         double now=GetTime();
         if(v==View::Choice && hand!=draft(f)) {
@@ -2185,7 +2303,19 @@ struct Ui::Impl {
             float hp=fraction(p->hp,p->maxHp);
             trail=std::max(hp,trail-std::min(.25f,GetFrameTime())*.51f);
         }
-        auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode);
+        auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode,manual);
+        const bool joinGallery=v==View::Gallery && gallery.mode==Item::Join && internetAvailable() &&
+                               !loadouts.open && !gallery.collection.open;
+        if((v==View::Join || joinGallery) && controlHeld() && IsKeyPressed(KEY_V)) {
+            navigation.usePad=false;
+            if(joinGallery) go(screen,UiScreen::Join,f);
+            auto text=readClipboard();
+            if(editor.id==Item::None || text.starts_with("Motherland ") ||
+               (text.size()>=InternetTokenLength && containsInviteToken(text)))
+                pasteInvite(text,out);
+            else if(!editor.paste(text)) notify("Paste a valid value for this field.");
+            return out;
+        }
         if(edit(k,c,rows)) return out;
         if(v==View::Gallery) {
             const bool collectionKey=k.x || (IsKeyPressed(KEY_C) && !controlHeld());
@@ -2200,10 +2330,6 @@ struct Ui::Impl {
                 hover=-1;
                 return out;
             }
-        }
-        if(v==View::Join && controlHeld() && IsKeyPressed(KEY_V)) {
-            pasteInvite(readClipboard(),rows);
-            return out;
         }
         bool settingsEnabled=v==View::Title || v==View::Pause;
         if(IsKeyPressed(KEY_F11) || (settingsEnabled && k.y)) { out.action=UiAction::Fullscreen; return out; }
@@ -2278,13 +2404,13 @@ struct Ui::Impl {
                     // The seed lives in the gallery. Validate it before leaving.
                     UiCommand check;
                     if(auto error=form.submit(Item::Solo,check);!error.empty()) notify(error);
-                    else go(screen,UiScreen::Host,f,2);
+                    else go(screen,UiScreen::Host,f,internetAvailable()?0:2);
                     break;
                 }
                 [[fallthrough]];
             case Item::Create: case Item::Connect:
                 out.theme=item==Item::Connect?-1:gallery.opener;
-                if(auto error=form.submit(item,out);!error.empty()) notify(error);
+                if(auto error=form.submit(item,out,internetAvailable() && !manual);!error.empty()) notify(error);
                 else if(item!=Item::Connect) {
                     out.bots=gallery.bots;
                     out.otherCompanion=out.bots==1 && gallery.otherCompanion;
@@ -2309,9 +2435,26 @@ struct Ui::Impl {
                 if(auto p=player(f)) out.diver=p->diver;
                 break;
             case Item::Menu: out.action=UiAction::Title; break;
-            case Item::PasteInvite: pasteInvite(readClipboard(),rows); break;
+            case Item::Manual: case Item::Internet:
+                retryInvite.clear();
+                switchView(v,item==Item::Manual && v==View::Host?2:0);
+                manual=item==Item::Manual;
+                break;
+            case Item::PasteInvite: pasteInvite(readClipboard(),out); break;
+            case Item::RetryInvite: joinInternet(out); break;
+            case Item::RetryInternet: out.action=UiAction::RetryInternet; out.internet=true; break;
             case Item::Copy:
-                if(!f.invite.empty()) {
+                if(inviteReady(f)) {
+                    const auto text=invitation(f);
+                    SetClipboardText(text.c_str());
+                    if(readClipboard()==text) {
+                        copiedUntil=now+4.4;
+                        messageUntil=0;
+                    } else {
+                        copiedUntil=0;
+                        notify("Couldn't copy the invite. Try Copy Invite again.");
+                    }
+                } else if(!internetSession(f) && !f.invite.empty()) {
                     SetClipboardText(invitation(f).c_str());
                     notify(hasAddress(f)?"Local invite copied. Share it privately.":"Key copied. Share your reachable address and UDP port separately.");
                 }
@@ -2333,7 +2476,7 @@ struct Ui::Impl {
     void draw(UiScreen screen,const UiFrame& f) {
         Canvas c(art);
         auto v=viewOf(screen,f);
-        auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode);
+        auto rows=buildRows(c,v,f,!joinError.empty(),gallery.mode,manual);
         bool pad=navigation.usePad;
         const bool sameHand=v==View::Choice && previous==v && hand==draft(f);
         const bool armed=sameHand && redline;
@@ -2357,6 +2500,21 @@ struct Ui::Impl {
             case View::Host: case View::Join:
                 backdrop.draw(c,true);
                 gallery.summary(c,selectedDiver,host,form.seed);
+                if(internetAvailable() && !manual) {
+                    menuHeading(c,"INTERNET CO-OP",host?"HOST A RUN":"JOIN A RUN",y-341);
+                    if(host) {
+                        c.text("Copy your private invite in the lobby.",x,y+56,28,ivory);
+                        c.text("Your friend can paste it in Join Co-op.",x,y+92,25,silver);
+                    } else if(!joinError.empty()) {
+                        c.text(joinError,x,y+55,26,amber,0,0,false,541);
+                        c.text("Retry uses the last invite you pasted.",x,y+91,25,ivory);
+                    } else {
+                        c.text("Paste your friend's invite to join now.",x,y-13,28,ivory);
+                        c.text("LAN and server invites open for review.",x,y+23,25,silver);
+                    }
+                    c.line(x,y+126,x+541,y+126,1,tint(silver,.42f));
+                    break;
+                }
                 menuHeading(c,"DIRECT CO-OP",host?"HOST A RUN":"JOIN A RUN",y-341);
                 if(!host && !joinError.empty()) {
                     c.text(joinError,x,y+284,25,amber,0,0,false,604);
@@ -2371,30 +2529,47 @@ struct Ui::Impl {
             case View::Pause: {
                 bool lobby=inLobby(f);
                 c.shade(true);
-                menuHeading(c,f.dedicated?"DEDICATED SERVER":capitals(themeName(themeFor(f.world.seed))),lobby?"CO-OP LOBBY":pausedAlone(f)?"PAUSED":"RUN MENU",y-317);
+                menuHeading(c,f.dedicated?"DEDICATED SERVER":internetSession(f)?"INTERNET CO-OP":capitals(themeName(themeFor(f.world.seed))),lobby?"CO-OP LOBBY":pausedAlone(f)?"PAUSED":"RUN MENU",y-317);
                 details(c,f);
                 if(lobby) {
                     const int bots=aiCount(f.world),humans=humanCount(f.world);
                     c.tag(bots?format("%d CONNECTED + %d AI",humans,bots):format("%d / %d CONNECTED",humans,MaxPlayers),
                           x+368,y-148,21,aqua,1,0,295);
                 }
-                if(lobby && !f.host) {
+                if(internetHost(f)) {
+                    const bool ready=inviteReady(f);
+                    const auto fallback=f.internetFailed?"Internet connection failed.":ready?"Invite ready.":"";
+                    const auto status=internetNote(f.internetStatus,fallback);
+                    const bool showStatus=!status.empty() && (f.internetFailed || ready || !status.starts_with("Preparing"));
+                    if(showStatus) {
+                        const auto color=f.internetFailed?orange:ready?aqua:silver;
+                        c.diamond(x+9,y+19,10,color);
+                        c.text(status,x+30,y+19,25,color,.2f,0,false,571);
+                    }
+                    c.text(f.internetFailed && humanCount(f.world)>1?"Retry becomes available once guests disconnect.":
+                           f.internetFailed?"Retry to create a new invite for this run.":
+                           ready?"Send the invite privately. Your friend pastes it in Join Co-op.":
+                                 "You can resume and copy the invite here later.",
+                           x,y+(showStatus?54:33),24,ivory,0,0,false,601);
+                    c.text(pauseHint(f),x,y+348,24,amber,.2f,0,false,601);
+                } else if(lobby && !f.host) {
                     c.icon(Mark::Host,x+16,y+106,32,aqua);
                     c.text(pauseHint(f),x+48,y+106,29,ivory);
                     if(f.dedicated) c.text(partyHint(f),x+48,y+150,24,silver);
                 } else if(f.multiplayer) {
-                    if(f.host && !f.invite.empty()) {
+                    if(!internetSession(f) && f.host && !f.invite.empty()) {
                         c.paragraph(hasAddress(f)?
                             "This invite uses your local address. For other networks, share a reachable VPN or public address and UDP port.":
                             "Share your reachable IPv4 address or DNS name and UDP port separately. The key alone cannot connect friends.",
                             x,y+269,601,23,ivory);
                     } else {
                         auto waiting=f.dedicated?"Waiting for server...":"Waiting for host...";
-                        c.text(waitingForHost(f)?waiting:f.status,x,y+228,25,silver,.4f,0,false,544);
+                        const auto status=internetSession(f)?internetNote(f.internetStatus,"Connected to host."):f.status;
+                        c.text(waitingForHost(f)?waiting:status,x,y+228,25,silver,.4f,0,false,544);
                     }
                     c.text(pauseHint(f),x,y+348,24,amber,.2f,0,false,601);
                 }
-                if(!f.multiplayer) {
+                if(!f.multiplayer && !internetHost(f)) {
                     auto current=player(f);
                     if(current && current->boons) {
                         c.tag(imprint::installedCount(*current),x,y+168,21,amber,1.4f);
@@ -2423,8 +2598,9 @@ struct Ui::Impl {
             }
             case View::Connecting:
                 backdrop.draw(c,true);
-                menuHeading(c,"DIRECT CO-OP","CONNECTING",y-153);
-                c.text(f.status,x,y-8,26,ivory,.4f,0,false,565);
+                menuHeading(c,internetSession(f)?"INTERNET CO-OP":"DIRECT CO-OP","CONNECTING",y-153);
+                c.text(internetSession(f)?internetNote(f.internetStatus,"Reaching the host..."):f.status,
+                       x,y-8,26,ivory,.4f,0,false,565);
                 break;
             case View::Play: case View::Waiting:
                 hud(c,f,pad,trail,allies,&imprintAtlas,showSurvey,guestHold.estimate,driveLights);
@@ -2459,6 +2635,7 @@ struct Ui::Impl {
                 offset=f.motion ? std::clamp(offset+(hot?step:-step),0.f,1.f) : 0.f;
                 boonChoice(c,f,r,hot && !pending,pad,armed,&imprintAtlas,offset*offset*(3.f-2.f*offset),pending);
             }
+            else if(r.inviteButton) inviteAction(c,r,hot,pad,r.id==Item::Copy && GetTime()<copiedUntil,f.motion);
             else if(r.id==Item::Copy || r.id==Item::PasteInvite) clipboardControl(c,r,hot,f);
             else if((r.id==Item::Proceed || r.id==Item::Assault) && f.multiplayer && blackoutWon(f.world) && GetTime()-entered<4.) {
                 const float t=std::clamp(float((GetTime()-entered)*.25),0.f,1.f);
@@ -2504,6 +2681,7 @@ void Ui::draw(const UiFrame& f) {
     if(impl->art.clarity.id) EndShaderMode();
 }
 void Ui::notify(std::string_view message) {
+    if(containsInviteToken(message)) message="Check your invite and try again.";
     if(screen==UiScreen::Join) impl->joinFailure(message);
     else impl->notify(message);
 }

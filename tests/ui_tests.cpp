@@ -315,6 +315,12 @@ int main() {
             input::pad=true;input::taps.insert(buttonId);
             return update();
         };
+        auto manualSetup=[&] {
+            if(internetAvailable()) {
+                update(KEY_DOWN);
+                CHECK(update(KEY_ENTER).action==UiAction::None);
+            }
+        };
 
         {
             Art mask("assets");
@@ -672,6 +678,8 @@ int main() {
         CHECK(update(KEY_ENTER).action==UiAction::None && ui.screen==UiScreen::Host);
         c=update(KEY_ENTER);CHECK(c.action==UiAction::Host && c.port==42963 && c.key.empty() && c.diver==Diver::Rook);
         CHECK(c.bots==2 && !c.otherCompanion && c.seed==50401u);
+        CHECK(c.internet==internetAvailable());
+        manualSetup();
         click(297,401);type("65536");
         CHECK(click(190,601).action==UiAction::None);
         click(297,401);type("56699");
@@ -679,6 +687,7 @@ int main() {
         update(KEY_LEFT);update(KEY_RIGHT);CHECK(ui.diver()==Diver::Rook);
         input::pressed.insert(KEY_M);CHECK(type("m").action==UiAction::None);
         c=click(290,600);CHECK(c.action==UiAction::Host && c.port==56699 && c.key=="MAC-A34M" && c.seed==50401u);
+        CHECK(!c.internet && c.internetInvite.empty());
         CHECK(c.difficulty==Difficulty::Cataclysm && c.bots==2);
         update(KEY_ESCAPE);CHECK(ui.screen==UiScreen::Gallery);
         update(KEY_ESCAPE);CHECK(ui.screen==UiScreen::Title);
@@ -688,6 +697,7 @@ int main() {
         update(KEY_ONE);CHECK(ui.difficulty()==Difficulty::Cataclysm);
         CHECK(click(268,528).action==UiAction::None && ui.diver()==Diver::Sable);
         update(KEY_ENTER);CHECK(ui.screen==UiScreen::Join);
+        manualSetup();
         CHECK(click(290,600).action==UiAction::None);
         click(295,322);
         input::clipboard="   localhost  ";input::down.insert(KEY_LEFT_CONTROL);update(KEY_V);
@@ -751,7 +761,8 @@ int main() {
         CHECK(click(230,456).action==UiAction::Title);
         ui.toTitle();click(260,579);update(KEY_ENTER);
         CHECK(ui.screen==UiScreen::Join);
-        // Paste only fills fields. An explicit confirmation starts a join.
+        manualSetup();
+        // A direct invite only fills fields. An explicit confirmation starts a join.
         CHECK(click(505,598).action==UiAction::None && ui.screen==UiScreen::Join);
         c=update(KEY_ENTER);
         CHECK(c.action==UiAction::Join && c.address=="192.0.2.40" && c.port==45678 && c.key=="VESP-ERS");
@@ -796,8 +807,11 @@ int main() {
         CHECK(c.action==UiAction::Join && c.address=="reachable.example.org" && c.port==45018 && c.key=="X1Y2Z3");
         // Opening the host form cannot overwrite a guest's last port.
         ui.toTitle();click(260,512);update(KEY_ENTER);CHECK(ui.screen==UiScreen::Host);
+        manualSetup();
         click(297,405);type("45679");update(KEY_ENTER);update(KEY_ESCAPE);update(KEY_ESCAPE);
-        click(260,579);update(KEY_ENTER);CHECK(ui.screen==UiScreen::Join);c=click(223,597);
+        click(260,579);update(KEY_ENTER);CHECK(ui.screen==UiScreen::Join);
+        manualSetup();
+        c=click(223,597);
         CHECK(c.action==UiAction::Join && c.address=="reachable.example.org" && c.port==45018 && c.key=="X1Y2Z3");
         ui.startPlay(); CHECK(ui.capturesInput(f)); CHECK(update(KEY_ESCAPE).action==UiAction::Title);
 
@@ -1061,6 +1075,7 @@ int main() {
         button(Down);update();button(Down);update();
         button(A);CHECK(ui.screen==UiScreen::Gallery);
         button(A);CHECK(ui.screen==UiScreen::Join);
+        if(internetAvailable()) {button(Down);button(A);}
         button(A);button(A);button(Right);button(A);button(Down);button(A);
         button(Y);update();
         CHECK(ui.diver()==Diver::Sable);
@@ -1123,5 +1138,6 @@ int main() {
     }
 
     #include "deal_ui_tests.inl"
+    #include "invite_ui.inl"
     std::cout << checks << " assertions passed\n";
 }

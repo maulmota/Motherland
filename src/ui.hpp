@@ -13,7 +13,7 @@ namespace ml {
 class Career;
 class ExpeditionRecords;
 enum class UiScreen { Title, Host, Join, Playing, Pause, Gallery };
-enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed, Rejoin };
+enum class UiAction { None, Solo, Host, Join, Restart, Title, Quit, Choose, Fullscreen, Mute, Proceed, Rejoin, RetryInternet };
 
 // Use the same world anchor for the health strip and floating impact amount.
 constexpr float healthBarY(EnemyKind kind){
@@ -54,6 +54,10 @@ struct UiFrame {
     bool motion{true};              // Follow the same F3 setting as the camera.
     bool canRejoin{}, rejoining{};   // Keep a dedicated clear visible during return.
     const ExpeditionRecords* records{}; // Local personal bests and completed Blackout pairs.
+    bool internet{};
+    std::string_view internetInvite{}; // Host only. For copying, never for display.
+    std::string_view internetStatus{};
+    bool internetFailed{};
 };
 
 struct UiCommand {
@@ -71,6 +75,8 @@ struct UiCommand {
     int bots{};                    // Requested AI allies for Solo or Host. Guests take priority.
     std::uint8_t deal{};           // Draft selection or the optional assault on Proceed.
     bool otherCompanion{};         // One AI only. Select the second complementary diver.
+    bool internet{};
+    std::string internetInvite;    // Canonical guest invite, retained only for retry.
 };
 
 // Construct and destroy while the window/context is live. Load from assetRoot/fonts/.

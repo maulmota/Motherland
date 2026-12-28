@@ -71,7 +71,7 @@ struct Handoff {
 #endif
         require(n>=0&&size_t(n)==line.size()&&status==0,"writing private handoff");
     }
-    bool accept(bool loopback) {
+    bool accept(bool loopback,bool internet) {
         std::error_code ec;
         if(!fs::exists(path,ec))return false;
         require(fs::is_regular_file(fs::symlink_status(path)),"handoff file type");
@@ -84,7 +84,7 @@ struct Handoff {
         require(size<std::streamsize(sizeof(buffer)),"handoff size");
         if(size<1||buffer[size-1]!='\n')return false;
         clipboard.assign(buffer,size_t(size-1));
-        require(validInvite(clipboard,loopback),"validating private invitation");
+        require(internet?validInternetInvite(clipboard):validInvite(clipboard,loopback),"validating private invitation");
         require(fs::remove(path),"consuming private handoff");
         return true;
     }
@@ -93,11 +93,15 @@ struct Handoff {
 struct Check {
     Session& s;
     Handoff& handoff;
+    bool internet{};
+    bool sawDirect{},sawRelay{};
     const Clock::time_point deadline=Clock::now()+360s;
     uint32_t seed{},resumeTick{};
     void frame() {
         require(Clock::now()<deadline,"overall deadline");
         s.frameStep(TickDt,true);
+        sawDirect|=s.internet.direct()>0;
+        sawRelay|=s.internet.relayed()>0;
         require(!s.quit&&!s.lost&&!errors,"live desktop session");
         require(!s.ready||s.authority.phase==RunPhase::Combat,"safe starting encounter");
     }
@@ -117,11 +121,11 @@ struct Check {
     void leave(bool host) {
         tap(KEY_ESCAPE);
         require(s.ui.screen==UiScreen::Pause,"opening run menu");
-        tap(KEY_DOWN);if(host)tap(KEY_DOWN);tap(KEY_ENTER);
+        tap(KEY_DOWN);if(host)tap(KEY_DOWN);if(host && internet)tap(KEY_DOWN);tap(KEY_ENTER);
         require(s.ui.screen==UiScreen::Title&&!s.active&&!s.net.connected(),"leaving through main menu");
     }
     void offer() {
-        if(!s.opts.loopback)require(!localIPv4().empty(),"preferred LAN interface");
+        if(!internet && !s.opts.loopback)require(!localIPv4().empty(),"preferred LAN interface");
         require(s.career.record(Diver::Rook,500,4,true),"fixture unlocks Rook");
         tap(KEY_DOWN);tap(KEY_ENTER);
         require(s.ui.screen==UiScreen::Gallery,"host diver gallery");
@@ -131,6 +135,7 @@ struct Check {
         require(s.ui.difficulty()==Difficulty::Onslaught,"choose Onslaught in the host gallery");
         tap(KEY_ENTER);
         require(s.ui.screen==UiScreen::Host,"Host Co-op form");
+        if(!internet && internetAvailable()){tap(KEY_DOWN);tap(KEY_ENTER);}
         tap(KEY_ENTER);
         require(s.net.hosting()&&s.ready&&s.net.roster()==1,"hosting from menu");
         require(s.authority.players[0].diver==Diver::Rook,"Rook hosts the run");
@@ -138,7 +143,11 @@ struct Check {
         seed=s.authority.seed;
         require(s.authority.players[0].alternate && s.authority.players[0].tune==2 &&
                 themeFor(seed)==Theme::Glass,"Furnace with Fault Line in Glass Reach");
-        tap(KEY_ESCAPE);tap(KEY_UP);tap(KEY_ENTER);
+        if(internet){
+            require(s.ui.screen==UiScreen::Pause && s.address.empty(),"invite menu opens on host");
+            until([&]{return !s.internet.invite().empty();},"internet invite ready",30s);
+            tap(KEY_ENTER);
+        }else{tap(KEY_ESCAPE);tap(KEY_UP);tap(KEY_ENTER);}
         require(writes==1&&s.ui.screen==UiScreen::Pause,"copying invitation from run menu");
         const auto expected="Motherland "+s.address+":"+std::to_string(s.net.port())+" "+std::string(s.net.key());
         if(s.opts.loopback) {
@@ -146,7 +155,8 @@ struct Check {
             require(clipboard==s.net.key()&&s.address=="127.0.0.1","loopback key");
             clipboard=expected;
         }
-        require(clipboard==expected&&validInvite(clipboard,s.opts.loopback),"copied local invitation");
+        if(internet)require(clipboard==s.internet.invite() && validInternetInvite(clipboard),"copied internet invitation");
+        else require(clipboard==expected&&validInvite(clipboard,s.opts.loopback),"copied local invitation");
         handoff.offer();
         until([&]{return s.net.roster()==3&&s.authority.players[1].active;},"first visitor",300s);
         handoff.owner=false; // The visitor consumed the handoff before connecting.
@@ -183,11 +193,15 @@ struct Check {
         const auto before=reads;
         tap(KEY_ENTER);
         require(s.ui.screen==UiScreen::Join,"Join Co-op form");
-        tap(KEY_UP);tap(KEY_UP);tap(KEY_ENTER);
-        require(reads==before+1&&s.ui.screen==UiScreen::Join&&!s.active,"Paste Invite without auto-connect");
+        if(!internetAvailable()){tap(KEY_UP);tap(KEY_UP);}
         tap(KEY_ENTER);
+        require(reads==before+1,"one explicit clipboard read");
+        if(!internet){
+            require(s.ui.screen==UiScreen::Join&&!s.active,"direct invite awaits confirmation");
+            tap(KEY_ENTER);
+        }else require(s.internet.active(),"paste connects directly");
         require(s.active&&s.online,"Connect button");
-        until([&]{return s.ready&&s.net.connected();},"guest admission");
+        until([&]{return s.ready&&s.net.connected();},"guest admission",35s);
         require(s.slot==1&&s.authority.players[1].active&&s.net.roster()==3,"guest in first seat");
         require(s.authority.difficulty==Difficulty::Onslaught,"guest sees the host difficulty");
         require(s.authority.players[0].diver==Diver::Rook && s.authority.players[1].diver==Diver::Sable,
@@ -201,7 +215,7 @@ struct Check {
         until([&]{
             if(Clock::now()<next)return false;
             next=Clock::now()+150ms;
-            return handoff.accept(s.opts.loopback);
+            return handoff.accept(s.opts.loopback,internet);
         },"waiting for private handoff",300s);
         require(s.career.record(Diver::Sable,250,2,true),"fixture unlocks Sable");
         guestGallery();
@@ -233,8 +247,10 @@ struct Check {
 
 int main(int argc,char** argv) {
     try {
+        const auto mode=argc==6?std::string_view(argv[5]):std::string_view{};
+        const bool internet=mode=="--internet" || mode=="--relay";
         require((argc==5||argc==6)&&std::string_view(argv[3])=="--out"&&
-                (argc==5||std::string_view(argv[5])=="--loopback"),"arguments");
+                (argc==5||mode=="--loopback"||(internet && internetAvailable())),"arguments");
         const bool host=std::string_view(argv[1])=="--offer";
         require(host||std::string_view(argv[1])=="--accept","role");
         Handoff handoff{fs::absolute(argv[2])};
@@ -247,7 +263,7 @@ int main(int argc,char** argv) {
         char opt[]="--log";
         char* args[]={argv[0],opt,log.data()};
         Options options(3,args);
-        options.silent=true;options.low=true;options.loopback=argc==6;
+        options.silent=true;options.low=true;options.loopback=mode=="--loopback";
         options.renderScale=.65f;
         fs::current_path(GetApplicationDirectory());
         if(!fs::exists("assets/shaders/world.frag"))fs::current_path("..");
@@ -259,14 +275,18 @@ int main(int argc,char** argv) {
         SetExitKey(KEY_NULL);SetTargetFPS(60);
         {
             auto session=std::make_unique<Session>(options,false);
-            Check check{*session,handoff};
+            session->relayOnlyForTest=mode=="--relay";
+            Check check{*session,handoff,internet};
             PlayAutomationEvent({0,7,{875,250,0,0}});check.frame();check.frame();
             require(session->ui.screen==UiScreen::Title,"title startup");
             if(host)check.offer();else check.accept();
             require(session->maxTeam==2&&session->maxTris>0,"two rendered players");
+            if(mode=="--relay")require(check.sawRelay&&!check.sawDirect,"forced relay carried gameplay");
+            if(internet)require(!session->internet.active(),"no transport after exit");
             std::ofstream report(result);
             report<<"{\"passed\":true,\"role\":\""<<(host?"offer":"accept")<<"\",\"loopback\":"
                   <<(options.loopback?"true":"false")<<",\"compatibility\":"<<unsigned(ML_GAME_BUILD)
+                  <<",\"direct\":"<<int(check.sawDirect)<<",\"relay\":"<<int(check.sawRelay)
                   <<",\"difficulty\":\"Onslaught\""
                   <<",\"hostKit\":\"Furnace\",\"hostSwap\":2,\"guestKit\":\"Ambush\",\"guestSwap\":1,\"theme\":\"Glass Reach\""
                   <<",\"hostDiver\":\"Rook\",\"guestDiver\":\"Sable\",\"seed\":"<<check.seed<<",\"seat\":1,\"lobbyTick\":0,\"resumeTick\":"<<check.resumeTick

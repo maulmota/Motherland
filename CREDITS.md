@@ -192,3 +192,7 @@ freely, subject to the following restrictions:
 
 3. This notice may not be removed or altered from any source distribution.
 ```
+
+## Internet invites
+
+The desktop client uses Iroh and Tokio for encrypted peer connections. The [dependency notices](assets/internet-LICENSE.txt) cover the Rust runtime and locked Windows and macOS dependencies.

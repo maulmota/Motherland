@@ -10,6 +10,7 @@
 #include "fx.hpp"
 #include "guest.hpp"
 #include "net.hpp"
+#include "internet.hpp"
 #include "lan.hpp"
 #include <iostream>
 #include "pilot.hpp"
@@ -52,6 +53,8 @@ struct Session {
     Map map{};
     State shown{},authority{};
     std::unique_ptr<Sim> sim;
+    Internet internet;
+    bool awaitingLink{},relayOnlyForTest{};
     Net net;
     GuestView guest;
     Renderer renderer;
@@ -151,11 +154,13 @@ struct Session {
         }
     }
     UiFrame uiData(const State& data) const {
-        return {data,map,camera,ready?slot:-1,online,net.hosting(),net.status(),net.key(),prefs.mute,
+        const bool linked=internet.active();
+        return {data,map,camera,ready?slot:-1,online,net.hosting(),net.status(),linked?std::string_view{}:net.key(),prefs.mute,
             IsWindowFullscreen()||IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE),net.ping(),net.port(),address,
             (online && ready && !net.hosting())?float(secondsSince(lastSnapshot)):0.f,net.dedicated()||remoteResults,net.startParty(),&career,remoteResults,justUnlocked,unlockedSwaps,pilot||opts.autopilot,prefs.motion,
             remoteResults && authority.phase==RunPhase::Victory && net.canResume(),remoteResults && returning,
-            useProfile && !pilot ? &records : nullptr};
+            useProfile && !pilot ? &records : nullptr,
+            linked,internet.invite(),internet.status(),internet.failed()};
     }
     void resetPresentation(){
         remoteResults=returning=false;proceed=false;finishTicks=endHold=0;
@@ -217,7 +222,7 @@ struct Session {
             ui.notify("Progress is in memory. The game will retry saving.");
     }
     void title(){
-        active=online=ready=pilot=false;slot=-1;sim.reset();net.close();resetPresentation();
+        active=online=ready=pilot=awaitingLink=false;slot=-1;sim.reset();net.close();internet.close();address.clear();resetPresentation();
         ui.toTitle();
     }
     bool apply(const UiCommand& cmd){
@@ -260,20 +265,45 @@ struct Session {
                     if(!returning)ui.notify(net.status());
                 }
                 break;
+            case UiAction::RetryInternet:
+                if(online && net.hosting() && internet.failed() && net.roster()==1){
+                    if(!internet.host(net.port(),net.key(),relayOnlyForTest))ui.notify("Could not restart internet play.");
+                }
+                break;
             case UiAction::Restart:
                 if(!online||net.hosting())localRun({});
                 break;
             case UiAction::Host:
-                net.close();
+                net.close();internet.close();awaitingLink=false;address.clear();
+                if(cmd.internet){
+                    // The local simulation is authoritative. Only the authenticated
+                    // transport may forward network traffic to this loopback port.
+                    if(!net.host(0,{},true)){ui.notify(net.status());return false;}
+                    if(!internet.host(net.port(),net.key(),relayOnlyForTest)){
+                        net.close();ui.notify("Could not start internet play.");return false;
+                    }
+                    online=active=true;
+                    localRun(cmd.seed,cmd.theme);
+                    ui.screen=UiScreen::Pause;
+                    break;
+                }
                 if(!net.host(opts.loopback && !opts.host?0:cmd.port,cmd.key,opts.loopback)){
                     ui.notify(net.status());return false;
                 }
                 address=opts.loopback?"127.0.0.1":localIPv4();
                 online=active=true;localRun(cmd.seed,cmd.theme);break;
             case UiAction::Solo:
-                net.close();online=false;active=true;localRun(cmd.seed,cmd.theme);break;
+                net.close();internet.close();awaitingLink=false;online=false;active=true;localRun(cmd.seed,cmd.theme);break;
             case UiAction::Join:
-                sim.reset();resetPresentation();slot=-1;epoch=0;
+                sim.reset();resetPresentation();slot=-1;epoch=0;address.clear();
+                net.close();internet.close();awaitingLink=false;
+                if(cmd.internet){
+                    if(!internet.join(cmd.internetInvite,relayOnlyForTest)){
+                        active=online=false;ui.screen=UiScreen::Join;
+                        ui.notify("Invalid invite. Ask the host to copy a fresh one.");return false;
+                    }
+                    awaitingLink=online=active=true;ui.startPlay();break;
+                }
                 if(!net.join(cmd.address,cmd.port,cmd.key,selected,alternate,tune)){
                     online=active=false;ui.notify(net.status());return false;
                 }
@@ -292,6 +322,25 @@ struct Session {
     }
     void network(){
         if(!online||(remoteResults&&!returning))return;
+        if(internet.active()){
+            internet.poll();
+            if(!sim && internet.failed()){
+                const auto why=internet.status();
+                lost=true;title();ui.screen=UiScreen::Join;ui.notify(why);
+                if(opts.hidden)quit=true;
+                return;
+            }
+            if(awaitingLink){
+                // ENet starts its own handshake timer only once the private
+                // endpoint is authenticated. A relay lookup may take longer.
+                if(!internet.ready())return;
+                awaitingLink=false;
+                if(!net.join("127.0.0.1",internet.localPort(),internet.localKey(),selected,alternate,tune)){
+                    const auto why=std::string(net.status());
+                    title();ui.screen=UiScreen::Join;ui.notify(why);return;
+                }
+            }
+        }
         const bool keepResult=remoteResults || (ready && terminal(authority) && net.dedicated());
         net.poll();
         if(!net.connected()&&!net.joining()){
@@ -306,7 +355,9 @@ struct Session {
             }
             // One automatic, ticket-only recovery for active online play.
             // Never turn a failed return into a new diver or an endless loop.
-            if(!sim && ready && !returning && !opts.hidden && net.canResume() && net.retry()){
+            const bool retryAllowed=!sim && ready && !returning && !opts.hidden && net.canResume();
+            if(retryAllowed && internet.active())internet.repin();
+            if(retryAllowed && net.retry()){
                 resetPresentation();returning=true;slot=-1;epoch=0;
                 ui.startPlay();ui.notify("Signal lost. Rejoining your party...");
                 return;
@@ -338,6 +389,7 @@ struct Session {
             return;
         }
         if(!net.connected())return;
+        internet.admitted();
         State packet{};
         if(!net.receive(packet))return;
         lastSnapshot=Clock::now();
