@@ -6,15 +6,30 @@ The city was ordered to shut down. Years later, it’s still growing back.
 
 Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
 
+## Play 0.9.4 · The Living City
+
+**[Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.9.4/Motherland-0.9.4-Windows-x64.zip)　·　[Apple silicon, macOS 12+](https://github.com/maulmota/Motherland/releases/download/v0.9.4/Motherland-0.9.4-macOS-arm64.zip)**
+
+[Release notes](https://github.com/maulmota/Motherland/releases/tag/v0.9.4) · [Player guide](docs/LivingCity.md) · [SHA-256 checksums](https://github.com/maulmota/Motherland/releases/download/v0.9.4/SHA256SUMS.txt)
+
+Extract the full ZIP and open **Motherland/motherland.exe** on Windows or **Motherland.app** on Mac. Windows requires OpenGL 3.3. The Windows executable is unsigned. The Mac app is ad hoc signed and has not been notarized by Apple.
+
+**Start the campaign.** Press **L** at the title for **Last Station**. Choose **Solo Campaign**, walk to **Depart** and press **E** or controller **B**. Face four guardians and decide which parts of the city keep running. Your choices shape the final fight and one of eight endings.
+
+**Bring a crew.** Choose **Host Campaign** and share the invite privately. Friends choose **Last Station → Join Party**. Everyone should use the 0.9.4 downloads above, with multiplayer code `e8eb9925`. Guests ready up at Depart. The host goes last.
+
+**Prefer a quick run?** Choose **Solo Expedition** and try seed **24017** for a treasure vault. Hold **Tab** to check your gear and find the skull route to the guardian. Walk over an item to pick it up.
+
+> The game contains flashing lights and quick camera movement. Press **F3** for reduced motion or open **Settings** with **O** to reduce flashes.
+
+**Public source · 0.6.5 Critical Mass.** The repository and the automatic source archives on the 0.9.4 release page contain [0.6.5](docs/Changes-0.6.5.md). To play 0.9.4, use the Windows or Mac ZIP above.
+
 **Building with us?** Open a [local clone in T3 Code](CONTRIBUTING.md). Describe the change you want. The [agent guide](AGENTS.md) and [gameplay map](docs/GameContext.md) cover the review team, native tests and how to stay in sync on a single computer.
 
-**Source · 0.6.5 Critical Mass** adds Mote, a mechanical wizard in an oversized hat. Try seed **24021** for snow or **24022** for rain. Hunt for 24 stackable items, or hold **B** after a kill and face the guardians early. INSANE II and III bring four and five guardians. [Read the field guide](docs/Changes-0.6.5.md) · [Build and play](CONTRIBUTING.md#build-on-this-computer)
+<details>
+<summary>Earlier release · 0.6.4 Breaking Point guide, screenshots and trailers</summary>
 
-**Downloads · 0.6.4 Breaking Point** are the last packaged release. The download guide and screenshots below describe that version. For co-op, use matching downloads or build the same source revision with the `internet` preset on both computers.
-
-**[Download for Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.6.4/Motherland-0.6.4-Windows-x64.zip)　·　[Download for Mac with Apple silicon](https://github.com/maulmota/Motherland/releases/download/v0.6.4/Motherland-0.6.4-macOS-arm64.zip)**
-
-[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [All downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.4)
+[Overrun trailer](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Trailer.mp4) · [Solo gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Gameplay.mp4) · [Four-player gameplay](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Co-op.mp4) · [0.6.4 downloads and release notes](https://github.com/maulmota/Motherland/releases/tag/v0.6.4)
 
 ## 0.6.4 · Breaking Point
 
@@ -36,7 +51,7 @@ Try seed **24009** for a convoy job. Break the carrier and grab its cargo within
 
 ## Play your first run
 
-Download the ZIP for your computer. The **Source code** links on the release page are for building the game yourself. A keyboard and mouse or a controller will work.
+Use the [Breaking Point downloads](https://github.com/maulmota/Motherland/releases/tag/v0.6.4) for this older guide. A keyboard and mouse or a controller will work.
 
 | Platform | Start here |
 | --- | --- |
@@ -58,7 +73,7 @@ Choose **Solo Run → Rook → Standard**. Press **G** in the gallery to bring a
 | Mark an enemy or call a route | G | Left stick click |
 | Salvage or revive / check the map | E / hold Tab | B / hold View |
 
-[Current source controls](docs/How-to-play.txt) · [Imprints and Redline](docs/Imprints.md)
+[0.6.5 source controls](docs/How-to-play.txt) · [Imprints and Redline](docs/Imprints.md)
 
 ## Pick a diver
 
@@ -86,6 +101,8 @@ The host runs the simulation. The game uses an encrypted peer connection and aut
 
 [Internet invites and reconnection](docs/Internet.md) · [Manual LAN and dedicated servers](docs/Private-server.md)
 
+</details>
+
 ## Behind the game
 
 [World and combat brief](design/Motherland.md) · [Illustrated design decisions](design/Decisions-0.4.md) · [Interactive book](https://github.com/maulmota/Motherland/releases/download/v0.4.1/Motherland-Design-Book.html) · [Earlier experiments](design/Decisions-0.3.md) · [Overrun playtest results](docs/Playtesting.md) · [Credits and licenses](CREDITS.md)
@@ -94,7 +111,7 @@ Motherland uses **C++20**, **raylib 5.5**, **OpenGL 3.3 / GLSL** and **ENet 1.3.
 
 ### Build the current source
 
-Start with the [single-computer instructions](CONTRIBUTING.md). For the game without Internet invites, use `desktop`. For encrypted invitations, use `internet` with Rust 1.91+ and Cargo. For a quick check with just CMake 3.24+ and a C++20 toolchain, use `rules`. All three target the current computer.
+To build 0.6.5, start with the [single-computer instructions](CONTRIBUTING.md). For the game without Internet invites, use `desktop`. For encrypted invitations, use `internet` with Rust 1.91+ and Cargo. For a quick check with just CMake 3.24+ and a C++20 toolchain, use `rules`. All three target the current computer.
 
 ```sh
 cmake --preset desktop

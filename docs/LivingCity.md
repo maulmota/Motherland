@@ -1,0 +1,86 @@
+# Motherland 0.9.4 · The Living City
+
+[Download for Windows](https://github.com/maulmota/Motherland/releases/download/v0.9.4/Motherland-0.9.4-Windows-x64.zip) · [Download for Mac](https://github.com/maulmota/Motherland/releases/download/v0.9.4/Motherland-0.9.4-macOS-arm64.zip) · [Release notes](https://github.com/maulmota/Motherland/releases/tag/v0.9.4)
+
+Use multiplayer code **e8eb9925** on every computer. Press **L** at the title for **Last Station**. Choose **Solo Campaign** or **Host Campaign** for four chapters, **Solo Expedition** or **Host Expedition** for a regular run. The original title shortcuts still take you straight to an expedition.
+
+**Joining friends?** Use the same build. Choose **Join Party**, pick a diver and paste the host's private invite or enter the direct address. Walk with WASD or the left stick. Spar at Practice, preview sets in the Workshop and inspect trophies and the six divers’ stories. The run clock waits. The host’s first, third and sixth qualifying clears restore the clock, lights and gardens.
+
+At **Depart**, each guest presses **E / controller B** to ready up. Press again there to cancel. The host goes last. If someone leaves or joins, check the lights and ready up again.
+
+## Four chapters, three decisions
+
+Dispatch counted silent meters and ordered a shutdown. Someone is knocking from inside a pipe. After each of the first three victories, choose **Shut Down** or **Preserve** with **Left / Right** or **LB / RB**, then **Next Chapter**. Preserving a service helps the living crew once at the start of its phase in the Heart fight. It also arms the Heart for that phase. Shutting it down removes both effects. The combination decides which of eight endings you see.
+
+Campaign uses its own routes and guardians. Choose Expedition for run rules, landing contracts, Null Quay and the Arcology siege.
+
+| Chapter | How to survive | Effect of a live service |
+|---|---|---|
+| 1 · Leviathan | Cross the trench early. Save Power for the resurfacing head. | Pumps heal 12 HP and add a phase-one eruption. |
+| 2 · Cathedral | Break a pair of legs, switch flanks, then attack the exposed reactor for 25% extra damage. | Bells grant 16 shield and add rotating crossfire in phase two. |
+| 3 · Last Train | Move forward before each coupling breaks. Rescue downed allies on the roofs that remain. | Rail grants 25 ultimate charge and adds a parallel salvo in phase three. |
+| 4 · Motherland's Heart | Read the pulse, beams and line of fire in order. | All three choices shape the ending. |
+
+**Extraction** follows looting in chapters 1, 2 and 4. Follow the arrow or open the map with **Tab / View**. Reach the ring in 15 seconds. After the first human arrives, others have at most six seconds. **1/2 SAFE** means one of two human divers has reached the ring. Hold interact inside to protect runners from falling debris, which pushes them back. Earn 15 Renown for escaping plus five per other human who makes it. Miss the ring and the chapter still counts.
+
+## Build for a transformation
+
+Choose either route below. The HUD shows the closer route once you have two set pieces or one Hero Form item. Checkmarks in **Gear Sets** show what you own. During a run, hold **I / View + R3** for Gear, then press **B / controller A** on the items page. In the Training editor press **B / R3** to try a set or open **Evolutions** to equip a Hero Form. If a drop focus uses B, use **F5** for sets in both views.
+
+**Set route.** Find six different pieces in one set. Extra copies count once. Bonuses improve at **2, 4 and 6 distinct pieces**. The largest set wins, then the first listed. Trigger it with one Power hit or three primary hits. The bonus takes 1.5 seconds to recharge.
+
+- **Stormcaller** chains lightning. **Bloodbound** spends health to drain enemies.
+- **Chrononaut** refunds cooldown and slows enemies. **Swarmkeeper** calls drones.
+- **Demolitionist** chains explosions. **Permafrost** freezes and shatters foes.
+
+**Hero Form route.** Find the three named items for your diver, even if they span different sets. The Hero Form grants its own effect while you keep all three. Completing either route also lets you transform for **12 seconds** when you release a full ultimate (**R / D-pad Down**).
+
+| Diver | Hero Form and its three items | Transformation | Try this |
+|---|---|---|---|
+| Vesper | Mirror Waltz · Saw Halo, Buckler, Reverb Pin | Crimson Eclipse | Move while twin blades repeat your sweep. |
+| Rook | Clockwork Brood · Glass Thorns, Pit Spikes, Steel Rivet | Colossus | Break cover and shield nearby allies. |
+| Sable | Perfect Circuit · Tuning Fork, Magnifier, Spotter Lens | Ghost Protocol | Use Power to blink through three targets. Dash to stop. |
+| Mote | Helios · Gravity Bell, Rewind Coil, Coil Spring | Archmage | Pull, freeze and mend. Shatter a group with Power. |
+| Splice | Live Wire · Flux Catcher, Dynamo, Road Roller | Overmind | Aim three drones. Power focuses fire. |
+| Kite | Wild Hunt · Harpoon, Jackal Fang, Razor Foil | Apex Predator | Strafe on Fang to fire twin arrows. |
+
+## Keep the crew together
+
+- **Carry** a downed ally within 2.5 metres. Hold interact and tap dash (**E + Space / B + A**). Keep holding to revive, release to drop, or aim and press attack again to throw up to six metres.
+- **Prism shots.** Fire a ranged primary or direct Power through a shielded ally for 35% extra damage. You can also land a ranged primary and have another human hit with Power across its path within **0.25 seconds**. Aim at different enemies so the two paths cross between their endpoints. Parallel shots, a shared target, misses, AI and indirect effects cannot start a trail combo. The shield and trail bonuses never stack.
+- **Duets.** Two different divers releasing ultimates within three seconds in sight of each other trigger a paired attack. Try Mote with Kite for Aurora. Release within 1.5 seconds for the shared shield too.
+- **Vote** after a player-hosted victory. Preview destinations or campaign decisions with **Left / Right** or **LB / RB**. Guests select **Cast Vote** or click a destination. The most votes win. The host's choice wins a tie if it is among the leaders. The host confirms departure.
+
+## Save the next crossing
+
+Finish looting and any extraction. At victory, select the next destination or campaign decision, press **F6 / controller X** for **Suspend Run**, move right from Cancel and confirm. This returns everyone to the title. Solo and party saves use separate slots on the machine that saved them. **Replace & suspend** replaces the previous save in that slot.
+
+- **Solo.** AI allies can come too. For a siege, highlight **Assault Motherland** before pressing F6. Choose **Continue** on the title to resume.
+- **Hosted party.** The host must select the winning route. Keep two to four humans in consecutive seats starting at P1. AI can fill spare seats. A departed guest holds a seat for up to **60 seconds** even on the results screen. Rejoin before it expires to keep that build. After expiry, the remaining crew can save if it still meets the seat rules.
+- **Reunite.** The original host chooses **Last Station → Continue Party → Open party lobby** on the same build. Send a fresh private invite or direct address. Guests join in saved seat order with the same divers and ready up at Depart. Check the lineup, especially if two people use the same diver. Builds follow seats. Opening the lobby keeps the save until the crew deploys.
+
+Continuing spends the save. The run clock carries over and the run cannot set a timed best. Suspend is unavailable in Weekly, Endless, Boss Rush, Training, dedicated sessions and after the final campaign victory.
+
+## Read the streets
+
+Look for a side passage between sectors before entering the next fight. Walk inside to mark it on the map. With one human, stand on each plate in turn for **0.75 seconds**. With two or more humans, stand on both plates together for that long. AI allies do not weigh down plates. A roster change resets unfinished progress. Each human can claim one offer. Release interact, step up to your chosen console and press again.
+
+| First seed | Room | Choose one |
+|---|---|---|
+| 24017 | Treasure vault | One of two free Rare items. |
+| 24018 | Abandoned laboratory | Frenzy gives +30% damage and −20% max HP. Shell gives +25% max HP and −15% damage. If you already have a sample, salvage a spare for two scrap. |
+| 24019 | Underground market | A Common item for one scrap or a Rare item for three. |
+
+Bait foes into lightning, cross sand gusts and leave acid rings. In fog, newly fired enemy bolts reach only seven metres.
+
+**INSANE II and III.** In the first district, solo Vesper gains 8 extra shield on a sweep or counter in the first street sector, 4 in the second and 2 in the third. Raids use the normal amounts. After two minutes, Splice's charged turret splits fire across large packs. If you get The Swarm from a Blood Contract, drone shots raise your shield to at least seven. When you bring two or three AI allies solo, two nearby attackers can slow their rescue. Stagger one to help.
+
+In **Boss Rush** on those tiers, a pulse reads your first 0.6 seconds of movement. Turn away from the cut, break sight or skim the guardian. On III, leave your footprint before it erupts.
+
+## Between runs
+
+- Open **Mastery** in the gallery, then **Weapon Paths** (**V / Y**). Earn one point per qualifying district win, up to six per diver. Unlock a branch before its weapon. A weapon rewards its preferred attack and loses damage outside that condition. Equip one specialty and switch owned choices for free.
+- **Last Station → Daily & Kits** changes at midnight UTC. **Start Solo** uses the day's seed, stock kit, difficulty, mode and one vow. Personal progression and rivals still apply. **Copy daily details** shares the challenge. Weekly keeps its own Monday rotation and local scores.
+- **Copy build** at results (**G / RT**), then **Daily & Kits → Paste build code → Try in Training**. KIT1 shares your diver, weapon and ability choices, mod and gear stacks. It opens a Training preview and carries no career, save or party invitation.
+- **Field Guide** shows each foe's warning and counter. Rotate with **Q / E** or the right stick.
+- **Timeline** at results (**B / L3**) shows up to 512 events. **Enter / A** toggles banter. Run History stays separate.
