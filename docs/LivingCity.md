@@ -1,12 +1,37 @@
-# Motherland 0.9.4 · The Living City
+# Motherland 0.9.5 · Instinct
 
-[Download for Windows](https://github.com/maulmota/Motherland/releases/download/v0.9.4/Motherland-0.9.4-Windows-x64.zip) · [Download for Mac](https://github.com/maulmota/Motherland/releases/download/v0.9.4/Motherland-0.9.4-macOS-arm64.zip) · [Release notes](https://github.com/maulmota/Motherland/releases/tag/v0.9.4)
+[Download for Windows](https://github.com/maulmota/Motherland/releases/download/v0.9.5/Motherland-0.9.5-Windows-x64.zip) · [Download for Mac](https://github.com/maulmota/Motherland/releases/download/v0.9.5/Motherland-0.9.5-macOS-arm64.zip) · [Release notes](https://github.com/maulmota/Motherland/releases/tag/v0.9.5)
 
-Use multiplayer code **e8eb9925** on every computer. Press **L** at the title for **Last Station**. Choose **Solo Campaign** or **Host Campaign** for four chapters, **Solo Expedition** or **Host Expedition** for a regular run. The original title shortcuts still take you straight to an expedition.
+**Suspended a run in 0.9.4?** Finish it in [0.9.4](https://github.com/maulmota/Motherland/releases/tag/v0.9.4) before switching. Suspended runs require the build that saved them.
+
+For co-op, use version **0.9.5** on every computer. The compatibility code is **64363afb**. Press **L** at the title for **Last Station**. Choose **Solo Campaign** or **Host Campaign** for four chapters, **Solo Expedition** or **Host Expedition** for a regular run. The original title shortcuts still take you straight to an expedition.
 
 **Joining friends?** Use the same build. Choose **Join Party**, pick a diver and paste the host's private invite or enter the direct address. Walk with WASD or the left stick. Spar at Practice, preview sets in the Workshop and inspect trophies and the six divers’ stories. The run clock waits. The host’s first, third and sixth qualifying clears restore the clock, lights and gardens.
 
 At **Depart**, each guest presses **E / controller B** to ready up. Press again there to cancel. The host goes last. If someone leaves or joins, check the lights and ready up again.
+
+## Defend in combat
+
+Tap **Left Ctrl** on a keyboard or **X** on a controller. You can defend during an attack or with an empty energy bar. Release the button between casts. Your primary attack stays on **left mouse / RT**. Open **Settings → Controls** to rebind Defense on a keyboard.
+
+| Diver | Defense | How to use it | Cooldown |
+| --- | --- | --- | --- |
+| Vesper | False Step | Slip through a hit in the first 0.35 seconds. Leave the pack chasing your echo until it cuts through them. | 6 s |
+| Rook | Rampart | Aim at the attack before casting. The wall follows you for 2.2 seconds and shelters teammates behind you. It shoves enemies away when it drops. | 8 s |
+| Sable | Flak Screen | Repel nearby enemies and shoot down incoming bolts for 2 seconds. Each interception adds a charge for Lance. | 7 s |
+| Mote | Rime Shell, Horizon or Sanctuary | Choose your school before casting. All three share a cooldown. | 8 s |
+| Splice | Molt | Leave a husk for 3 seconds. Stay close with a clear line to it to drain enemies and reduce incoming damage. | 9 s |
+| Kite | Pack Guard | Fang catches one hit within 2.4 seconds. On foot he bites back. In the saddle he tramples nearby enemies. | 7 s |
+
+**Mote’s three schools.** Press **1** for Frost. Rime Shell catches a hit and freezes nearby enemies. Press **2** for Gravity. Horizon pulls enemies in and feeds incoming bolts back into your energy bar. Press **3** for Prism. Sanctuary cleanses and heals the crew in three pulses. Hitting a frozen target with Gravity causes an implosion. Hitting it with Prism gives nearby allies a barrier.
+
+**Read the shield.** The shield between movement and ultimate shows how long the spell is active, then counts down to the next cast. Keep moving out of damaging pools. Defenses cannot cancel a health cost you choose to pay.
+
+## Find the boss and finish a build
+
+Hold **Tab / View** to see the red shortcut to the boss, the selected item and the pieces you need for a Hero Form. Only stacks of two or more show a quantity. Use the arrows or the right stick to inspect items. Hold **Shift / LB** while the map is open to see imprints. Hold **I / View + R3** to inspect all your gear.
+
+The small striped batteries replace blue diamonds on the ground. Each restores up to **26 energy** when you walk over it. At most two stay on the floor. They grant no armor and take no space in your bag.
 
 ## Four chapters, three decisions
 
