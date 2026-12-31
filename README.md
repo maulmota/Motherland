@@ -6,27 +6,27 @@ The city was ordered to shut down. Years later, it’s still growing back.
 
 Take a salvage diver through its flooded factories, salt flats and neon markets in an **isometric action RPG for one to four players**. Cut through a patrol, take the radio operator down before the reinforcements arrive, and decide how much of your build you’ll risk for the next reward.
 
-## Play 0.9.5 · Instinct
+## Play 0.9.6 · Crossroads
 
-**[Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.9.5/Motherland-0.9.5-Windows-x64.zip)　·　[Apple silicon, macOS 12+](https://github.com/maulmota/Motherland/releases/download/v0.9.5/Motherland-0.9.5-macOS-arm64.zip)**
+**[Windows x64](https://github.com/maulmota/Motherland/releases/download/v0.9.6/Motherland-0.9.6-Windows-x64.zip)　·　[Apple silicon, macOS 12+](https://github.com/maulmota/Motherland/releases/download/v0.9.6/Motherland-0.9.6-macOS-arm64.zip)**
 
-[Release notes](https://github.com/maulmota/Motherland/releases/tag/v0.9.5) · [Player guide](docs/LivingCity.md) · [SHA-256 checksums](https://github.com/maulmota/Motherland/releases/download/v0.9.5/SHA256SUMS.txt)
+[Release notes](https://github.com/maulmota/Motherland/releases/tag/v0.9.6) · [Player guide](docs/LivingCity.md) · [SHA-256 checksums](https://github.com/maulmota/Motherland/releases/download/v0.9.6/SHA256SUMS.txt)
 
 Extract the full ZIP and open **Motherland/motherland.exe** on Windows or **Motherland.app** on Mac. Windows requires OpenGL 3.3. The Windows executable is unsigned. The Mac app is ad hoc signed and has not been notarized by Apple.
 
-**Suspended a run in 0.9.4?** Finish it in [0.9.4](https://github.com/maulmota/Motherland/releases/tag/v0.9.4) before switching. Suspended runs require the build that saved them.
+**Suspended a run in 0.9.5?** Finish it in [0.9.5](https://github.com/maulmota/Motherland/releases/tag/v0.9.5) before switching. Suspended runs require the build that saved them.
 
-**Try a defense.** Tap **Left Ctrl** or **controller X** during a fight, even with an empty energy bar. Vesper can leave a decoy. Rook can stand between a teammate and a slam. Mote’s Prism ward heals the crew. On a controller, **RT** fires your primary attack.
+**Find your first power.** Choose **Solo Expedition** and try seed **24017**. After the crew’s third regular kill, pick up Sunspot and draw the next pack through the fire. Any diver can collect elemental gear. For Mote, open **Loadout** with **T / R3** before setting out and choose Frost, Gravity or Prism.
 
 **Start the campaign.** Press **L** at the title for **Last Station**. Choose **Solo Campaign**, walk to **Depart** and press **E** or controller **B**. Face four guardians and decide which parts of the city keep running. Your choices shape the final fight and one of eight endings.
 
-**Bring a crew.** Choose **Host Campaign** and share the invite privately. Friends choose **Last Station → Join Party**. Everyone should use the 0.9.5 downloads above, with compatibility code `64363afb`. Guests ready up at Depart. The host goes last.
+**Bring a crew.** Choose **Host Campaign** and share the invite privately. Friends choose **Last Station → Join Party**. Everyone should use the 0.9.6 downloads above, with compatibility code `d77f5170`. Guests ready up at Depart. The host goes last.
 
-**Prefer a quick run?** Choose **Solo Expedition** and try seed **24017** for a treasure vault. Hold **Tab / View** to see the boss route and the parts missing from your build. Walk over an item to pick it up.
+**Going straight for the boss?** Hold **Tab / View** to find the skull and follow the shortcut on foot. Enemies can follow you into another fight. Hold **Tab + Q / View + LB** to check your build or **I / View + R3** to inspect your gear.
 
 > The game contains flashing lights and quick camera movement. Press **F3** for reduced motion or open **Settings** with **O** to reduce flashes.
 
-**Public source · 0.6.5 Critical Mass.** The repository and the automatic source archives on the 0.9.5 release page contain [0.6.5](docs/Changes-0.6.5.md). To play 0.9.5, use the Windows or Mac ZIP above.
+**Public source · 0.6.5 Critical Mass.** The repository and the automatic source archives on the 0.9.6 release page contain [0.6.5](docs/Changes-0.6.5.md). To play 0.9.6, use the Windows or Mac ZIP above.
 
 **Building with us?** Open a [local clone in T3 Code](CONTRIBUTING.md). Describe the change you want. The [agent guide](AGENTS.md) and [gameplay map](docs/GameContext.md) cover the review team, native tests and how to stay in sync on a single computer.
 
